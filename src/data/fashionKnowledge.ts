@@ -304,11 +304,11 @@ export const UI_TRANSLATIONS: Record<
     jewelryOption: 'Jewelry & Ornaments',
     jewelryAccessories: 'Jewelry, Accessories & Scents',
     stylePreferenceLabel: 'Style Preference',
-    rateLook: 'Rate This Look',
-    rateHelpText: 'Your rating trains your AI stylist to refine future suggestions',
-    feedbackSaved: 'Feedback saved · AI Stylist Memory Updated',
-    stylistMemoryTitle: 'AI Stylist Memory & Learning Profile',
-    stylistMemorySubtitle: 'Personalized intelligence gathered from your ratings & preferences',
+    rateLook: 'Rate This Recommendation',
+    rateHelpText: 'Optional feedback saved locally to your preference notes',
+    feedbackSaved: 'Feedback saved',
+    stylistMemoryTitle: 'Saved Style Preferences & Notes',
+    stylistMemorySubtitle: 'Actual ratings and notes you have explicitly submitted',
     satisfactionRate: 'Satisfaction Rate',
     totalRatedLooks: 'Consultations Rated',
     tellStylist: 'Add an optional note to refine next consultation...',
@@ -341,11 +341,11 @@ export const UI_TRANSLATIONS: Record<
     jewelryOption: 'Zewarat & Ornaments',
     jewelryAccessories: 'Zewarat, Accessories & Khushboo',
     stylePreferenceLabel: 'Style Preference (Aap Ka Andaaz)',
-    rateLook: 'Is Look ko Rate Karein',
-    rateHelpText: 'Aap ka feedback AI stylist ko aglay mashwaray behtar bananay mein madad deta hai',
-    feedbackSaved: 'Feedback mehfooz · AI Stylist Memory update ho gayi',
-    stylistMemoryTitle: 'AI Stylist Memory & Seekha Hua Andaaz',
-    stylistMemorySubtitle: 'Aap ki ratings aur pasand ke mutabiq tayyar kardah intelligence',
+    rateLook: 'Is Mashwaray ko Rate Karein',
+    rateHelpText: 'Optional feedback jo aap ke saved notes mein mehfooz hota hai',
+    feedbackSaved: 'Feedback mehfooz ho gaya',
+    stylistMemoryTitle: 'Saved Style Preferences & Notes',
+    stylistMemorySubtitle: 'Sirf woh pasand aur notes jo aap ne khud share kiye hain',
     satisfactionRate: 'Itmeenan ki Sharah',
     totalRatedLooks: 'Total Rated Consultations',
     tellStylist: 'AI stylist ke liye mazeed hidayaat (optional)...',
@@ -378,11 +378,11 @@ export const UI_TRANSLATIONS: Record<
     jewelryOption: 'زیورات اور آرائش',
     jewelryAccessories: 'زیورات، لوازمات و خوشبو',
     stylePreferenceLabel: 'پسندیدہ اسٹائل اور انداز',
-    rateLook: 'اس لُک کو ریٹ کریں',
-    rateHelpText: 'آپ کی رائے سے اے آئی اسٹائلسٹ آئندہ مزید درست تجاویز تیار کرے گا',
-    feedbackSaved: 'رائے محفوظ · اے آئی اسٹائلسٹ میموری اپ ڈیٹ ہو گئی',
-    stylistMemoryTitle: 'اے آئی اسٹائلسٹ میموری اور سیکھی گئی ترجیحات',
-    stylistMemorySubtitle: 'آپ کے ماضی کے ریٹنگز سے حاصل کردہ ذاتی اسٹائلنگ پروفائل',
+    rateLook: 'اس تجویز کو ریٹ کریں',
+    rateHelpText: 'اختیاری رائے جو آپ کے محفوظ کردہ نوٹس میں شامل ہوتی ہے',
+    feedbackSaved: 'رائے محفوظ ہو گئی',
+    stylistMemoryTitle: 'محفوظ کردہ اسٹائل ترجیحات اور نوٹس',
+    stylistMemorySubtitle: 'صرف وہ پسند اور نوٹس جو آپ نے خود درج کیے ہیں',
     satisfactionRate: 'اطمینان کی شرح',
     totalRatedLooks: 'ریٹ کردہ تجاویز',
     tellStylist: 'اسٹائلسٹ کے لیے اضافی نوٹ (اختیاری)...',
@@ -978,61 +978,73 @@ export function getFallbackAdvice(
   stylePreference: StylePreference = 'traditional',
   learningProfile?: UserLearningProfile
 ): StylingAdvice {
-  const pLower = (prompt || '').toLowerCase();
+  const pLower = (prompt || '').toLowerCase().trim();
+  const isGreetingOrChat =
+    (/^(assalam|salam|aoa|hi|hello|hey|hy|yo|kya hal|kaise ho|how are you|thanks|shukriya|jazakallah|ok|okay|theek|ji|haan|nahi)\b/i.test(pLower) &&
+      pLower.split(/\s+/).length <= 8) ||
+    (/\b(detail\s*(mein|me|ma|main)|aur\s*batao|batao\s*na|mazeed\s*batao|explain|tell\s*me\s*more|samjhao|why|kaise|what\s*do\s*you\s*mean|aage\s*batao)\b/i.test(pLower) &&
+      !/outfit|kurta|sherwani|shalwar|lehenga|suit|dress|attar|shoe|khussa/i.test(pLower));
+
+  if (isGreetingOrChat) {
+    const isUr = language === 'ur';
+    const isRoman = language === 'roman';
+    const isFollowUp = /\b(detail\s*(mein|me|ma|main)|aur\s*batao|batao\s*na|mazeed|explain|tell\s*me\s*more|samjhao|why|kaise|aage\s*batao)\b/i.test(pLower);
+    return {
+      responseType: 'chat',
+      isSpecificAdvice: true,
+      intro: isFollowUp
+        ? isUr
+          ? 'ضرور! تفصیل سے بات کریں تو سب سے زیادہ فرق تین چیزوں سے پڑتا ہے:\n• لباس کی فٹنگ (کاندھوں کی سلائی اور لمبائی)\n• سکن ٹون کے مطابق متوازن رنگ\n• صاف ستھرا ہیئر کٹ اور داڑھی کی تراش۔\nآپ کس حصے پر مزید گائیڈنس چاہتے ہیں؟'
+          : isRoman
+          ? 'Bilkul! Agar detail mein dekhein toh 3 cheezein sab se zyada farq daalti hain:\n• Shoulder aur collar ki crisp fitting\n• Aap ki skin tone ke mutabiq balanced color contrast\n• Neat hairstyle aur clean beard line.\nAap batayein in mein se kis point ko step-by-step explore karein?'
+          : 'Certainly! In detail, the three elements that elevate your look most are:\n• Crisp shoulder and collar fit\n• Balanced color contrast for your skin tone\n• Clean hairstyle and sculpted beard framing.\nWhich of these would you like me to break down step by step?'
+        : isUr
+        ? 'وعلیکم السلام! میں آپ کا پرسنل پاکستانی فیشن اور گرومنگ کنسلٹنٹ ہوں۔ بتائیں آج کس تقریب، لباس یا گرومنگ کے بارے میں مشورہ چاہیے؟'
+        : isRoman
+        ? 'Walaikum Assalam! Main bilkul theek hoon, shukriya. Aap batayein aaj kis event ke liye look plan karna hai ya apni styling & grooming ke kis hissay par mashwara chahiye?'
+        : 'Walaikum Assalam! I am ready to help with your styling and grooming. Tell me what occasion you are dressing for or share a photo for personalized feedback.',
+      followUpQuestion: isUr
+        ? 'کیا آپ کسی خاص تقریب کے لیے لباس دیکھ رہے ہیں یا روزمرہ گرومنگ ٹپس چاہتے ہیں؟'
+        : isRoman
+        ? 'Kya aap kisi event ke liye outfit plan kar rahe hain ya daily grooming tips chahiye?'
+        : 'Are you planning an outfit for an upcoming event or looking for daily grooming tips?',
+      category: 'casual',
+      wantsReferenceImages: false,
+      referenceImages: [],
+      followUpSuggestions: [],
+    };
+  }
+
   const isOutfitRequest = /outfit|clothes|clothing|dress|suit|kapr|jora|shalwar|kurta|kameez|sherwani|lehenga|maxi|sari|saree|wardrobe|capsule|complete look|formal wear|casual wear|eid|wedding|shadi|nikkah|barat|walima|mehndi/i.test(pLower);
 
-  const isHairOrBeard = /hair|cut|fade|taper|hairstyle|buzz|undercut|beard|daari|darhi|shave|mustache|facial|skincare|skin\s?care/i.test(pLower);
+  const isHairOrBeard = /hair|cut|fade|taper|hairstyle|buzz|undercut|beard|daari|darhi|shave|mustache|facial|skincare|skin\s?care|groom/i.test(pLower);
   const isFragrance = /fragrance|attar|perfume|scent|oud|khushbu|khushboo|dehn/i.test(pLower);
   const isShoesOnly = /shoe|khussa|peshawari|sneaker|chappal|boot|footwear|sandals/i.test(pLower) && !isOutfitRequest;
   const isJewelryOnly = /jhumka|kundan|polki|bangle|choori|necklace|earring|jewelry|jewel|choker|matha patti/i.test(pLower) && !isOutfitRequest;
   const isEtiquette = /etiquette|posture|manners|personality|confidence|interview|body language/i.test(pLower);
 
-  // If asking for a specific non-clothing topic, return focused advice without rigid clothing templates
+  // Return natural conversational chat (NO rigid audit cards or unrequested photo boxes) for text-only topic questions
   if (!isOutfitRequest && (isHairOrBeard || isFragrance || isShoesOnly || isJewelryOnly || isEtiquette)) {
     if (isHairOrBeard) {
       const isUr = language === 'ur';
       const isRoman = language === 'roman';
       return {
+        responseType: 'chat',
         isSpecificAdvice: true,
-        specificTopic: 'grooming',
         intro: isUr
-          ? 'آپ کے چہرے کے خدوخال کے مطابق ٹیپر فیڈ (Taper Fade) اور متوازن داڑھی کی کٹنگ سب سے باوقار ہے۔ گالوں پر سیدھی لائن اور گردن پر کلین شیو رکھیں تاکہ شخصیت نکھر کر سامنے آئے۔'
+          ? 'آپ کے چہرے کے خدوخال کے مطابق ٹیپر فیڈ (Taper Fade) اور متوازن داڑھی کی کٹنگ سب سے باوقار رہتی ہے:\n• گالوں کی لائن قدرتی اور سیدھی رکھیں\n• گردن کی لائن ایڈمز ایپل سے دو انگلیاں اوپر صاف کریں\n• روزانہ ہلکا فیس واش اور بیئرڈ بام/موئسچرائزر استعمال کریں۔'
           : isRoman
-          ? 'Aap ke face shape ke mutabiq mid-to-low taper fade aur clean-lined beard grooming behtareen hai. Gaalon ki natural cheekline ko razor se sharp karein aur jawline par natural volume barkarar rakhein.'
-          : 'For South Asian facial structures, a low-to-mid taper fade paired with a sculpted natural beard line delivers a razor-sharp, sophisticated appearance. Maintain density along the jawline while keeping the cheekline clean.',
-        accessories: isUr
-          ? 'قدرتی بیئرڈ آئل (بادام و جوجوبا) اور عود کی ہلکی مہک'
+          ? 'Aap ke face shape ke mutabiq low-to-mid taper fade aur clean-lined beard grooming sab se sharp lagti hai:\n• Gaalon ki cheekline ko natural aur crisp rakhein\n• Neckline Adam\'s apple se 2 unglian upar clean karein\n• Rozana lightweight face wash aur beard oil/moisturizer use karein.'
+          : 'For South Asian facial structures, a low-to-mid taper fade paired with a clean-lined beard works best:\n• Keep cheek lines natural and defined\n• Trim the neckline two fingers above your Adam’s apple\n• Finish daily with a gentle cleanser and light moisturizer/beard oil.',
+        followUpQuestion: isUr
+          ? 'آپ کا فیس شیپ گول ہے یا اوول، تاکہ میں بالوں کی صحیح لمبائی بتا سکوں؟'
           : isRoman
-          ? 'Natural beard oil (Jojoba + Argan) aur wood bristle comb'
-          : 'Natural botanical beard oil with light sandalwood or oud notes',
-        color: isUr
-          ? 'چہرے کے نکھار کے لیے قدرتی لائٹنگ اور ہائیڈریشن'
-          : isRoman
-          ? 'Natural skin tone enhancement via daily SPF & hydration'
-          : 'Clean skin finish with matte non-greasy moisturizer & SPF 50',
-        colorHexes: ['#1C1917', '#44403C', '#78716C'],
-        estimatedBudgetPkr: 'PKR 1,500 – 3,500 (Grooming / Salon)',
-        marketLocations: 'Saeed Ghani / Dari Mooch / Professional local barber studio',
+          ? 'Kya aap apna hairstyle medium length rakhna pasand karte hain ya short fade?'
+          : 'Do you prefer keeping your hair medium-length on top or a shorter textured crop?',
         category: 'grooming',
-        styleTips: isUr
-          ? [
-              'داڑھی کو روزانہ دھونے کے بعد بیئرڈ بام کا استعمال کریں تاکہ بال نرم اور سلجھے رہیں۔',
-              'ہفتے میں ایک بار گردن کی لائن کو ایڈمز ایپل سے دو انگلیاں اوپر تراشیں۔'
-            ]
-          : isRoman
-          ? [
-              'Haftay mein ek martaba neck line ko Adam\'s apple se 2 unglian upar bilkul saaf karein.',
-              'Har roz nahane ke baad do qatray beard oil lagayein taake rukhsaar khushk na ho.'
-            ]
-          : [
-              'Shape your neck neckline exactly two fingers above your Adam’s apple for a crisp jawline.',
-              'Apply 2-3 drops of argan-based beard oil right after washing to prevent coarseness and flakes.'
-            ],
-        followUpSuggestions: [
-          'Best haircut for round vs oval face',
-          'Pakistani beard growth & care routine',
-          'Signature attar to pair with fresh haircut'
-        ]
+        wantsReferenceImages: false,
+        referenceImages: [],
+        followUpSuggestions: [],
       };
     }
 
@@ -1040,46 +1052,20 @@ export function getFallbackAdvice(
       const isUr = language === 'ur';
       const isRoman = language === 'roman';
       return {
+        responseType: 'chat',
         isSpecificAdvice: true,
-        specificTopic: 'fragrance',
         intro: isUr
-          ? 'پاکستانی ثقافت اور گرم و مرطوب موسم کے لیے الکحل سے پاک خالص عود (Dehn al Oud)، طائف روز یا سفید مشک سب سے باوقار اور دیرپا خوشبو فراہم کرتے ہیں۔'
+          ? 'پاکستانی موسم کے لیے خالص عود (Dehn al Oud)، طائف روز یا سفید مشک بہترین ہیں:\n• گرمیوں میں سفید مشک یا خس اور سردیوں میں کمبوڈی عود منتخب کریں\n• عطر ہمیشہ کلائی اور گردن کے نبض کے مقامات پر ہلکا سا لگائیں۔'
           : isRoman
-          ? 'Pakistani shahi elegance ke liye alcohol-free pure Dehn al Oud, Taif Rose aur White Amber attar lazawab hain. Yeh kapray par 24 ghantay tak mehek barkarar rakhtay hain.'
-          : 'For authentic South Asian royal refinement and high humidity longevity, artisanal pure Dehn al Oud, Taif Rose, and Royal White Amber offer superior sillage and lasting power over synthetic sprays.',
-        accessories: isUr
-          ? 'خالص عود کی رول آن شیشی اور سلور بٹن'
-          : isRoman
-          ? 'Handcrafted attar crystal bottle, sandalwood beads'
-          : 'Crystal pocket attar bottle with natural amber base',
-        color: isUr
-          ? 'گہرے اور پُروقار عود ٹونز (امبر و عقیق)'
-          : isRoman
-          ? 'Rich amber, warm saffron aur mahogany hues'
-          : 'Warm amber, saffron, and deep mahogany resonance',
-        colorHexes: ['#78350F', '#B45309', '#D97706'],
-        estimatedBudgetPkr: 'PKR 2,500 – 8,000 (Pure Attar Concentrates)',
-        marketLocations: 'J. Fragrances / Saeed Ghani / Anarkali Attar Galli (Lahore) / Bolton Market (Karachi)',
+          ? 'Pakistani mausam aur classic elegance ke liye pure Dehn al Oud, Taif Rose aur White Musk attar behtareen hain:\n• Garmiyon mein soft white musk ya khus aur sardiyon mein warm Cambodian oud chunein\n• Attar ko pulse points (kalai aur collarbone) par halka tap karein, ragrain nahi.'
+          : 'Pure Dehn al Oud, Taif Rose, and White Musk perform best in Pakistani weather:\n• Pick white musk or vetiver (khus) for summer heat, and warm Cambodian oud for cool evenings\n• Dab lightly on wrists and neck pulse points without rubbing.',
+        followUpQuestion: isRoman
+          ? 'Kya aap daily wear ke liye light khushboo dhoond rahe hain ya shaadi/festive night ke liye?'
+          : 'Are you looking for an everyday fresh scent or a heavy festive evening attar?',
         category: 'grooming',
-        styleTips: isUr
-          ? [
-              'عطر کو ہمیشہ نبض کے مقامات (کلائی، گردن اور کان کے پیچھے) پر لگائیں تاکہ جسم کی حرارت سے خوشبو پھیلے۔',
-              'گرمیوں میں سفید کستوری یا شمامة العنبر اور سردیوں میں کمبوڈی عود کا انتخاب کریں۔'
-            ]
-          : isRoman
-          ? [
-              'Attar ko hamesha pulse points (kalai, kaan ke peechay aur collarbone) par halka tap karein.',
-              'Garmiyon mein soft white musk ya khus aur sardiyon mein heavy Cambodian oud chunein.'
-            ]
-          : [
-              'Dab concentrated attar on pulse points (wrists and side of neck) instead of rubbing vigorously.',
-              'Choose white musk or vetiver (khus) for summer heat, and smoky Cambodian oud for cool evenings.'
-            ],
-        followUpSuggestions: [
-          'Best long-lasting attar for wedding night',
-          'How to prevent attar stains on white kurta',
-          'Difference between Cambodian and Hindi Oud'
-        ]
+        wantsReferenceImages: false,
+        referenceImages: [],
+        followUpSuggestions: [],
       };
     }
 
@@ -1087,40 +1073,20 @@ export function getFallbackAdvice(
       const isUr = language === 'ur';
       const isRoman = language === 'roman';
       return {
+        responseType: 'chat',
         isSpecificAdvice: true,
-        specificTopic: 'shoes',
         intro: isUr
-          ? 'مردانہ روایتی وقار کے لیے ڈبل سول نوروزی پشاوری چپل (آکس بلڈ یا میٹ بلیک) اور خواتین کے لیے ہاتھ سے کڑھا ہوا تلّہ و زری کھسہ کلاسک ترین انتخاب ہے۔'
+          ? 'پاکستانی لباس کے ساتھ جوتوں کا درست انتخاب پوری لُک کو نکھار دیتا ہے:\n• روایتی لباس کے ساتھ ڈبل سول نوروزی پشاوری چپل یا ہاتھ سے کڑھا کھسہ پہنیں\n• شلوار یا ٹراؤزر کی لمبائی جوتے کے اوپری کنارے سے آدھا انچ اوپر رکھیں۔'
           : isRoman
-          ? 'Pakistani footwear mein double-sole Noruzi Peshawari chappal (men) aur handcrafted dabka/tilla khussa (women) sab se iconic hain. Yeh kisi bhi eastern attire ko instant royal look detay hain.'
-          : 'Traditional Noruzi double-sole Peshawari chappals in deep oxblood or matte black (for men) and artisanal hand-tilla embroidered velvet khussas (for women) anchor any Pakistani look with heritage authority.',
-        footwear: gender === 'women'
-          ? 'Handcrafted champagne gold tilla embroidered velvet khussa with memory foam inner lining'
-          : 'Handmade double-sole Noruzi Peshawari chappal in matte oxblood or rich tan cowhide leather',
-        color: 'Earthy rich leathers (tan, oxblood, deep black) and antique gold metallic finishes',
-        colorHexes: ['#5C4033', '#111111', '#D4AF37'],
-        estimatedBudgetPkr: 'PKR 4,000 – 12,000 per pair',
-        marketLocations: 'Borjan / Servis / Mochis of Anarkali (Lahore) / Qissa Khwani Bazaar (Peshawar)',
+          ? 'Pakistani look ke sath footwear ka selection bohat matter karta hai:\n• Eastern wear ke sath double-sole Noruzi Peshawari chappal (oxblood ya matte black) ya hand-worked khussa lazawab lagta hai\n• Trouser ya shalwar ka paicha jootay ke collar par sauber girna chahiye.'
+          : 'Pair eastern outfits with double-sole Noruzi Peshawari chappals in oxblood/black or handcrafted khussas:\n• Keep trouser hems right at or 0.5 inches above the shoe collar so the craft stands out\n• Match leather tones across your belt, watch strap, and shoes.',
+        followUpQuestion: isRoman
+          ? 'Kis rang ke kurta ya suit ke sath footwear match karna chahte hain?'
+          : 'Which outfit color are you matching your footwear with?',
         category: 'shoes',
-        styleTips: isUr
-          ? [
-              'کھسے یا چپل کا کاٹنے سے بچنے کے لیے نئے جوتے کے اندرونی کناروں پر سرسوں کا تیل ہلکا سا لگائیں۔',
-              'شلوار یا پاجامے کا پائنچہ جوتے کے اوپری کنارے سے آدھا انچ اونچا رکھیں تاکہ جوتے کا ڈیزائن واضح ہو۔'
-            ]
-          : isRoman
-          ? [
-              'Khussa bite se bachne ke liye pehli dafa pehanne se pehle androoni chamray par thora sa tel ya vaseline lagayein.',
-              'Shalwar ka paicha jootay ke upar sauber girna chahiye, bilkul zameen par ghasitna nahi chahiye.'
-            ]
-          : [
-              'Condition new leather khussas with a dab of natural oil on interior seams 24h prior to prevent shoe-bite.',
-              'Ensure trouser cuffs or shalwar paicha sit precisely at or 0.5 inches above the shoe collar.'
-            ],
-        followUpSuggestions: [
-          'Kaptaan vs Noruzi chappal differences',
-          'How to break in handmade leather khussa',
-          'Shoe colors that match navy and ivory kurtas'
-        ]
+        wantsReferenceImages: false,
+        referenceImages: [],
+        followUpSuggestions: [],
       };
     }
   }
@@ -1202,8 +1168,22 @@ export function getFallbackAdvice(
     customizedFabric = `${customizedFabric} (Crafted avoiding synthetic or stiff blends previously flagged in your stylist feedback).`;
   }
 
+  const cleanEnglishQuery = sanitizeFashionImagePrompt(prompt || customizedTop, gender, cat)
+    .replace(/\b(8k resolution|studio lighting|high quality|professional)\b/gi, '')
+    .replace(/,/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
   return {
+    responseType: 'outfit_recommendation',
+    isSpecificAdvice: false,
     intro: intros[language] || intros.en,
+    followUpQuestion:
+      language === 'ur'
+        ? 'کیا آپ اس میں کسی خاص رنگ یا بجٹ رینج کے مطابق تبدیلی چاہیں گے؟'
+        : language === 'roman'
+        ? 'Kya aap is look mein koi khas color ya budget range adjust karwana chahenge?'
+        : 'Would you like to adjust the color palette or budget range for this outfit?',
     top: customizedTop,
     bottom: data.bottom,
     footwear: data.footwear,
@@ -1215,6 +1195,10 @@ export function getFallbackAdvice(
     estimatedBudgetPkr: data.estimatedBudgetPkr,
     marketLocations: data.marketLocations,
     category: cat,
+    englishOutfitQuery: cleanEnglishQuery,
+    googleImagesSearchUrl: `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(
+      `${cleanEnglishQuery} pakistani fashion dress`
+    )}`,
     followUpSuggestions: followUps[cat] || ['More festive ideas', 'Budget tips', 'Color contrasts'],
   };
 }

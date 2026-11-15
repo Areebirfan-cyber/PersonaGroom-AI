@@ -8,11 +8,13 @@ import {
   CategoryId,
   ChatMessage,
   StylingAdvice,
+  ResponseType,
   SavedLook,
   StylePreference,
   Season,
   AdviceRating,
   UserLearningProfile,
+  UserStyleMemory,
 } from './types';
 import {
   CATEGORIES,
@@ -30,6 +32,7 @@ import { DarziSpecModal } from './components/DarziSpecModal';
 import { ColorStudioModal } from './components/ColorStudioModal';
 import { BudgetPlannerModal } from './components/BudgetPlannerModal';
 import { AdviceRatingCard } from './components/AdviceRatingCard';
+import { QuickFeedbackBar } from './components/QuickFeedbackBar';
 import { StylistMemoryModal } from './components/StylistMemoryModal';
 import { ImageLightboxModal } from './components/ImageLightboxModal';
 import { ThreeFashionRunwayModal } from './components/ThreeFashionRunwayModal';
@@ -79,10 +82,9 @@ import {
   Wand2,
   Database,
   Search,
-  SprayCan,
-  Droplets,
-  Footprints,
-  Watch,
+  ExternalLink,
+  MessageCircle,
+  MapPin,
 } from 'lucide-react';
 
 interface FailSafeImageCardProps {
@@ -406,7 +408,31 @@ export default function App() {
       return [];
     }
   });
+  const [userStyleMemory, setUserStyleMemory] = useState<UserStyleMemory>(() => {
+    try {
+      const stored = localStorage.getItem('userStyleMemory');
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        return {
+          liked: Array.isArray(parsed?.liked) ? parsed.liked : [],
+          disliked: Array.isArray(parsed?.disliked) ? parsed.disliked : [],
+          corrections: Array.isArray(parsed?.corrections) ? parsed.corrections : [],
+          updatedAt: parsed?.updatedAt,
+        };
+      }
+    } catch {}
+    return { liked: [], disliked: [], corrections: [] };
+  });
   const [isStylistMemoryOpen, setIsStylistMemoryOpen] = useState(false);
+
+  // Persist userStyleMemory to localStorage
+  useEffect(() => {
+    try {
+      localStorage.setItem('userStyleMemory', JSON.stringify(userStyleMemory));
+    } catch (e) {
+      console.error(e);
+    }
+  }, [userStyleMemory]);
 
   // Compute live agent learning profile based on stored user ratings
   const learningProfile = useMemo<UserLearningProfile>(() => {
@@ -579,15 +605,105 @@ export default function App() {
       console.warn('Could not sync feedback to server:', err);
     }
 
+    // Sync rating insights into persistent userStyleMemory
+    setUserStyleMemory((prev) => {
+      const summary = [rating.adviceHighlights?.top, rating.adviceHighlights?.color, rating.adviceHighlights?.fabric]
+        .filter(Boolean)
+        .join(' · ')
+        .slice(0, 120);
+      const nextLiked =
+        rating.score >= 4 && summary
+          ? Array.from(new Set([...prev.liked, summary])).slice(-12)
+          : prev.liked;
+      const nextDisliked =
+        rating.score <= 2 && summary
+          ? Array.from(new Set([...prev.disliked, summary])).slice(-12)
+          : prev.disliked;
+      const nextCorrections = rating.comment?.trim()
+        ? Array.from(new Set([...prev.corrections, rating.comment.trim()])).slice(-15)
+        : prev.corrections;
+      return {
+        liked: nextLiked,
+        disliked: nextDisliked,
+        corrections: nextCorrections,
+        updatedAt: new Date().toISOString(),
+      };
+    });
+
     // Persist to Firestore cloud database or LocalStorage vault
     if (activeUserId) {
       saveRatingToFirestore(activeUserId, rating);
     }
   };
 
+  const handleQuickFeedback = ({
+    messageId,
+    sentiment,
+    correction,
+    advice,
+  }: {
+    messageId: string | number;
+    sentiment: 'up' | 'down' | null;
+    correction: string;
+    advice: StylingAdvice;
+  }) => {
+    const snippet = (
+      advice.top ||
+      advice.specificTopic ||
+      advice.intro ||
+      'Styling recommendation'
+    )
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 110);
+
+    setUserStyleMemory((prev) => {
+      const nextLiked =
+        sentiment === 'up' && snippet
+          ? Array.from(new Set([...prev.liked, snippet])).slice(-12)
+          : prev.liked;
+      const nextDisliked =
+        sentiment === 'down' && snippet
+          ? Array.from(new Set([...prev.disliked, snippet])).slice(-12)
+          : prev.disliked;
+      const nextCorrections = correction
+        ? Array.from(new Set([...prev.corrections, correction])).slice(-15)
+        : prev.corrections;
+      return {
+        liked: nextLiked,
+        disliked: nextDisliked,
+        corrections: nextCorrections,
+        updatedAt: new Date().toISOString(),
+      };
+    });
+
+    if (sentiment || correction) {
+      const score = sentiment === 'up' ? 5 : sentiment === 'down' ? 1 : 3;
+      handleSaveRating({
+        id: `quick_${messageId}`,
+        messageId,
+        score,
+        sentiment: sentiment === 'up' ? 'positive' : sentiment === 'down' ? 'negative' : 'neutral',
+        tags: [],
+        comment: correction || undefined,
+        category: advice.category || 'casual',
+        stylePreference,
+        adviceHighlights: {
+          top: advice.top || advice.specificTopic || undefined,
+          bottom: advice.bottom || undefined,
+          color: advice.color || undefined,
+          fabric: advice.fabricRecommendation || undefined,
+        },
+        createdAt: new Date().toISOString(),
+      });
+    }
+  };
+
   const handleResetStylistMemory = async () => {
     setRatings([]);
+    setUserStyleMemory({ liked: [], disliked: [], corrections: [] });
     localStorage.removeItem('personagroom_ratings');
+    localStorage.removeItem('userStyleMemory');
     try {
       await fetch('/api/agent/feedback', { method: 'DELETE' });
     } catch {}
@@ -617,18 +733,77 @@ export default function App() {
       .catch(() => setAgentOnline(false));
   }, []);
 
+  const [findingPlacesMsgId, setFindingPlacesMsgId] = useState<string | number | null>(null);
+
+  const handleFindPlacesForAdvice = async (advice: StylingAdvice, msgId: string | number) => {
+    if (findingPlacesMsgId === msgId) return;
+    setFindingPlacesMsgId(msgId);
+    try {
+      let userLocation: { latitude: number; longitude: number } | undefined;
+      if (typeof navigator !== 'undefined' && navigator.geolocation) {
+        try {
+          const pos = await new Promise<GeolocationPosition>((resolve, reject) =>
+            navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 2500 })
+          );
+          userLocation = { latitude: pos.coords.latitude, longitude: pos.coords.longitude };
+        } catch {
+          // Optional geolocation
+        }
+      }
+      const query = advice.marketLocations || advice.englishOutfitQuery || advice.top || 'Pakistani clothing boutique tailor';
+      const resp = await fetch('/api/agent/places', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ query, gender, userLocation }),
+      });
+      const data = await resp.json();
+      if (Array.isArray(data.places) && data.places.length > 0) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === msgId && m.advice
+              ? { ...m, advice: { ...m.advice, mapsSources: data.places } }
+              : m
+          )
+        );
+      } else {
+        const directUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === msgId && m.advice
+              ? {
+                  ...m,
+                  advice: {
+                    ...m.advice,
+                    mapsSources: [{ title: `Search Google Maps: ${query.slice(0, 55)}`, url: directUrl }],
+                  },
+                }
+              : m
+          )
+        );
+      }
+    } catch {
+      setToastMessage('Unable to fetch verified Google Maps places right now.');
+      setTimeout(() => setToastMessage(null), 3500);
+    } finally {
+      setFindingPlacesMsgId(null);
+    }
+  };
+
   const handleSend = async (userPromptText?: string, forcedCategory?: CategoryId) => {
     const rawPrompt = sanitizeInput((userPromptText ?? inputPrompt).trim());
     if (!rawPrompt && !attachedImage) return;
     if (isConsulting) return;
 
-    const detectedCat = forcedCategory || detectCategory(rawPrompt);
+    const effectivePrompt =
+      rawPrompt ||
+      'Please inspect my attached photo carefully (my outfit fit, collar, hairstyle, beard, and colors) and give me tailored styling & grooming feedback.';
+    const detectedCat = forcedCategory || detectCategory(effectivePrompt);
     const userImg = attachedImage;
 
     const newUserMsg: ChatMessage = {
       id: Date.now(),
       role: 'user',
-      text: rawPrompt || (userImg ? 'Analyze my photo / unstitched suit fabric' : ''),
+      text: rawPrompt || (userImg ? 'Uploaded photo for fashion & grooming feedback' : ''),
       image: userImg || undefined,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     };
@@ -640,12 +815,21 @@ export default function App() {
 
     try {
       // Build conversation history for multi-turn context
-      const conversationHistory = messages.slice(-5).map((m) => ({
+      const conversationHistory = messages.slice(-8).map((m) => ({
         role: m.role,
         text:
           m.text ||
           (m.advice
-            ? `${m.advice.intro} Top: ${m.advice.top}. Bottom: ${m.advice.bottom}. Footwear: ${m.advice.footwear}.`
+            ? [
+                m.advice.intro,
+                m.advice.photoObservations?.length ? `Observations: ${m.advice.photoObservations.join('; ')}` : '',
+                m.advice.groomingTips?.length ? `Tips: ${m.advice.groomingTips.join('; ')}` : '',
+                m.advice.top ? `Top: ${m.advice.top}` : '',
+                m.advice.bottom ? `Bottom: ${m.advice.bottom}` : '',
+                m.advice.followUpQuestion || '',
+              ]
+                .filter(Boolean)
+                .join(' ')
             : ''),
       }));
 
@@ -654,7 +838,7 @@ export default function App() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          prompt: rawPrompt,
+          prompt: effectivePrompt,
           gender,
           ageGroup,
           language,
@@ -664,6 +848,7 @@ export default function App() {
           image: userImg || undefined,
           history: conversationHistory,
           learningProfile,
+          userStyleMemory,
         }),
       });
 
@@ -684,17 +869,11 @@ export default function App() {
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         },
       ]);
-
-      // Only automatically generate outfit image when the answer is about clothing
-      const isClothing = !adviceData.isSpecificAdvice && !adviceData.topicLabel && (Boolean(adviceData.top) || !adviceData.topicIcon);
-      if (!adviceData.customAiImageUrl && isClothing) {
-        handleGenerateAiLook(adviceData, botMsgId, rawPrompt);
-      }
     } catch {
       // Offline / fallback knowledge base
-      await new Promise((resolve) => setTimeout(resolve, 500));
+      await new Promise((resolve) => setTimeout(resolve, 400));
       const fallbackAdvice = getFallbackAdvice(
-        rawPrompt,
+        effectivePrompt,
         gender,
         ageGroup,
         language,
@@ -718,12 +897,6 @@ export default function App() {
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         },
       ]);
-
-      // Automatically generate bespoke outfit visual matching user requirement only for clothing
-      const isFallbackClothing = !fallbackAdvice.isSpecificAdvice && !fallbackAdvice.topicLabel && (Boolean(fallbackAdvice.top) || !fallbackAdvice.topicIcon);
-      if (!fallbackAdvice.customAiImageUrl && isFallbackClothing) {
-        handleGenerateAiLook(fallbackAdvice, fallbackMsgId, rawPrompt);
-      }
     } finally {
       setIsConsulting(false);
     }
@@ -1738,9 +1911,406 @@ export default function App() {
                 );
               }
 
-              // Bot Advice Message Card
+              // Dynamic Intent-Based Bot Response Rendering
               const advice = msg.advice;
               if (!advice) return null;
+
+              const effectiveResponseType: ResponseType =
+                advice.responseType ||
+                (advice.photoObservations?.length || advice.groomingTips?.length
+                  ? 'grooming_audit'
+                  : !advice.isSpecificAdvice && (advice.top || advice.bottom || advice.darziTip)
+                  ? 'outfit_recommendation'
+                  : 'chat');
+
+              const hasValid = (val?: string) =>
+                Boolean(val && val.trim() !== '' && val.trim().toLowerCase() !== 'n/a' && val.trim().toLowerCase() !== 'none');
+
+              const googleImagesHref =
+                advice.googleImagesSearchUrl ||
+                `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(
+                  `${advice.englishOutfitQuery || advice.top || 'Pakistani kurta sherwani'} pakistani fashion dress`
+                )}`;
+
+              const renderReferenceImagesAndSources = () => (
+                <>
+                  {/* Real Reference Photography Grid ONLY when explicitly requested */}
+                  {advice.wantsReferenceImages && advice.referenceImages && advice.referenceImages.length > 0 && (
+                    <div className="space-y-2 pt-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[11px] font-bold uppercase tracking-wider text-primary flex items-center gap-1.5">
+                          <Camera size={13} />
+                          <span>Isolated Garment &amp; Outfit Reference Photos</span>
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                        {advice.referenceImages.map((refImg, rIdx) => (
+                          <div
+                            key={rIdx}
+                            className="group relative overflow-hidden rounded-xl border border-border bg-secondary/30 shadow-xs hover:border-primary/60 transition flex flex-col"
+                          >
+                            <div
+                              onClick={() =>
+                                setActiveLightboxImage({
+                                  src: refImg.url,
+                                  caption: refImg.title || 'Isolated Garment Reference',
+                                  advice,
+                                  gender,
+                                  msgId: msg.id,
+                                })
+                              }
+                              className="cursor-pointer overflow-hidden"
+                            >
+                              <img
+                                src={refImg.url}
+                                alt={refImg.title}
+                                loading="lazy"
+                                onError={(e) => {
+                                  e.currentTarget.style.display = 'none';
+                                }}
+                                className="h-36 sm:h-40 w-full object-cover transition duration-300 group-hover:scale-105"
+                              />
+                            </div>
+                            <div className="bg-background/85 backdrop-blur-xs px-2 py-1.5 text-[10px] font-medium text-foreground border-t border-border/50 flex items-center justify-between gap-1.5">
+                              <span className="truncate">{refImg.title}</span>
+                              {refImg.sourceUrl && (
+                                <a
+                                  href={refImg.sourceUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  onClick={(e) => e.stopPropagation()}
+                                  className="shrink-0 inline-flex items-center gap-0.5 text-primary hover:underline"
+                                  title="Open original image source"
+                                >
+                                  <span>Source</span>
+                                  <ExternalLink size={9} />
+                                </a>
+                              )}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Honest message if image search found no suitable isolated garment photos */}
+                  {advice.wantsReferenceImages &&
+                    (!advice.referenceImages || advice.referenceImages.length === 0) &&
+                    advice.referenceImagesNote && (
+                      <div className="rounded-xl border border-border/80 bg-secondary/30 px-3.5 py-2.5 text-xs text-muted-foreground leading-relaxed">
+                        {advice.referenceImagesNote}
+                      </div>
+                    )}
+
+                  {/* Google Search Grounding Authentic Web Reference Links */}
+                  {advice.groundingSources && advice.groundingSources.length > 0 && (
+                    <div className="rounded-xl border border-border bg-secondary/30 p-3 space-y-1.5">
+                      <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-amber-500">
+                        <Search size={12} />
+                        <span>Live Fashion &amp; Trend References (Google Search)</span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {advice.groundingSources.map((src, sIdx) => (
+                          <a
+                            key={sIdx}
+                            href={src.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1 text-[11px] text-foreground hover:border-primary/50 hover:text-primary transition"
+                          >
+                            <span className="truncate max-w-[180px]">{src.title}</span>
+                            <ExternalLink size={10} className="shrink-0 opacity-70" />
+                          </a>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Google Maps Grounded Boutiques, Bazaars & Tailors */}
+                  {advice.mapsSources && advice.mapsSources.length > 0 && (
+                    <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3 space-y-1.5">
+                      <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-emerald-500">
+                        <MapPin size={12} />
+                        <span>Verified Boutiques &amp; Bazaars (Google Maps)</span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {advice.mapsSources.map((mp, mIdx) => (
+                          <a
+                            key={mIdx}
+                            href={mp.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            title={mp.snippet || mp.title}
+                            className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-card px-2.5 py-1 text-[11px] text-foreground hover:border-emerald-400 hover:text-emerald-400 transition"
+                          >
+                            <MapPin size={10} className="shrink-0 text-emerald-400" />
+                            <span className="truncate max-w-[190px]">{mp.title}</span>
+                            <ExternalLink size={10} className="shrink-0 opacity-70" />
+                          </a>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
+              );
+
+              // -----------------------------------------------------------
+              // MODE 1: Natural Conversation / Follow-up (responseType === 'chat')
+              // -----------------------------------------------------------
+              if (effectiveResponseType === 'chat') {
+                return (
+                  <div
+                    key={msg.id}
+                    className={`liquid-glass-card rounded-2xl border border-border p-5 shadow-elegant transition space-y-3 ${
+                      isUrdu ? 'font-urdu text-right leading-loose' : ''
+                    }`}
+                    dir={isUrdu ? 'rtl' : 'ltr'}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-start gap-2.5">
+                        <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-primary/15 border border-primary/25 text-primary mt-0.5">
+                          <MessageCircle size={16} />
+                        </div>
+                        <div className="space-y-2">
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-primary block">
+                            PersonaGroom Stylist
+                          </span>
+                          <p className="text-sm text-foreground leading-relaxed whitespace-pre-wrap">
+                            {advice.intro}
+                          </p>
+                        </div>
+                      </div>
+
+                      {!ttsUnavailable && (
+                        <button
+                          onClick={() => handlePlayNaturalVoice(advice, msg.id)}
+                          disabled={isGeneratingTts && playingAudioMsgId === msg.id}
+                          className={`shrink-0 flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                            playingAudioMsgId === msg.id
+                              ? 'bg-primary text-primary-foreground animate-pulse'
+                              : 'bg-secondary/70 text-foreground hover:bg-secondary border border-border'
+                          }`}
+                          title="Listen"
+                        >
+                          <Volume2 size={12} />
+                        </button>
+                      )}
+                    </div>
+
+                    {renderReferenceImagesAndSources()}
+
+                    {advice.customAiImageUrl && (
+                      <FailSafeImageCard
+                        primarySrc={advice.customAiImageUrl}
+                        fallbackSrc={advice.fallbackImageUrl || advice.customAiImageUrl}
+                        caption={advice.customAiImageCaption || 'Clothing-Only Studio Concept'}
+                        isAiGen={Boolean(advice.isAiGenerated)}
+                        isGenerating={generatingImageMsgId === msg.id}
+                        onOpenLightbox={() =>
+                          setActiveLightboxImage({
+                            src: advice.customAiImageUrl!,
+                            caption: advice.customAiImageCaption || 'Clothing-Only Studio Concept',
+                            advice,
+                            gender,
+                            msgId: msg.id,
+                          })
+                        }
+                        onRegenerate={() => handleGenerateAiLook(advice, msg.id, msg.text)}
+                      />
+                    )}
+
+                    {advice.wantsReferenceImages && (
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <a
+                          href={googleImagesHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary hover:bg-primary/20 transition"
+                        >
+                          <span>🔍 Search Garment References on Google Images</span>
+                          <ExternalLink size={12} />
+                        </a>
+                      </div>
+                    )}
+
+                    {advice.followUpQuestion && (
+                      <div className="rounded-xl bg-secondary/40 border border-border/60 px-3.5 py-2.5 text-xs text-foreground/90 flex items-center justify-between gap-2">
+                        <span className="font-medium leading-relaxed">{advice.followUpQuestion}</span>
+                      </div>
+                    )}
+
+                    <QuickFeedbackBar
+                      messageId={msg.id}
+                      advice={advice}
+                      language={language}
+                      initialSentiment={
+                        ratings.find((r) => String(r.messageId) === String(msg.id))?.sentiment === 'positive'
+                          ? 'up'
+                          : ratings.find((r) => String(r.messageId) === String(msg.id))?.sentiment === 'negative'
+                          ? 'down'
+                          : null
+                      }
+                      initialCorrection={ratings.find((r) => String(r.messageId) === String(msg.id))?.comment || ''}
+                      onSubmitFeedback={handleQuickFeedback}
+                    />
+                  </div>
+                );
+              }
+
+              // -----------------------------------------------------------
+              // MODE 2: Photo Feedback & Grooming Audit (responseType === 'grooming_audit')
+              // -----------------------------------------------------------
+              if (effectiveResponseType === 'grooming_audit') {
+                const tipsList =
+                  advice.groomingTips && advice.groomingTips.length > 0
+                    ? advice.groomingTips
+                    : advice.styleTips || [];
+
+                return (
+                  <div
+                    key={msg.id}
+                    className={`liquid-glass-card rounded-2xl border border-border p-5 sm:p-6 shadow-elegant transition space-y-4 ${
+                      isUrdu ? 'font-urdu text-right leading-loose' : ''
+                    }`}
+                    dir={isUrdu ? 'rtl' : 'ltr'}
+                  >
+                    <div className="flex items-start justify-between gap-3 border-b border-border/60 pb-3">
+                      <div className="flex items-start gap-2.5">
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/15 border border-primary/30 text-primary">
+                          <Eye size={17} />
+                        </div>
+                        <div>
+                          <span className="text-[10px] uppercase font-bold tracking-wider text-primary">
+                            {advice.specificTopic || 'Photo & Grooming Audit'}
+                          </span>
+                          <p className="text-sm font-medium text-foreground mt-0.5 leading-relaxed whitespace-pre-wrap">
+                            {advice.intro}
+                          </p>
+                        </div>
+                      </div>
+
+                      {!ttsUnavailable && (
+                        <button
+                          onClick={() => handlePlayNaturalVoice(advice, msg.id)}
+                          disabled={isGeneratingTts && playingAudioMsgId === msg.id}
+                          className={`shrink-0 flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
+                            playingAudioMsgId === msg.id
+                              ? 'bg-primary text-primary-foreground shadow-sm animate-pulse'
+                              : 'bg-secondary/70 text-foreground hover:bg-secondary hover:text-primary border border-border'
+                          }`}
+                        >
+                          <Volume2 size={13} />
+                          <span className="text-[11px] hidden sm:inline">Listen</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Specific Visual Observations from Attached Photo */}
+                    {advice.photoObservations && advice.photoObservations.length > 0 && (
+                      <div className="rounded-xl border border-border bg-secondary/35 p-3.5 space-y-2">
+                        <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-primary">
+                          <Camera size={13} />
+                          <span>What I Notice in Your Photo</span>
+                        </div>
+                        <ul className="space-y-1.5 text-xs sm:text-sm text-foreground">
+                          {advice.photoObservations.map((obs, idx) => (
+                            <li key={idx} className="flex items-start gap-2">
+                              <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />
+                              <span className="leading-relaxed">{obs}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+
+                    {/* Tailored Grooming & Fit Improvements */}
+                    {tipsList.length > 0 && (
+                      <div className="rounded-xl border border-primary/25 bg-primary/8 p-3.5 space-y-2">
+                        <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-primary">
+                          <Scissors size={13} />
+                          <span>Tailored Grooming & Fit Upgrades</span>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                          {tipsList.map((tip, idx) => (
+                            <div
+                              key={idx}
+                              className="flex items-start gap-2 text-xs text-foreground bg-card/80 p-2.5 rounded-lg border border-border/60"
+                            >
+                              <span className="text-primary font-bold shrink-0">•</span>
+                              <span className="leading-relaxed">{tip}</span>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Only render extra details if actually relevant to what user asked */}
+                    {(hasValid(advice.footwear) || hasValid(advice.accessories) || hasValid(advice.color)) && (
+                      <div className="space-y-2 text-xs sm:text-sm">
+                        {hasValid(advice.footwear) && (
+                          <div>
+                            <strong className="text-primary font-semibold">{t.footwear}:</strong>{' '}
+                            <span className="text-foreground">{advice.footwear}</span>
+                          </div>
+                        )}
+                        {hasValid(advice.accessories) && (
+                          <div>
+                            <strong className="text-primary font-semibold">Grooming / Accents:</strong>{' '}
+                            <span className="text-foreground">{advice.accessories}</span>
+                          </div>
+                        )}
+                        {hasValid(advice.color) && (
+                          <div>
+                            <strong className="text-primary font-semibold">Color Balance:</strong>{' '}
+                            <span className="text-foreground">{advice.color}</span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {renderReferenceImagesAndSources()}
+
+                    {advice.wantsReferenceImages && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <a
+                          href={googleImagesHref}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 rounded-xl border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary hover:bg-primary/20 transition"
+                        >
+                          <span>🔍 View Real Reference Outfits on Google Images</span>
+                          <ExternalLink size={12} />
+                        </a>
+                      </div>
+                    )}
+
+                    {advice.followUpQuestion && (
+                      <div className="rounded-xl bg-secondary/40 border border-border/60 px-3.5 py-2.5 text-xs text-foreground font-medium leading-relaxed">
+                        {advice.followUpQuestion}
+                      </div>
+                    )}
+
+                    <QuickFeedbackBar
+                      messageId={msg.id}
+                      advice={advice}
+                      language={language}
+                      initialSentiment={
+                        ratings.find((r) => String(r.messageId) === String(msg.id))?.sentiment === 'positive'
+                          ? 'up'
+                          : ratings.find((r) => String(r.messageId) === String(msg.id))?.sentiment === 'negative'
+                          ? 'down'
+                          : null
+                      }
+                      initialCorrection={ratings.find((r) => String(r.messageId) === String(msg.id))?.comment || ''}
+                      onSubmitFeedback={handleQuickFeedback}
+                    />
+                  </div>
+                );
+              }
+
+              // -----------------------------------------------------------
+              // MODE 3: Full Outfit Recommendation (responseType === 'outfit_recommendation')
+              // -----------------------------------------------------------
               const isSaved = isLookSaved(advice);
               const catObj = CATEGORIES.find((c) => c.id === advice.category);
 
@@ -1765,9 +2335,9 @@ export default function App() {
                       <span className="text-xl">{catObj?.emoji || '✨'}</span>
                       <div>
                         <span className="text-[10px] uppercase font-bold tracking-wider text-primary">
-                          {catObj?.label || 'Curated Styling'}
+                          {catObj?.label || 'Curated Outfit Recommendation'}
                         </span>
-                        <p className="text-sm font-medium text-foreground">{advice.intro}</p>
+                        <p className="text-sm font-medium text-foreground leading-relaxed">{advice.intro}</p>
                       </div>
                     </div>
                     {!ttsUnavailable && (
@@ -1804,136 +2374,87 @@ export default function App() {
                     )}
                   </div>
 
-                  {/* Core Structured Specifications & Dynamic Context-Aware Formatting */}
-                  {(() => {
-                    const hasValidTop =
-                      advice.top &&
-                      advice.top.trim() !== '' &&
-                      advice.top.trim().toLowerCase() !== 'n/a';
-                    const hasValidBottom =
-                      advice.bottom &&
-                      advice.bottom.trim() !== '' &&
-                      advice.bottom.trim().toLowerCase() !== 'n/a';
-                    const hasValidFootwear =
-                      advice.footwear &&
-                      advice.footwear.trim() !== '' &&
-                      advice.footwear.trim().toLowerCase() !== 'n/a';
-                    const hasValidAccessories =
-                      advice.accessories &&
-                      advice.accessories.trim() !== '' &&
-                      advice.accessories.trim().toLowerCase() !== 'n/a';
-                    const hasValidColor =
-                      advice.color &&
-                      advice.color.trim() !== '' &&
-                      advice.color.trim().toLowerCase() !== 'n/a';
-
-                    return (
-                      <div className="space-y-3 pt-1">
-                        {hasValidTop && (
-                          <div className="flex items-start gap-2 text-xs sm:text-sm">
-                            <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-primary" />
-                            <div>
-                              <strong className="text-primary font-semibold">{t.topWear}:</strong>{' '}
-                              <span className="text-foreground">{advice.top}</span>
-                            </div>
-                          </div>
-                        )}
-
-                        {hasValidBottom && (
-                          <div className="flex items-start gap-2 text-xs sm:text-sm">
-                            <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-primary" />
-                            <div>
-                              <strong className="text-primary font-semibold">{t.bottomWear}:</strong>{' '}
-                              <span className="text-foreground">{advice.bottom}</span>
-                            </div>
-                          </div>
-                        )}
-
-                        {hasValidFootwear && (
-                          <div className="flex items-start gap-2 text-xs sm:text-sm">
-                            <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-primary" />
-                            <div>
-                              <strong className="text-primary font-semibold">{t.footwear}:</strong>{' '}
-                              <span className="text-foreground">{advice.footwear}</span>
-                            </div>
-                          </div>
-                        )}
-
-                        {hasValidAccessories && (
-                          <div className="flex items-start gap-2 text-xs sm:text-sm">
-                            <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-primary" />
-                            <div>
-                              <strong className="text-primary font-semibold">
-                                {gender === 'women' ? t.jewelryAccessories : t.accessories}:
-                              </strong>{' '}
-                              <span className="text-foreground">{advice.accessories}</span>
-                            </div>
-                          </div>
-                        )}
-
-                        {hasValidColor && (
-                          <div className="flex items-start gap-2 text-xs sm:text-sm">
-                            <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-primary" />
-                            <div>
-                              <strong className="text-primary font-semibold">{t.colorLogic}:</strong>{' '}
-                              <span className="text-foreground">{advice.color}</span>
-                            </div>
-                          </div>
-                        )}
-
-                        {/* Optional 2 Short Style & Grooming Tips for Specific Topics */}
-                        {advice.styleTips && advice.styleTips.length > 0 && (
-                          <div className="rounded-xl border border-primary/30 bg-primary/10 p-3 space-y-2 mt-2">
-                            <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-primary">
-                              <Sparkles size={14} className="text-primary" />
-                              <span>Key Style & Grooming Tips</span>
-                            </div>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                              {advice.styleTips.map((tip, idx) => (
-                                <div
-                                  key={idx}
-                                  className="flex items-start gap-2 text-xs text-foreground bg-card/75 p-2.5 rounded-lg border border-border/50"
-                                >
-                                  <span className="text-primary font-bold shrink-0">💡</span>
-                                  <span className="leading-relaxed">{tip}</span>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })()}
-
-                  {/* Additional Value: Fabric & Darzi Cut Badges (Only shown when relevant for outfits) */}
-                  {!advice.isSpecificAdvice &&
-                    (advice.fabricRecommendation || advice.darziTip) && (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-border/60">
-                        {advice.fabricRecommendation &&
-                          advice.fabricRecommendation.trim().toLowerCase() !== 'n/a' && (
-                            <div className="bg-secondary/40 rounded-xl p-3 border border-border text-xs">
-                              <span className="font-bold text-primary block text-[10px] uppercase">
-                                {t.fabricLabel}
-                              </span>
-                              <span className="text-muted-foreground mt-0.5 block">
-                                {advice.fabricRecommendation}
-                              </span>
-                            </div>
-                          )}
-
-                        {advice.darziTip &&
-                          advice.darziTip.trim().toLowerCase() !== 'n/a' && (
-                            <div className="bg-secondary/40 rounded-xl p-3 border border-border text-xs">
-                              <span className="font-bold text-primary block text-[10px] uppercase">
-                                {t.darziCut}
-                              </span>
-                              <span className="text-muted-foreground mt-0.5 block">
-                                {advice.darziTip}
-                              </span>
-                            </div>
-                          )}
+                  {/* Structured Outfit Specifications */}
+                  <div className="space-y-3 pt-1">
+                    {hasValid(advice.top) && (
+                      <div className="flex items-start gap-2 text-xs sm:text-sm">
+                        <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-primary" />
+                        <div>
+                          <strong className="text-primary font-semibold">{t.topWear}:</strong>{' '}
+                          <span className="text-foreground">{advice.top}</span>
+                        </div>
                       </div>
                     )}
+
+                    {hasValid(advice.bottom) && (
+                      <div className="flex items-start gap-2 text-xs sm:text-sm">
+                        <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-primary" />
+                        <div>
+                          <strong className="text-primary font-semibold">{t.bottomWear}:</strong>{' '}
+                          <span className="text-foreground">{advice.bottom}</span>
+                        </div>
+                      </div>
+                    )}
+
+                    {hasValid(advice.footwear) && (
+                      <div className="flex items-start gap-2 text-xs sm:text-sm">
+                        <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-primary" />
+                        <div>
+                          <strong className="text-primary font-semibold">{t.footwear}:</strong>{' '}
+                          <span className="text-foreground">{advice.footwear}</span>
+                        </div>
+                      </div>
+                    )}
+
+                    {hasValid(advice.accessories) && (
+                      <div className="flex items-start gap-2 text-xs sm:text-sm">
+                        <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-primary" />
+                        <div>
+                          <strong className="text-primary font-semibold">
+                            {gender === 'women' ? t.jewelryAccessories : t.accessories}:
+                          </strong>{' '}
+                          <span className="text-foreground">{advice.accessories}</span>
+                        </div>
+                      </div>
+                    )}
+
+                    {hasValid(advice.color) && (
+                      <div className="flex items-start gap-2 text-xs sm:text-sm">
+                        <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-primary" />
+                        <div>
+                          <strong className="text-primary font-semibold">{t.colorLogic}:</strong>{' '}
+                          <span className="text-foreground">{advice.color}</span>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Fabric & Darzi Cut Badges */}
+                  {(hasValid(advice.fabricRecommendation) || hasValid(advice.darziTip)) && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-border/60">
+                      {hasValid(advice.fabricRecommendation) && (
+                        <div className="bg-secondary/40 rounded-xl p-3 border border-border text-xs">
+                          <span className="font-bold text-primary block text-[10px] uppercase">
+                            {t.fabricLabel}
+                          </span>
+                          <span className="text-muted-foreground mt-0.5 block">
+                            {advice.fabricRecommendation}
+                          </span>
+                        </div>
+                      )}
+
+                      {hasValid(advice.darziTip) && (
+                        <div className="bg-secondary/40 rounded-xl p-3 border border-border text-xs">
+                          <span className="font-bold text-primary block text-[10px] uppercase">
+                            {t.darziCut}
+                          </span>
+                          <span className="text-muted-foreground mt-0.5 block">
+                            {advice.darziTip}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  )}
 
                   {/* Color Palette Chips */}
                   {advice.colorHexes && advice.colorHexes.length > 0 && (
@@ -1971,56 +2492,62 @@ export default function App() {
                     </div>
                   )}
 
-                  {/* Visual Outfit Concept Card OR Clean Non-Clothing Topic Card */}
-                  {!advice.customAiImageUrl ? (
-                    <div className="flex items-center gap-3.5 rounded-xl border border-primary/20 bg-primary/5 p-4 text-foreground shadow-xs my-1">
-                      <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-primary/10 border border-primary/25 text-primary shrink-0">
-                        {(() => {
-                          const iconKey = (advice.topicIcon || '').toLowerCase();
-                          const lbl = (advice.topicLabel || advice.specificTopic || '').toLowerCase();
-                          if (iconKey === 'fragrance' || lbl.includes('fragrance') || lbl.includes('attar') || lbl.includes('perfume') || lbl.includes('scent')) {
-                            return <SprayCan size={22} />;
-                          }
-                          if (iconKey === 'skincare' || lbl.includes('skin') || lbl.includes('face') || lbl.includes('acne')) {
-                            return <Droplets size={22} />;
-                          }
-                          if (iconKey === 'hair' || lbl.includes('hair') || lbl.includes('beard') || lbl.includes('khat')) {
-                            return <Scissors size={22} />;
-                          }
-                          if (iconKey === 'shoes' || advice.category === 'shoes' || lbl.includes('shoe') || lbl.includes('footwear')) {
-                            return <Footprints size={22} />;
-                          }
-                          if (iconKey === 'accessories' || lbl.includes('watch') || lbl.includes('jewel') || lbl.includes('accent')) {
-                            return <Watch size={22} />;
-                          }
-                          return <Sparkles size={22} />;
-                        })()}
-                      </div>
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2">
-                          <span className="text-[10px] font-bold uppercase tracking-wider text-primary">
-                            Specialized Consultation
-                          </span>
-                        </div>
-                        <h4 className="text-sm font-bold text-foreground truncate mt-0.5">
-                          {advice.topicLabel || advice.specificTopic || 'Grooming & Styling Intelligence'}
-                        </h4>
-                        <p className="text-xs text-muted-foreground truncate">
-                          Focused aesthetic guidance without clothing overlay
-                        </p>
-                      </div>
-                    </div>
-                  ) : (
+                  {/* Real Reference Pictures & Google Search Grounding Sources */}
+                  {renderReferenceImagesAndSources()}
+
+                  {/* Google Images Reference Link + Optional On-Demand Custom AI Concept Button */}
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <a
+                      href={googleImagesHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-primary/40 bg-primary/10 px-3.5 py-2 text-xs font-semibold text-primary hover:bg-primary/20 transition shadow-xs"
+                    >
+                      <span>🔍 View Real Reference Outfits on Google Images</span>
+                      <ExternalLink size={12} />
+                    </a>
+
+                    <button
+                      type="button"
+                      onClick={() => handleFindPlacesForAdvice(advice, msg.id)}
+                      disabled={findingPlacesMsgId === msg.id}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2 text-xs font-semibold text-emerald-400 hover:bg-emerald-500/20 transition disabled:opacity-50 cursor-pointer"
+                    >
+                      <MapPin size={13} className={findingPlacesMsgId === msg.id ? 'animate-pulse' : ''} />
+                      <span>
+                        {findingPlacesMsgId === msg.id
+                          ? 'Finding Shops...'
+                          : 'Find Shops (Google Maps)'}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => handleGenerateAiLook(advice, msg.id, msg.text)}
+                      disabled={generatingImageMsgId === msg.id}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-secondary/70 px-3.5 py-2 text-xs font-semibold text-foreground hover:border-primary/40 hover:bg-secondary transition disabled:opacity-50 cursor-pointer"
+                    >
+                      <Wand2 size={13} className={generatingImageMsgId === msg.id ? 'animate-spin text-primary' : 'text-primary'} />
+                      <span>
+                        {generatingImageMsgId === msg.id
+                          ? 'Generating Concept...'
+                          : 'Generate Custom AI Concept'}
+                      </span>
+                    </button>
+                  </div>
+
+                  {/* Render Custom AI Concept ONLY if user explicitly generated it */}
+                  {advice.customAiImageUrl && (
                     <FailSafeImageCard
                       primarySrc={advice.customAiImageUrl}
                       fallbackSrc={advice.fallbackImageUrl || advice.customAiImageUrl}
-                      caption={advice.customAiImageCaption || `AI Bespoke Visual · ${stylePreference.toUpperCase()} Ensemble`}
+                      caption={advice.customAiImageCaption || `Custom AI Concept · ${stylePreference.toUpperCase()} Ensemble`}
                       isAiGen={Boolean(advice.isAiGenerated !== false)}
                       isGenerating={generatingImageMsgId === msg.id}
                       onOpenLightbox={() =>
                         setActiveLightboxImage({
                           src: advice.customAiImageUrl!,
-                          caption: advice.customAiImageCaption || `AI Bespoke Visual · ${stylePreference.toUpperCase()} Ensemble`,
+                          caption: advice.customAiImageCaption || `Custom AI Concept · ${stylePreference.toUpperCase()} Ensemble`,
                           advice,
                           gender,
                           msgId: msg.id,
@@ -2045,16 +2572,15 @@ export default function App() {
                         <span>{isSaved ? t.saved : t.saveLook}</span>
                       </button>
 
-                      {!advice.isSpecificAdvice &&
-                        (advice.top || advice.bottom || advice.darziTip) && (
-                          <button
-                            onClick={() => handleOpenDarziFromAdvice(advice)}
-                            className="flex items-center gap-1.5 rounded-lg border border-border bg-secondary px-3 py-1.5 text-xs font-medium text-foreground hover:bg-secondary/80 transition"
-                          >
-                            <Scissors size={14} className="text-primary" />
-                            <span>{t.exportDarzi}</span>
-                          </button>
-                        )}
+                      {(advice.top || advice.bottom || advice.darziTip) && (
+                        <button
+                          onClick={() => handleOpenDarziFromAdvice(advice)}
+                          className="flex items-center gap-1.5 rounded-lg border border-border bg-secondary px-3 py-1.5 text-xs font-medium text-foreground hover:bg-secondary/80 transition"
+                        >
+                          <Scissors size={14} className="text-primary" />
+                          <span>{t.exportDarzi}</span>
+                        </button>
+                      )}
 
                       <button
                         onClick={() => handleCopyText(advice, msg.id)}
@@ -2070,6 +2596,22 @@ export default function App() {
                     </div>
                   </div>
 
+                  {/* Quick Feedback & Self-Adaptation Bar (Consistent across all modes) */}
+                  <QuickFeedbackBar
+                    messageId={msg.id}
+                    advice={advice}
+                    language={language}
+                    initialSentiment={
+                      ratings.find((r) => String(r.messageId) === String(msg.id))?.sentiment === 'positive'
+                        ? 'up'
+                        : ratings.find((r) => String(r.messageId) === String(msg.id))?.sentiment === 'negative'
+                        ? 'down'
+                        : null
+                    }
+                    initialCorrection={ratings.find((r) => String(r.messageId) === String(msg.id))?.comment || ''}
+                    onSubmitFeedback={handleQuickFeedback}
+                  />
+
                   {/* User Rating & Continuous Learning Feedback Card */}
                   <AdviceRatingCard
                     messageId={msg.id}
@@ -2080,9 +2622,16 @@ export default function App() {
                     onSaveRating={handleSaveRating}
                   />
 
-                  {/* Follow-up Prompts */}
+                  {/* Smart Conversational Follow-up Question */}
+                  {advice.followUpQuestion && (
+                    <div className="rounded-xl bg-secondary/40 border border-border/60 px-3.5 py-2.5 text-xs text-foreground font-medium leading-relaxed">
+                      {advice.followUpQuestion}
+                    </div>
+                  )}
+
+                  {/* Quick Follow-up Suggestions */}
                   {advice.followUpSuggestions && advice.followUpSuggestions.length > 0 && (
-                    <div className="pt-2">
+                    <div className="pt-1">
                       <span className="text-[10px] uppercase font-bold tracking-wider text-muted-foreground block mb-1.5">
                         {t.askFollowUp}:
                       </span>
@@ -2091,7 +2640,7 @@ export default function App() {
                           <button
                             key={sIdx}
                             onClick={() => handleSend(sug, advice.category)}
-                            className="rounded-lg border border-border/80 bg-card px-2.5 py-1 text-xs text-muted-foreground hover:border-primary/50 hover:text-foreground transition"
+                            className="rounded-lg border border-border/80 bg-card px-2.5 py-1 text-xs text-muted-foreground hover:border-primary/50 hover:text-foreground transition cursor-pointer"
                           >
                             + {sug}
                           </button>
@@ -2136,7 +2685,7 @@ export default function App() {
 
             {/* Input Bar */}
             <div className="liquid-glass-input flex items-end gap-2 rounded-2xl border border-border p-2 shadow-elegant">
-              {/* Hidden file input */}
+              {/* Hidden file input with clean Base64 & dimension normalization */}
               <input
                 ref={fileInputRef}
                 type="file"
@@ -2146,7 +2695,33 @@ export default function App() {
                   const file = e.target.files?.[0];
                   if (!file) return;
                   const reader = new FileReader();
-                  reader.onload = () => setAttachedImage(String(reader.result));
+                  reader.onload = () => {
+                    const rawDataUrl = String(reader.result || '');
+                    if (!rawDataUrl) return;
+                    // Normalize large photos cleanly to <=1280px JPEG Base64 for reliable Gemini Vision inlineData
+                    const img = new Image();
+                    img.onload = () => {
+                      const maxDim = 1280;
+                      const needsResize = img.width > maxDim || img.height > maxDim || file.size > 1.5 * 1024 * 1024;
+                      if (!needsResize && /^data:image\/(jpeg|png|webp);base64,/i.test(rawDataUrl)) {
+                        setAttachedImage(rawDataUrl);
+                        return;
+                      }
+                      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+                      const canvas = document.createElement('canvas');
+                      canvas.width = Math.max(1, Math.round(img.width * scale));
+                      canvas.height = Math.max(1, Math.round(img.height * scale));
+                      const ctx = canvas.getContext('2d');
+                      if (ctx) {
+                        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                        setAttachedImage(canvas.toDataURL('image/jpeg', 0.88));
+                      } else {
+                        setAttachedImage(rawDataUrl);
+                      }
+                    };
+                    img.onerror = () => setAttachedImage(rawDataUrl);
+                    img.src = rawDataUrl;
+                  };
                   reader.readAsDataURL(file);
                   e.target.value = '';
                 }}

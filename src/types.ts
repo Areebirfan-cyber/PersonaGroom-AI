@@ -16,8 +16,46 @@ export type CategoryId =
   | 'grooming'
   | 'jewelry';
 
+export type ResponseType = 'chat' | 'grooming_audit' | 'outfit_recommendation';
+
+export type UserIntentType =
+  | 'casual_greeting'
+  | 'fashion_education'
+  | 'color_matching'
+  | 'footwear_pairing'
+  | 'grooming_skincare_hair'
+  | 'single_outfit'
+  | 'multi_outfit'
+  | 'trend_search'
+  | 'shopping_places'
+  | 'photo_audit'
+  | 'image_generation'
+  | 'non_fashion';
+
+export interface ReferenceImageItem {
+  url: string;
+  title: string;
+  sourceUrl?: string;
+  groupLabel?: string;
+}
+
+export interface GroundingSource {
+  title: string;
+  url: string;
+}
+
+export interface MapsSource {
+  title: string;
+  url: string;
+  snippet?: string;
+}
+
 export interface StylingAdvice {
+  responseType?: ResponseType;
   intro: string;
+  followUpQuestion?: string;
+  photoObservations?: string[];
+  groomingTips?: string[];
   top?: string;
   bottom?: string;
   footwear?: string;
@@ -30,6 +68,15 @@ export interface StylingAdvice {
   marketLocations?: string;
   category: CategoryId;
   visualConceptImage?: string;
+  wantsReferenceImages?: boolean;
+  englishOutfitQuery?: string;
+  referenceImages?: ReferenceImageItem[];
+  referenceImagesNote?: string;
+  imageSearchProvider?: 'google_cse' | 'open_archive' | 'none';
+  imageSearchMissingConfig?: boolean;
+  googleImagesSearchUrl?: string;
+  groundingSources?: GroundingSource[];
+  mapsSources?: MapsSource[];
   customAiImageUrl?: string;
   customAiImageCaption?: string;
   fallbackImageUrl?: string;
@@ -41,6 +88,9 @@ export interface StylingAdvice {
   topicLabel?: string;
   topicIcon?: string;
   styleTips?: string[];
+  detectedIntent?: UserIntentType;
+  detectedLanguage?: Language;
+  modelUsed?: string;
 }
 
 export interface AdviceRating {
@@ -74,6 +124,13 @@ export interface UserLearningProfile {
   recentNotes: string[];
 }
 
+export interface UserStyleMemory {
+  liked: string[];
+  disliked: string[];
+  corrections: string[];
+  updatedAt?: string;
+}
+
 export interface ChatMessage {
   id: number | string;
   role: 'user' | 'bot';
@@ -81,6 +138,8 @@ export interface ChatMessage {
   image?: string;
   advice?: StylingAdvice;
   error?: string;
+  isError?: boolean;
+  failedPrompt?: string;
   timestamp?: string;
   rating?: AdviceRating;
 }

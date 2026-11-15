@@ -11,6 +11,7 @@ import {
   Compass,
   RefreshCw,
   User as UserIcon,
+  MapPin,
 } from 'lucide-react';
 import { Language, Gender, StylePreference, AgeGroup } from '../types';
 import { useAuth } from '../context/AuthContext';
@@ -31,6 +32,7 @@ interface ChatMessageItem {
   text: string;
   modelUsed?: string;
   groundingSources?: { title: string; url: string }[];
+  mapsSources?: { title: string; url: string; snippet?: string }[];
   searchQueries?: string[];
   timestamp: string;
 }
@@ -44,15 +46,15 @@ export const GeminiChatbotModal: React.FC<Props> = ({
   ageGroup,
 }) => {
   const { user } = useAuth();
-  const [role, setRole] = useState<'trends' | 'architect' | 'speed'>('trends');
+  const [role, setRole] = useState<'trends' | 'places' | 'architect' | 'speed'>('trends');
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [messages, setMessages] = useState<ChatMessageItem[]>([
     {
       id: 'init-1',
       role: 'assistant',
-      text: 'Assalam-o-Alaikum! Main aap ka dedicated PersonaGroom Gemini Stylist hoon. Kis event ya cultural outfit ke bare mein mashwara chahte hain?',
-      modelUsed: 'gemini-3.8-flash',
+      text: 'Assalam-o-Alaikum! Main aap ka dedicated PersonaGroom Gemini Stylist hoon. Kis event, outfit, ya shopping bazaar ke bare mein mashwara chahte hain?',
+      modelUsed: 'PersonaGroom Gemini',
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     },
   ]);
@@ -87,6 +89,21 @@ export const GeminiChatbotModal: React.FC<Props> = ({
     }
 
     try {
+      let userLocation: { latitude: number; longitude: number } | undefined;
+      if (role === 'places' && typeof navigator !== 'undefined' && navigator.geolocation) {
+        try {
+          const pos = await new Promise<GeolocationPosition>((resolve, reject) =>
+            navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 2500 })
+          );
+          userLocation = {
+            latitude: pos.coords.latitude,
+            longitude: pos.coords.longitude,
+          };
+        } catch {
+          // Proceed cleanly without coordinates if user declines geolocation
+        }
+      }
+
       const res = await fetch('/api/agent/chat', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -97,6 +114,7 @@ export const GeminiChatbotModal: React.FC<Props> = ({
           ageGroup,
           stylePreference,
           language,
+          userLocation,
         }),
       });
 
@@ -105,8 +123,9 @@ export const GeminiChatbotModal: React.FC<Props> = ({
         id: 'msg_bot_' + Date.now(),
         role: 'assistant',
         text: data.reply || 'Aap ke outfit ke liye classic kurta aur Peshawari chappal behtareen rahay ga.',
-        modelUsed: data.modelUsed || (role === 'architect' ? 'gemini-4-argon' : role === 'speed' ? 'gemini-3.1-flash-lite' : 'gemini-3.8-flash'),
+        modelUsed: data.modelUsed || 'gemini-3.1-flash-lite',
         groundingSources: data.groundingSources || [],
+        mapsSources: data.mapsSources || [],
         searchQueries: data.searchQueries || [],
         timestamp: data.timestamp || new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       };
@@ -122,7 +141,7 @@ export const GeminiChatbotModal: React.FC<Props> = ({
         id: 'msg_err_' + Date.now(),
         role: 'assistant',
         text: 'Maaf kijiye ga, network connection mein thori rukawat ayi hai. Lekin traditional wash-and-wear kurta ban collar ke sath hamesha elegant lagta hai.',
-        modelUsed: 'gemini-3.8-flash',
+        modelUsed: 'local-fallback',
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       };
       setMessages((prev) => [...prev, fallbackMsg]);
@@ -144,11 +163,11 @@ export const GeminiChatbotModal: React.FC<Props> = ({
               <div className="flex items-center gap-2">
                 <h3 className="font-display text-base font-bold text-white">Gemini Multi-Turn Stylist</h3>
                 <span className="rounded-full bg-purple-500/20 px-2 py-0.5 text-[10px] font-semibold text-purple-300 border border-purple-500/30">
-                  {role === 'architect' ? 'gemini-4-argon' : role === 'speed' ? 'gemini-3.1-flash-lite' : 'gemini-3.8-flash'}
+                  {role === 'trends' || role === 'places' ? 'gemini-4-hydrogen' : 'gemini-3.1-flash-lite'}
                 </span>
               </div>
               <p className="text-[11px] text-slate-400">
-                Live Pakistani Couture Intelligence & Search Grounding
+                Live Pakistani Couture Intelligence, Search &amp; Google Maps Grounding
               </p>
             </div>
           </div>
@@ -180,6 +199,18 @@ export const GeminiChatbotModal: React.FC<Props> = ({
           </button>
 
           <button
+            onClick={() => setRole('places')}
+            className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition cursor-pointer shrink-0 ${
+              role === 'places'
+                ? 'bg-purple-600 text-white border border-purple-400 shadow-sm'
+                : 'bg-slate-800/80 text-slate-300 hover:bg-slate-700'
+            }`}
+          >
+            <MapPin size={12} className="text-emerald-400" />
+            <span>Boutiques &amp; Bazaars (Google Maps)</span>
+          </button>
+
+          <button
             onClick={() => setRole('architect')}
             className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition cursor-pointer shrink-0 ${
               role === 'architect'
@@ -188,7 +219,7 @@ export const GeminiChatbotModal: React.FC<Props> = ({
             }`}
           >
             <Crown size={12} className="text-yellow-400" />
-            <span>Couture Architect (gemini-4-argon)</span>
+            <span>Couture Architect</span>
           </button>
 
           <button
@@ -200,7 +231,7 @@ export const GeminiChatbotModal: React.FC<Props> = ({
             }`}
           >
             <Zap size={12} className="text-cyan-400" />
-            <span>Quick Dispatcher (gemini-3.1-flash-lite)</span>
+            <span>Quick Dispatcher (flash-lite)</span>
           </button>
         </div>
 
@@ -253,6 +284,32 @@ export const GeminiChatbotModal: React.FC<Props> = ({
                     </div>
                   </div>
                 )}
+
+                {/* Google Maps Grounded Place Links */}
+                {m.mapsSources && m.mapsSources.length > 0 && (
+                  <div className="mt-3 pt-2.5 border-t border-slate-700/70">
+                    <div className="flex items-center gap-1 text-[11px] font-semibold text-emerald-300 mb-1.5">
+                      <MapPin size={11} />
+                      <span>Verified Locations on Google Maps:</span>
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {m.mapsSources.map((mp, idx) => (
+                        <a
+                          key={idx}
+                          href={mp.url}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title={mp.snippet || mp.title}
+                          className="flex items-center gap-1 rounded-md bg-slate-900/90 border border-emerald-500/40 px-2 py-0.5 text-[10px] text-emerald-200 hover:text-white hover:border-emerald-400 transition"
+                        >
+                          <MapPin size={9} className="text-emerald-400 shrink-0" />
+                          <span className="truncate max-w-[180px]">{mp.title}</span>
+                          <ExternalLink size={9} className="opacity-70" />
+                        </a>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
 
               {m.role === 'user' && (
@@ -264,7 +321,11 @@ export const GeminiChatbotModal: React.FC<Props> = ({
           {loading && (
             <div className="flex items-center gap-2 rounded-xl bg-slate-800/70 border border-slate-700 p-3 max-w-[70%] text-slate-300 text-xs">
               <RefreshCw size={13} className="animate-spin text-purple-400" />
-              <span>PersonaGroom Gemini is researching trends...</span>
+              <span>
+                {role === 'places'
+                  ? 'Finding verified boutiques & tailors on Google Maps...'
+                  : 'PersonaGroom Gemini is researching trends...'}
+              </span>
             </div>
           )}
 
@@ -281,6 +342,8 @@ export const GeminiChatbotModal: React.FC<Props> = ({
               placeholder={
                 role === 'trends'
                   ? 'Ask about 2026 Eid/wedding trends or bazaar prices...'
+                  : role === 'places'
+                  ? 'Ask for best sherwani boutiques, tailors or markets in Lahore/Karachi...'
                   : role === 'architect'
                   ? 'Ask about bespoke cuts, kalidar flare, or tilla density...'
                   : 'Quick styling question...'

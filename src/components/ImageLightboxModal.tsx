@@ -189,21 +189,31 @@ export const ImageLightboxModal: React.FC<ImageLightboxModalProps> = ({
           {/* Outfit Specs Breakdown */}
           {advice && (
             <div className="my-4 space-y-3 text-xs flex-1">
+              {advice.intro && (
+                <div className="rounded-xl border border-border bg-secondary/30 p-3">
+                  <p className="text-foreground leading-relaxed">{advice.intro}</p>
+                </div>
+              )}
+
               {/* Top Wear */}
-              <div className="rounded-xl border border-border bg-secondary/30 p-3">
-                <span className="font-bold uppercase tracking-wider text-primary text-[10px] block">
-                  {t.topWear}
-                </span>
-                <p className="text-foreground mt-1 leading-relaxed">{advice.top}</p>
-              </div>
+              {advice.top && (
+                <div className="rounded-xl border border-border bg-secondary/30 p-3">
+                  <span className="font-bold uppercase tracking-wider text-primary text-[10px] block">
+                    {t.topWear}
+                  </span>
+                  <p className="text-foreground mt-1 leading-relaxed">{advice.top}</p>
+                </div>
+              )}
 
               {/* Bottom Wear */}
-              <div className="rounded-xl border border-border bg-secondary/30 p-3">
-                <span className="font-bold uppercase tracking-wider text-primary text-[10px] block">
-                  {t.bottomWear}
-                </span>
-                <p className="text-foreground mt-1 leading-relaxed">{advice.bottom}</p>
-              </div>
+              {advice.bottom && (
+                <div className="rounded-xl border border-border bg-secondary/30 p-3">
+                  <span className="font-bold uppercase tracking-wider text-primary text-[10px] block">
+                    {t.bottomWear}
+                  </span>
+                  <p className="text-foreground mt-1 leading-relaxed">{advice.bottom}</p>
+                </div>
+              )}
 
               {/* Fabric & Darzi Cut */}
               {(advice.fabricRecommendation || advice.darziTip) && (
