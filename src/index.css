@@ -1,4 +1,20 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.theme-dark, .theme-dark *, .theme-emerald, .theme-emerald *));
+
+@theme {
+  --animate-fade-in-up: fade-in-up 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
+
+  @keyframes fade-in-up {
+    0% {
+      opacity: 0;
+      transform: translateY(10px);
+    }
+    100% {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+}
 
 @layer base {
   :root {
@@ -7,136 +23,228 @@
     --font-urdu: 'Noto Nastaliq Urdu', 'Jameel Noori Nastaleeq', serif;
   }
 
-  /* Liquid Frosted Glass: iOS Midnight Glass (Default) */
+  /* Theme 1: Obsidian Slate & Warm Champagne Gold (Default Dark) */
   .theme-dark {
-    --page-bg: radial-gradient(ellipse at top left, #1e1b4b 0%, #0f172a 55%, #020617 100%);
-    --background: rgba(15, 23, 42, 0.55);
-    --foreground: #f8fafc;
-    --card: rgba(15, 23, 42, 0.60);
-    --card-foreground: #f8fafc;
-    --popover: rgba(15, 23, 42, 0.85);
-    --popover-foreground: #f8fafc;
-    --primary: #c084fc;
-    --primary-foreground: #0f172a;
-    --primary-glow: rgba(168, 85, 247, 0.45);
-    --secondary: rgba(51, 65, 85, 0.45);
-    --secondary-foreground: #f8fafc;
-    --muted: rgba(30, 41, 59, 0.55);
-    --muted-foreground: #94a3b8;
-    --accent: #a855f7;
-    --accent-foreground: #ffffff;
+    --page-bg: radial-gradient(ellipse at 18% 12%, #1a1814 0%, #0d0d11 48%, #060608 100%);
+    --background: rgba(10, 10, 12, 0.85);
+    --foreground: #f6f4ef;
+    --card: rgba(255, 255, 255, 0.05);
+    --card-foreground: #f6f4ef;
+    --popover: rgba(14, 14, 18, 0.94);
+    --popover-foreground: #f6f4ef;
+    --primary: #d4af37;
+    --primary-foreground: #09090b;
+    --primary-glow: rgba(212, 175, 55, 0.30);
+    --secondary: rgba(255, 255, 255, 0.06);
+    --secondary-foreground: #f6f4ef;
+    --muted: rgba(255, 255, 255, 0.04);
+    --muted-foreground: #a8a29e;
+    --accent: #e5c17b;
+    --accent-foreground: #09090b;
     --destructive: #f43f5e;
     --destructive-foreground: #ffffff;
-    --border: rgba(168, 85, 247, 0.25);
-    --border-hover: rgba(192, 132, 252, 0.55);
-    --input: rgba(15, 23, 42, 0.55);
-    --ring: rgba(168, 85, 247, 0.5);
-    --sidebar: rgba(15, 23, 42, 0.55);
-    --glass: rgba(15, 23, 42, 0.55);
-    --glass-highlight: inset 0 1px 2px 0 rgba(255, 255, 255, 0.35);
-    --gradient-brand: linear-gradient(135deg, #a855f7 0%, #ec4899 100%);
+    --border: rgba(255, 255, 255, 0.10);
+    --border-hover: rgba(212, 175, 55, 0.48);
+    --input: rgba(18, 18, 22, 0.78);
+    --ring: rgba(212, 175, 55, 0.45);
+    --sidebar: rgba(10, 10, 12, 0.85);
+    --glass: rgba(12, 12, 15, 0.82);
+    --glass-rim: rgba(255, 255, 255, 0.14);
+    --glass-subcard: rgba(255, 255, 255, 0.05);
+    --glass-highlight: inset 0 1px 0 0 rgba(255, 255, 255, 0.12);
+    --gradient-brand: linear-gradient(135deg, #d4af37 0%, #e5c17b 55%, #b88c28 100%);
   }
 
-  /* Liquid Frosted Glass: iOS Emerald Cultural Glass */
+  /* Theme 2: Pakistani Royal Emerald & Antique Gold */
   .theme-emerald {
-    --page-bg: radial-gradient(ellipse at top left, #064e3b 0%, #022c22 55%, #01140e 100%);
-    --background: rgba(4, 47, 38, 0.55);
+    --page-bg: radial-gradient(ellipse at 18% 12%, #065f46 0%, #022c22 52%, #011812 100%);
+    --background: rgba(2, 44, 34, 0.90);
     --foreground: #ecfdf5;
-    --card: rgba(4, 47, 38, 0.60);
+    --card: rgba(6, 78, 59, 0.42);
     --card-foreground: #ecfdf5;
-    --popover: rgba(4, 47, 38, 0.85);
+    --popover: rgba(2, 44, 34, 0.95);
     --popover-foreground: #ecfdf5;
-    --primary: #fbbf24;
-    --primary-foreground: #042f2e;
-    --primary-glow: rgba(251, 191, 36, 0.45);
-    --secondary: rgba(6, 95, 70, 0.45);
+    --primary: #e6c36e;
+    --primary-foreground: #022c22;
+    --primary-glow: rgba(230, 195, 110, 0.34);
+    --secondary: rgba(6, 78, 59, 0.48);
     --secondary-foreground: #ecfdf5;
-    --muted: rgba(6, 78, 59, 0.55);
+    --muted: rgba(6, 78, 59, 0.36);
     --muted-foreground: #a7f3d0;
     --accent: #34d399;
-    --accent-foreground: #042f2e;
+    --accent-foreground: #022c22;
     --destructive: #f43f5e;
     --destructive-foreground: #ffffff;
-    --border: rgba(251, 191, 36, 0.25);
-    --border-hover: rgba(251, 191, 36, 0.55);
-    --input: rgba(4, 47, 38, 0.55);
-    --ring: rgba(251, 191, 36, 0.5);
-    --sidebar: rgba(4, 47, 38, 0.55);
-    --glass: rgba(4, 47, 38, 0.55);
-    --glass-highlight: inset 0 1px 2px 0 rgba(255, 255, 255, 0.35);
-    --gradient-brand: linear-gradient(135deg, #fbbf24 0%, #10b981 100%);
+    --border: rgba(52, 211, 153, 0.22);
+    --border-hover: rgba(230, 195, 110, 0.56);
+    --input: rgba(2, 44, 34, 0.68);
+    --ring: rgba(230, 195, 110, 0.48);
+    --sidebar: rgba(2, 44, 34, 0.90);
+    --glass: rgba(2, 44, 34, 0.84);
+    --glass-rim: rgba(167, 243, 208, 0.16);
+    --glass-subcard: rgba(6, 78, 59, 0.42);
+    --glass-highlight: inset 0 1px 0 0 rgba(236, 253, 245, 0.14);
+    --gradient-brand: linear-gradient(135deg, #e6c36e 0%, #34d399 100%);
   }
 
-  /* Liquid Frosted Glass: iOS Light Studio Glass */
+  /* Theme 3: Warm Pearl-Ivory, Rose Crimson & Champagne Light Studio */
   .theme-light {
-    --page-bg: radial-gradient(ellipse at top left, #fff1f2 0%, #f8fafc 50%, #e2e8f0 100%);
-    --background: rgba(255, 255, 255, 0.65);
-    --foreground: #0f172a;
-    --card: rgba(255, 255, 255, 0.70);
-    --card-foreground: #0f172a;
-    --popover: rgba(255, 255, 255, 0.92);
-    --popover-foreground: #0f172a;
-    --primary: #e11d48;
+    --page-bg: radial-gradient(ellipse at 18% 10%, #fdf7f2 0%, #f8f5f0 52%, #efeae2 100%);
+    --background: rgba(255, 255, 255, 0.75);
+    --foreground: #18181b;
+    --card: rgba(255, 255, 255, 0.75);
+    --card-foreground: #18181b;
+    --popover: rgba(255, 255, 255, 0.96);
+    --popover-foreground: #18181b;
+    --primary: #be123c;
     --primary-foreground: #ffffff;
-    --primary-glow: rgba(244, 63, 94, 0.40);
-    --secondary: rgba(241, 245, 249, 0.75);
-    --secondary-foreground: #0f172a;
-    --muted: rgba(241, 245, 249, 0.75);
-    --muted-foreground: #334155;
-    --accent: #f43f5e;
-    --accent-foreground: #ffffff;
+    --primary-glow: rgba(190, 18, 60, 0.24);
+    --secondary: rgba(244, 240, 234, 0.82);
+    --secondary-foreground: #18181b;
+    --muted: rgba(244, 240, 234, 0.72);
+    --muted-foreground: #52525b;
+    --accent: #c59b4f;
+    --accent-foreground: #18181b;
     --destructive: #e11d48;
     --destructive-foreground: #ffffff;
-    --border: rgba(244, 63, 94, 0.25);
-    --border-hover: rgba(244, 63, 94, 0.55);
-    --input: rgba(255, 255, 255, 0.85);
-    --ring: rgba(244, 63, 94, 0.45);
-    --sidebar: rgba(255, 255, 255, 0.65);
-    --glass: rgba(255, 255, 255, 0.65);
-    --glass-highlight: inset 0 1px 2px 0 rgba(255, 255, 255, 0.45);
-    --gradient-brand: linear-gradient(135deg, #e11d48 0%, #fb7185 100%);
+    --border: rgba(24, 24, 27, 0.10);
+    --border-hover: rgba(190, 18, 60, 0.45);
+    --input: rgba(255, 255, 255, 0.86);
+    --ring: rgba(190, 18, 60, 0.38);
+    --sidebar: rgba(255, 255, 255, 0.75);
+    --glass: rgba(255, 255, 255, 0.75);
+    --glass-rim: rgba(255, 255, 255, 0.90);
+    --glass-subcard: rgba(255, 255, 255, 0.68);
+    --glass-highlight: inset 0 1px 0 0 rgba(255, 255, 255, 0.90);
+    --gradient-brand: linear-gradient(135deg, #be123c 0%, #e11d48 60%, #c59b4f 100%);
   }
 }
 
-/* Glass Core Engine - High-Gloss iOS Liquid Glassmorphism (blur-3xl + saturate-200) */
+/* Glass Core Engine - iOS Liquid Glassmorphism */
 .liquid-glass-sidebar {
   background-color: var(--sidebar);
-  backdrop-filter: blur(28px) saturate(200%);
-  -webkit-backdrop-filter: blur(28px) saturate(200%);
+  backdrop-filter: blur(28px) saturate(185%);
+  -webkit-backdrop-filter: blur(28px) saturate(185%);
   border-color: var(--border);
-  box-shadow: inset 0 1px 2px 0 rgba(255, 255, 255, 0.35), 0 20px 40px -15px rgba(0, 0, 0, 0.3);
+  box-shadow: inset -1px 0 0 0 var(--glass-rim), 0 20px 44px -18px rgba(0, 0, 0, 0.32);
 }
 
 .liquid-glass-navbar {
   background-color: var(--glass);
-  backdrop-filter: blur(28px) saturate(200%);
-  -webkit-backdrop-filter: blur(28px) saturate(200%);
+  backdrop-filter: blur(24px) saturate(185%);
+  -webkit-backdrop-filter: blur(24px) saturate(185%);
   border-color: var(--border);
-  box-shadow: inset 0 1px 2px 0 rgba(255, 255, 255, 0.35), 0 10px 25px -5px rgba(0, 0, 0, 0.2);
+  box-shadow: var(--glass-highlight), 0 8px 24px -10px rgba(0, 0, 0, 0.18);
 }
 
 .liquid-glass-pill {
   background-color: var(--glass);
-  backdrop-filter: blur(24px) saturate(200%);
-  -webkit-backdrop-filter: blur(24px) saturate(200%);
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
   border-color: var(--border);
-  box-shadow: inset 0 1px 2px 0 rgba(255, 255, 255, 0.35), 0 4px 14px rgba(0, 0, 0, 0.15);
+  box-shadow: var(--glass-highlight), 0 4px 14px -6px rgba(0, 0, 0, 0.16);
+  transition: transform 180ms ease, border-color 180ms ease, box-shadow 180ms ease, background-color 180ms ease;
+}
+
+.liquid-glass-pill:hover {
+  border-color: var(--border-hover);
+}
+
+.liquid-glass-tool-btn {
+  background-color: var(--glass-subcard);
+  backdrop-filter: blur(18px) saturate(175%);
+  -webkit-backdrop-filter: blur(18px) saturate(175%);
+  border: 1px solid var(--border);
+  box-shadow: var(--glass-highlight), 0 4px 12px -6px rgba(0, 0, 0, 0.14);
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), border-color 180ms ease, box-shadow 180ms ease, background-color 180ms ease;
+}
+
+.liquid-glass-tool-btn:hover {
+  transform: translateY(-1px);
+  border-color: var(--border-hover);
+  box-shadow: var(--glass-highlight), 0 8px 20px -8px var(--primary-glow);
 }
 
 .liquid-glass-card {
   background-color: var(--card);
-  backdrop-filter: blur(28px) saturate(200%);
-  -webkit-backdrop-filter: blur(28px) saturate(200%);
+  backdrop-filter: blur(26px) saturate(185%);
+  -webkit-backdrop-filter: blur(26px) saturate(185%);
   border-color: var(--border);
-  box-shadow: inset 0 1px 2px 0 rgba(255, 255, 255, 0.35), 0 12px 30px -10px rgba(0, 0, 0, 0.25);
+  box-shadow: var(--glass-highlight), 0 14px 36px -16px rgba(0, 0, 0, 0.26);
+}
+
+.liquid-glass-subcard {
+  background-color: var(--glass-subcard);
+  backdrop-filter: blur(18px) saturate(170%);
+  -webkit-backdrop-filter: blur(18px) saturate(170%);
+  border-color: var(--border);
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.10);
+}
+
+.liquid-glass-bubble-user {
+  background-image: var(--gradient-brand);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.35), 0 12px 28px -10px var(--primary-glow);
+}
+
+.liquid-glass-capsule {
+  background-color: var(--glass);
+  backdrop-filter: blur(28px) saturate(195%);
+  -webkit-backdrop-filter: blur(28px) saturate(195%);
+  border-color: var(--border);
+  box-shadow: var(--glass-highlight), 0 16px 38px -14px rgba(0, 0, 0, 0.32);
+  transition: border-color 200ms ease, box-shadow 220ms ease;
+}
+
+.liquid-glass-capsule:focus-within {
+  border-color: var(--border-hover);
+  box-shadow: var(--glass-highlight), 0 18px 42px -12px var(--primary-glow);
+}
+
+.liquid-glass-dock {
+  background: linear-gradient(180deg, transparent 0%, var(--background) 28%);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.scenario-glass-card {
+  background-color: var(--glass-subcard);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  border-color: var(--border);
+  box-shadow: var(--glass-highlight), 0 8px 20px -10px rgba(0, 0, 0, 0.20);
+  transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), border-color 200ms ease, box-shadow 220ms ease;
+}
+
+.scenario-glass-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--border-hover);
+  box-shadow: var(--glass-highlight), 0 14px 28px -10px var(--primary-glow);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scenario-glass-card,
+  .liquid-glass-capsule,
+  .liquid-glass-tool-btn,
+  .liquid-glass-pill {
+    transition: none;
+  }
+  .scenario-glass-card:hover,
+  .liquid-glass-tool-btn:hover {
+    transform: none;
+  }
+  .animate-fade-in-up {
+    animation: none !important;
+  }
 }
 
 .liquid-glass-input {
   background-color: var(--glass);
-  backdrop-filter: blur(28px) saturate(200%);
-  -webkit-backdrop-filter: blur(28px) saturate(200%);
+  backdrop-filter: blur(24px) saturate(190%);
+  -webkit-backdrop-filter: blur(24px) saturate(190%);
   border-color: var(--border);
-  box-shadow: inset 0 1px 2px 0 rgba(255, 255, 255, 0.35), 0 15px 35px -10px rgba(0, 0, 0, 0.3);
+  box-shadow: var(--glass-highlight), 0 12px 30px -12px rgba(0, 0, 0, 0.25);
 }
 
 .font-display {

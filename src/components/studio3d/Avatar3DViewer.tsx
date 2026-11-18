@@ -606,12 +606,91 @@ export const Avatar3DViewer = React.forwardRef<Avatar3DViewerHandle, Avatar3DVie
     }, [cameraPreset, presetSequence]);
 
     if (webGlError) {
+      const isFlaredSilhouette =
+        garment.archetype === 'anarkali' ||
+        garment.archetype === 'evening-gown' ||
+        garment.archetype === 'long-dress' ||
+        garment.archetype === 'abaya';
+      const isShortUpper =
+        garment.archetype === 'waistcoat' ||
+        garment.archetype === 'blazer' ||
+        garment.archetype === 'jacket' ||
+        garment.archetype === 'tshirt' ||
+        garment.archetype === 'polo-shirt' ||
+        garment.archetype === 'dress-shirt' ||
+        garment.archetype === 'casual-shirt';
+
       return (
-        <div className="flex h-full w-full items-center justify-center bg-[#181c24] p-6 text-center">
-          <div className="max-w-md rounded-2xl border border-purple-500/30 bg-zinc-900/90 p-6 shadow-2xl">
-            <Sparkles className="mx-auto mb-3 text-purple-400" size={32} />
-            <h3 className="text-base font-semibold text-white">3D Viewport Unavailable</h3>
-            <p className="mt-2 text-xs leading-relaxed text-zinc-400">{webGlError}</p>
+        <div className="flex h-full w-full items-center justify-center bg-[#11151d] p-4 sm:p-6 overflow-y-auto">
+          <div className="w-full max-w-md rounded-2xl border border-amber-400/25 bg-zinc-900/90 p-5 sm:p-6 shadow-2xl backdrop-blur-xl text-center">
+            <div className="mx-auto mb-3 inline-flex items-center gap-1.5 rounded-full border border-amber-400/30 bg-amber-400/10 px-3 py-1 text-[10px] font-bold uppercase tracking-widest text-amber-300">
+              <Sparkles size={12} />
+              <span>Atelier Studio Silhouette Preview</span>
+            </div>
+
+            {/* Tailored Vector Mannequin & Garment Silhouette */}
+            <div className="mx-auto my-2 flex h-56 w-48 items-center justify-center rounded-2xl border border-white/10 bg-gradient-to-b from-zinc-800/60 to-zinc-950/90 p-3 shadow-inner">
+              <svg viewBox="0 0 180 240" className="h-full w-full drop-shadow-xl" aria-label={garment.name}>
+                {/* Pedestal shadow */}
+                <ellipse cx="90" cy="226" rx="46" ry="7" fill="rgba(0,0,0,0.55)" />
+                {/* Sculpted Mannequin Head & Neck */}
+                <circle cx="90" cy="28" r="14" fill={mannequinToneHex} opacity="0.92" />
+                <rect x="84" y="40" width="12" height="14" rx="5" fill={mannequinToneHex} opacity="0.88" />
+                {/* Lower / Trousers */}
+                {!isFlaredSilhouette && (
+                  <g fill={lowerColor} stroke="rgba(255,255,255,0.22)" strokeWidth="1.2">
+                    <path d="M68 122 L88 122 L86 218 L72 218 Z" />
+                    <path d="M92 122 L112 122 L108 218 L94 218 Z" />
+                  </g>
+                )}
+                {/* Upper / Full Couture Garment Silhouette */}
+                {isFlaredSilhouette ? (
+                  <path
+                    d="M66 56 Q90 48 114 56 L136 86 L124 94 L112 72 L114 114 L138 214 Q90 224 42 214 L66 114 L68 72 L56 94 L44 86 Z"
+                    fill={upperColor}
+                    stroke="rgba(255,255,255,0.28)"
+                    strokeWidth="1.5"
+                  />
+                ) : isShortUpper ? (
+                  <path
+                    d="M62 56 Q90 48 118 56 L142 98 L128 106 L114 78 L113 132 L67 132 L66 78 L52 106 L38 98 Z"
+                    fill={upperColor}
+                    stroke="rgba(255,255,255,0.28)"
+                    strokeWidth="1.5"
+                  />
+                ) : (
+                  <path
+                    d="M62 56 Q90 48 118 56 L142 104 L128 110 L114 78 L116 170 Q90 176 64 170 L66 78 L52 110 L38 104 Z"
+                    fill={upperColor}
+                    stroke="rgba(255,255,255,0.28)"
+                    strokeWidth="1.5"
+                  />
+                )}
+                {/* Mandarin Collar & Center Placket Gold Accent */}
+                <path d="M81 52 Q90 58 99 52" fill="none" stroke="#e5c17b" strokeWidth="2.5" strokeLinecap="round" />
+                <line x1="90" y1="56" x2="90" y2="98" stroke="#e5c17b" strokeWidth="2" strokeDasharray="3 3" />
+              </svg>
+            </div>
+
+            <h3 className="text-sm font-bold text-white">{garment.name}</h3>
+            <p className="mt-1 text-[11px] text-zinc-400">
+              {fabric.toUpperCase()} &bull; {fit.toUpperCase()} FIT &bull; SIZE {size}
+            </p>
+            <div className="mt-3 flex items-center justify-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-mono text-zinc-200">
+                <span className="h-3 w-3 rounded-full border border-white/30" style={{ backgroundColor: upperColor }} />
+                Upper {upperColor}
+              </span>
+              {!isFlaredSilhouette && (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-mono text-zinc-200">
+                  <span className="h-3 w-3 rounded-full border border-white/30" style={{ backgroundColor: lowerColor }} />
+                  Lower {lowerColor}
+                </span>
+              )}
+            </div>
+            <p className="mt-3 text-[10px] leading-relaxed text-zinc-500">
+              WebGL hardware context is disabled on this device ({webGlError}); showing calibrated 2D studio silhouette instead.
+            </p>
           </div>
         </div>
       );

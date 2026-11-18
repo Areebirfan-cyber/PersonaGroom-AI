@@ -15,19 +15,32 @@ import {
   AdviceRating,
   UserLearningProfile,
   UserStyleMemory,
+  UploadedImageAttachment,
+  WardrobeItem,
+  SeasonOccasionFilter,
+  CuratedOutfitOption,
 } from './types';
 import {
   CATEGORIES,
   AGE_GROUPS,
   STYLE_PREFERENCES,
+  SEASON_OCCASION_FILTERS,
   UI_TRANSLATIONS,
   QUICK_PROMPTS,
   detectCategory,
   getFallbackAdvice,
   resolveLookImage,
+  resolveEffectiveGender,
   calculateLearningProfile,
 } from './data/fashionKnowledge';
+import {
+  MAX_CHAT_IMAGES,
+  processImageFiles,
+  normalizeDataUrlToAttachment,
+} from './lib/imageUpload';
+import { triggerHaptic, hapticsService } from './lib/haptics';
 import { LookbookModal } from './components/LookbookModal';
+import { DigitalWardrobeModal } from './components/DigitalWardrobeModal';
 import { DarziSpecModal } from './components/DarziSpecModal';
 import { ColorStudioModal } from './components/ColorStudioModal';
 import { BudgetPlannerModal } from './components/BudgetPlannerModal';
@@ -51,6 +64,10 @@ import {
   fetchUserProfileFromFirestore,
   saveChatSessionToFirestore,
   fetchChatSessionFromFirestore,
+  saveWardrobeItemToFirestore,
+  deleteWardrobeItemFromFirestore,
+  fetchWardrobeItemsFromFirestore,
+  normalizeWardrobeItemForStorage,
 } from './lib/firestoreData';
 import { sanitizeInput } from './lib/security';
 import {
@@ -85,7 +102,27 @@ import {
   ExternalLink,
   MessageCircle,
   MapPin,
+  RotateCcw,
+  ShieldCheck,
+  AlertCircle,
+  AlertTriangle,
+  ArrowUpRight,
+  Shirt,
+  Info,
+  CheckCircle2,
+  Compass,
 } from 'lucide-react';
+import { BrandMonogram } from './components/BrandMonogram';
+import { StudioIcon, StudioIconKey } from './components/StudioIcon';
+
+interface CulturalStyleTipsData {
+  title: string;
+  culturalNote: string;
+  tips: string[];
+  source?: string;
+}
+
+const styleTipsClientCache = new Map<string, CulturalStyleTipsData>();
 
 interface FailSafeImageCardProps {
   primarySrc: string;
@@ -94,6 +131,11 @@ interface FailSafeImageCardProps {
   caption: string;
   isAiGen: boolean;
   isGenerating: boolean;
+  category?: CategoryId;
+  gender?: Gender;
+  language?: Language;
+  season?: Season;
+  stylePreference?: StylePreference;
   onOpenLightbox: () => void;
   onRegenerate: () => void;
 }
@@ -104,18 +146,99 @@ const FailSafeImageCard: React.FC<FailSafeImageCardProps> = ({
   caption,
   isAiGen,
   isGenerating,
+  category = 'festive',
+  gender = 'men',
+  language = 'roman',
+  season = 'festive',
+  stylePreference = 'traditional',
   onOpenLightbox,
   onRegenerate,
 }) => {
   const [currentSrc, setCurrentSrc] = useState(primarySrc);
   const [isLoaded, setIsLoaded] = useState(false);
   const [hasError, setHasError] = useState(false);
+  const [styleTips, setStyleTips] = useState<CulturalStyleTipsData | null>(null);
+  const [isLoadingTips, setIsLoadingTips] = useState(false);
+  const [isTipsExpanded, setIsTipsExpanded] = useState(true);
+  const [hasEntered, setHasEntered] = useState(false);
+
+  useEffect(() => {
+    let raf2 = 0;
+    const raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        setHasEntered(true);
+      });
+    });
+    return () => {
+      cancelAnimationFrame(raf1);
+      if (raf2) cancelAnimationFrame(raf2);
+    };
+  }, []);
 
   useEffect(() => {
     setCurrentSrc(primarySrc);
     setIsLoaded(false);
     setHasError(false);
   }, [primarySrc]);
+
+  const fetchCulturalTips = async (forceRefresh = false, signal?: AbortSignal) => {
+    const cacheKey = `${category}|${gender}|${language}|${season}|${stylePreference}`;
+    if (!forceRefresh) {
+      const cached = styleTipsClientCache.get(cacheKey);
+      if (cached) {
+        setStyleTips(cached);
+        return;
+      }
+    }
+
+    setIsLoadingTips(true);
+    try {
+      const res = await fetch('/api/agent/style-tips', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal,
+        body: JSON.stringify({
+          category,
+          gender,
+          language,
+          season,
+          stylePreference,
+          caption,
+          forceRefresh,
+        }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const data: CulturalStyleTipsData = await res.json();
+      if (data?.tips && data.tips.length > 0) {
+        styleTipsClientCache.set(cacheKey, data);
+        setStyleTips(data);
+      }
+    } catch (err: any) {
+      if (err?.name === 'AbortError') return;
+      const fallbackAdvice = getFallbackAdvice('', gender, 'uni', language, category, stylePreference);
+      const localTips: CulturalStyleTipsData = {
+        title: 'Style Tips',
+        culturalNote:
+          fallbackAdvice.color ||
+          'Curated Pakistani cultural styling notes balanced to your outfit category and season.',
+        tips: [
+          fallbackAdvice.fabricRecommendation,
+          fallbackAdvice.darziTip,
+          fallbackAdvice.footwear,
+        ].filter((item): item is string => Boolean(item && item.trim())),
+        source: 'cultural-kb',
+      };
+      setStyleTips(localTips);
+    } finally {
+      setIsLoadingTips(false);
+    }
+  };
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchCulturalTips(false, controller.signal);
+    return () => controller.abort();
+  }, [category, gender, language, season, stylePreference]);
 
   const handleError = () => {
     if (fallbackSrc && currentSrc !== fallbackSrc) {
@@ -127,8 +250,14 @@ const FailSafeImageCard: React.FC<FailSafeImageCardProps> = ({
 
   if (hasError || !currentSrc) return null;
 
+  const isUr = language === 'ur';
+
   return (
-    <div className="space-y-1.5">
+    <div
+      className={`space-y-2 transition-[opacity,transform] duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] motion-reduce:transition-none motion-reduce:opacity-100 motion-reduce:translate-y-0 motion-reduce:scale-100 ${
+        hasEntered ? 'opacity-100 translate-y-0 scale-100' : 'opacity-0 translate-y-3 scale-[0.985]'
+      }`}
+    >
       <figure
         onClick={onOpenLightbox}
         className="group relative cursor-pointer overflow-hidden rounded-xl border border-border bg-secondary/20 shadow-xs transition duration-300 hover:border-primary/60 min-h-[16rem]"
@@ -170,7 +299,7 @@ const FailSafeImageCard: React.FC<FailSafeImageCardProps> = ({
         {isAiGen && (
           <div className="absolute top-2.5 left-2.5 rounded-full bg-primary/95 text-primary-foreground px-2.5 py-1 text-[10px] font-bold tracking-wide backdrop-blur-md shadow-md flex items-center gap-1.5 border border-white/20 z-20">
             <Sparkles size={11} className="text-amber-300" />
-            <span>✨ Style preview · Bespoke Visual</span>
+            <span>Style preview · Bespoke Visual</span>
           </div>
         )}
 
@@ -222,39 +351,195 @@ const FailSafeImageCard: React.FC<FailSafeImageCardProps> = ({
           <span>Open in Fullscreen</span>
         </button>
       </div>
+
+      {/* Contextual Cultural Style Tips Section */}
+      <section
+        dir={isUr ? 'rtl' : 'ltr'}
+        className={`rounded-xl border border-primary/20 bg-secondary/35 px-3.5 py-2.5 space-y-2 ${
+          isUr ? 'font-urdu text-right' : ''
+        }`}
+      >
+        <div className="flex items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setIsTipsExpanded((v) => !v)}
+            className="flex items-center gap-1.5 text-left cursor-pointer group"
+          >
+            <BookOpen size={13} className="text-primary shrink-0" />
+            <span className="text-[11px] font-bold uppercase tracking-wider text-primary group-hover:underline">
+              Style Tips
+            </span>
+            <span className="rounded-md bg-primary/12 border border-primary/25 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-primary">
+              {CATEGORIES.find((c) => c.id === category)?.label || category}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => fetchCulturalTips(true)}
+            disabled={isLoadingTips}
+            title="Refresh Cultural Style Tips"
+            className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground hover:text-primary hover:bg-secondary/70 transition disabled:opacity-50 cursor-pointer"
+          >
+            <RefreshCw size={11} className={isLoadingTips ? 'animate-spin text-primary' : ''} />
+            <span>{isLoadingTips ? 'Loading...' : 'Refresh'}</span>
+          </button>
+        </div>
+
+        {isTipsExpanded && (
+          isLoadingTips && !styleTips ? (
+            <div className="space-y-1.5 py-1 animate-pulse">
+              <div className="h-2.5 w-4/5 rounded bg-muted-foreground/20" />
+              <div className="h-2.5 w-full rounded bg-muted-foreground/15" />
+              <div className="h-2.5 w-3/4 rounded bg-muted-foreground/15" />
+            </div>
+          ) : styleTips ? (
+            <div className="space-y-1.5">
+              {styleTips.culturalNote && (
+                <p className="text-[11px] font-medium text-muted-foreground leading-relaxed">
+                  {styleTips.culturalNote}
+                </p>
+              )}
+              <ul className="space-y-1 text-xs text-foreground/95">
+                {styleTips.tips.map((tip, idx) => (
+                  <li key={idx} className="flex items-start gap-2">
+                    <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-primary" />
+                    <span className="leading-relaxed">{tip}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null
+        )}
+      </section>
     </div>
   );
 };
 
 const SEASON_TIPS: Record<
   Season,
-  { title: string; emoji: string; fabrics: string; styling: string }
+  { title: string; iconKey: StudioIconKey; fabrics: string; styling: string }
 > = {
   summer: {
     title: 'Summer Season',
-    emoji: '☀️',
+    iconKey: 'sun',
     fabrics: 'Egyptian Cotton, Pure Lawn, Linen, Mulmul, Light Chiffon',
     styling: 'Pastel & earthy hues, unlined soft collars, relaxed cuts, light citrus/floral attars.',
   },
   winter: {
     title: 'Winter Season',
-    emoji: '❄️',
+    iconKey: 'snowflake',
     fabrics: 'Kashmiri Pashmina, Italian Wool, Velvet, Karandi, Marina',
     styling: 'Rich jewel tones (emerald, deep maroon, navy), structured waistcoats, warm amber/oud notes.',
   },
   monsoon: {
     title: 'Monsoon Season',
-    emoji: '🌧️',
+    iconKey: 'cloud_rain',
     fabrics: 'Treated Wash & Wear, Quick-Dry Poly-Cotton Blend, Rayon',
     styling: 'Darker mud-resistant hems, anti-humidity wrinkle-free silhouettes, fresh aquatic/vetiver accords.',
   },
   festive: {
     title: 'Festive Season',
-    emoji: '✨',
+    iconKey: 'sparkles',
     fabrics: 'Pure Raw Silk, Banarsi Brocade, Jamawar, Organza, Tissue',
     styling: 'Intricate zari & tilla work, gold plackets, regal embroidery, royal sandalwood/oriental attars.',
   },
 };
+
+const KNOWN_LOOK_PALETTES: Array<{ pattern: RegExp; hex: string; label: string }> = [
+  { pattern: /\bivory|off-white|cream|champagne\b/i, hex: '#F3EAD8', label: 'Ivory' },
+  { pattern: /\bemerald|bottle green|forest green\b/i, hex: '#0F766E', label: 'Emerald' },
+  { pattern: /\bmaroon|burgundy|oxblood|wine\b/i, hex: '#7F1D1D', label: 'Maroon' },
+  { pattern: /\bnavy|midnight blue\b/i, hex: '#1E3A8A', label: 'Navy' },
+  { pattern: /\bsage|olive|pistachio|mint\b/i, hex: '#6B8E23', label: 'Sage' },
+  { pattern: /\bcharcoal|slate|graphite\b/i, hex: '#334155', label: 'Charcoal' },
+  { pattern: /\bblack|jet|onyx|obsidian\b/i, hex: '#18181B', label: 'Jet Black' },
+  { pattern: /\bgold|tilla|zari|champagne gold|amber\b/i, hex: '#D4AF37', label: 'Antique Gold' },
+  { pattern: /\brust|terracotta|burnt orange|copper\b/i, hex: '#B45309', label: 'Terracotta' },
+  { pattern: /\brose|crimson|blush|magenta|ruby\b/i, hex: '#BE123C', label: 'Crimson Rose' },
+  { pattern: /\bplum|purple|aubergine|violet\b/i, hex: '#581C87', label: 'Royal Plum' },
+  { pattern: /\bbeige|sand|camel|khaki|fawn|taupe\b/i, hex: '#C2A88B', label: 'Sand Beige' },
+  { pattern: /\bteal|turquoise|firozi\b/i, hex: '#0D9488', label: 'Teal' },
+  { pattern: /\bwhite|crisp white\b/i, hex: '#F8FAFC', label: 'Crisp White' },
+];
+
+interface ParsedLookOption {
+  index: number;
+  title: string;
+  summary: string;
+  details: string[];
+  budget?: string;
+  colors: Array<{ hex: string; label: string }>;
+}
+
+function parseMultiOptionLooks(
+  intro: string | undefined,
+  baseAdvice: StylingAdvice
+): { preamble: string; options: ParsedLookOption[] } | null {
+  if (!intro || intro.trim().length < 80) return null;
+
+  const headingRegex =
+    /(?:^|\n)\s*(?:#{1,4}\s*)?(?:\*\*)?(?:(?:Option|Look|Style|Outfit)\s*(?:#|No\.?\s*)?([1-6A-D])(?:\s*[:\-–—]|\*\*)|([1-6])[.)]\s+\*\*([^*\n]{4,70})\*\*)/gi;
+
+  const matches: Array<{ start: number; bodyStart: number; rawTitle: string }> = [];
+  let match: RegExpExecArray | null;
+  while ((match = headingRegex.exec(intro)) !== null) {
+    const start = match.index + (intro[match.index] === '\n' ? 1 : 0);
+    const bodyStart = headingRegex.lastIndex;
+    const rawLine = intro.slice(start, intro.indexOf('\n', start) === -1 ? undefined : intro.indexOf('\n', start));
+    const cleanedTitle = rawLine
+      .replace(/^#{1,4}\s*/, '')
+      .replace(/^\*\*|\*\*$/g, '')
+      .replace(/\*\*/g, '')
+      .trim();
+    matches.push({ start, bodyStart, rawTitle: cleanedTitle });
+  }
+
+  if (matches.length < 2) return null;
+
+  const preamble = intro.slice(0, matches[0].start).trim();
+  const options: ParsedLookOption[] = matches.map((m, idx) => {
+    const nextStart = idx + 1 < matches.length ? matches[idx + 1].start : intro.length;
+    const sectionText = intro.slice(m.bodyStart, nextStart).trim();
+    const lines = sectionText
+      .split('\n')
+      .map((l) => l.replace(/^[-•*]\s*/, '').replace(/\*\*/g, '').trim())
+      .filter(Boolean);
+
+    const budgetMatch =
+      sectionText.match(/(?:PKR|Rs\.?)\s*[\d,]+(?:\s*[-–to]+\s*(?:PKR|Rs\.?)?\s*[\d,]+)?/i) ||
+      m.rawTitle.match(/(?:PKR|Rs\.?)\s*[\d,]+(?:\s*[-–to]+\s*(?:PKR|Rs\.?)?\s*[\d,]+)?/i);
+
+    const matchedPalettes: Array<{ hex: string; label: string }> = [];
+    for (const p of KNOWN_LOOK_PALETTES) {
+      if (p.pattern.test(`${m.rawTitle} ${sectionText}`) && matchedPalettes.length < 4) {
+        matchedPalettes.push({ hex: p.hex, label: p.label });
+      }
+    }
+    if (matchedPalettes.length === 0 && baseAdvice.colorHexes?.length) {
+      baseAdvice.colorHexes.slice(0, 4).forEach((hex) => {
+        matchedPalettes.push({ hex, label: hex.toUpperCase() });
+      });
+    }
+
+    const titleParts = m.rawTitle.split(/[:–—-]/);
+    const cleanHeading =
+      titleParts.length > 1 && /^(option|look|style|outfit|\d+)/i.test(titleParts[0].trim())
+        ? `${titleParts[0].trim()} · ${titleParts.slice(1).join(':').trim()}`
+        : m.rawTitle;
+
+    return {
+      index: idx + 1,
+      title: cleanHeading,
+      summary: lines[0] || '',
+      details: lines.slice(1, 5),
+      budget: budgetMatch?.[0] || baseAdvice.estimatedBudgetPkr,
+      colors: matchedPalettes,
+    };
+  });
+
+  return options.length >= 2 ? { preamble, options } : null;
+}
 
 export default function App() {
   const [theme, setTheme] = useState<Theme>(() => {
@@ -275,18 +560,18 @@ export default function App() {
   });
   const [gender, setGender] = useState<Gender>(() => {
     try {
-      const saved = localStorage.getItem('persona_gender');
-      return (saved as Gender) || 'men';
+      const saved = localStorage.getItem('persona_gender_v2');
+      return (saved as Gender) || 'auto';
     } catch {
-      return 'men';
+      return 'auto';
     }
   });
   const [ageGroup, setAgeGroup] = useState<AgeGroup>(() => {
     try {
-      const saved = localStorage.getItem('persona_age');
-      return (saved as AgeGroup) || 'uni';
+      const saved = localStorage.getItem('persona_age_v2');
+      return (saved as AgeGroup) || 'auto';
     } catch {
-      return 'uni';
+      return 'auto';
     }
   });
   useEffect(() => {
@@ -344,7 +629,7 @@ export default function App() {
 
   useEffect(() => {
     try {
-      localStorage.setItem('persona_gender', gender);
+      localStorage.setItem('persona_gender_v2', gender);
     } catch (e) {
       console.error(e);
     }
@@ -352,14 +637,18 @@ export default function App() {
 
   useEffect(() => {
     try {
-      localStorage.setItem('persona_age', ageGroup);
+      localStorage.setItem('persona_age_v2', ageGroup);
     } catch (e) {
       console.error(e);
     }
   }, [ageGroup]);
 
+  const [occasionFilter, setOccasionFilter] = useState<SeasonOccasionFilter>('all');
+  const [selectedOptionByMsgId, setSelectedOptionByMsgId] = useState<Record<string, number>>({});
+  const [expandAllOptionsByMsgId, setExpandAllOptionsByMsgId] = useState<Record<string, boolean>>({});
   const [inputPrompt, setInputPrompt] = useState<string>('');
-  const [attachedImage, setAttachedImage] = useState<string | null>(null);
+  const [attachedImages, setAttachedImages] = useState<UploadedImageAttachment[]>([]);
+  const [replacingImageIdx, setReplacingImageIdx] = useState<number | null>(null);
   const [isConsulting, setIsConsulting] = useState<boolean>(false);
   const [isListening, setIsListening] = useState<boolean>(false);
   const [activeSpeechIndex, setActiveSpeechIndex] = useState<number | null>(null);
@@ -441,6 +730,16 @@ export default function App() {
 
   // Modals state
   const [isLookbookOpen, setIsLookbookOpen] = useState(false);
+  const [isWardrobeOpen, setIsWardrobeOpen] = useState(false);
+  const [wardrobeItems, setWardrobeItems] = useState<WardrobeItem[]>(() => {
+    try {
+      const stored = localStorage.getItem('personagroom_digital_wardrobe');
+      return stored ? JSON.parse(stored) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [useWardrobeMode, setUseWardrobeMode] = useState<boolean>(true);
   const [isDarziOpen, setIsDarziOpen] = useState(false);
   const [activeDarziLook, setActiveDarziLook] = useState<
     { title: string; advice: StylingAdvice; gender?: string } | undefined
@@ -448,12 +747,35 @@ export default function App() {
   const [isColorStudioOpen, setIsColorStudioOpen] = useState(false);
   const [isBudgetPlannerOpen, setIsBudgetPlannerOpen] = useState(false);
 
-  // New Features Modal States
+  // Studio Feature Modal States
   const [is3dRunwayOpen, setIs3dRunwayOpen] = useState(false);
+  const [runwayLookContext, setRunwayLookContext] = useState<{
+    colorHex?: string;
+    title?: string;
+    gender?: Gender;
+    garmentHint?: string;
+    fabricHint?: string;
+  } | null>(null);
   const [isGeminiChatbotOpen, setIsGeminiChatbotOpen] = useState(false);
   const [isImageStudioOpen, setIsImageStudioOpen] = useState(false);
   const [isLiveVoiceOpen, setIsLiveVoiceOpen] = useState(false);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+
+  const open3dRunway = (
+    colorHex?: string,
+    title?: string,
+    lookGender?: Gender,
+    garmentHint?: string,
+    fabricHint?: string
+  ) => {
+    setRunwayLookContext(
+      colorHex || title || lookGender || garmentHint || fabricHint
+        ? { colorHex, title, gender: lookGender, garmentHint, fabricHint }
+        : null
+    );
+    setIs3dRunwayOpen(true);
+    triggerHaptic('light');
+  };
   const {
     user,
     guestUser,
@@ -517,7 +839,31 @@ export default function App() {
         }
       })
       .catch((e) => console.warn('Could not sync chat session:', e));
+
+    // 5. Restore Digital Wardrobe Items
+    fetchWardrobeItemsFromFirestore(activeUserId)
+      .then((cloudWardrobe) => {
+        if (cloudWardrobe && cloudWardrobe.length > 0) {
+          setWardrobeItems((prev) => {
+            const map = new Map(prev.map((w) => [w.id, w]));
+            cloudWardrobe.forEach((w) => map.set(w.id, w));
+            return Array.from(map.values()).sort(
+              (a, b) => new Date(b.updatedAt || b.createdAt).getTime() - new Date(a.updatedAt || a.createdAt).getTime()
+            );
+          });
+        }
+      })
+      .catch((e) => console.warn('Could not sync digital wardrobe:', e));
   }, [activeUserId]);
+
+  // Persist Digital Wardrobe locally
+  useEffect(() => {
+    try {
+      localStorage.setItem('personagroom_digital_wardrobe', JSON.stringify(wardrobeItems));
+    } catch (e) {
+      console.warn('Wardrobe localStorage quota warning:', e);
+    }
+  }, [wardrobeItems]);
 
   // Real-time Auto-Sync chat session on every new message generated
   useEffect(() => {
@@ -544,14 +890,195 @@ export default function App() {
   const [ttsUnavailable, setTtsUnavailable] = useState<boolean>(false);
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
-  // Mobile layout state
+  // Mobile layout & interactive swipe-to-close drawer state (rAF + EMA velocity physics)
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false);
+  const [isSwipingSidebar, setIsSwipingSidebar] = useState<boolean>(false);
+  const sidebarRef = useRef<HTMLElement | null>(null);
+  const backdropRef = useRef<HTMLDivElement | null>(null);
+  const sidebarRafRef = useRef<number | null>(null);
+  const sidebarTouchRef = useRef<{
+    active: boolean;
+    startX: number;
+    startY: number;
+    prevX: number;
+    prevTime: number;
+    lastMoveTime: number;
+    emaVelocityX: number;
+    lockAxis: 'horizontal' | 'vertical' | null;
+    drawerWidth: number;
+    lastDeltaX: number;
+  }>({
+    active: false,
+    startX: 0,
+    startY: 0,
+    prevX: 0,
+    prevTime: 0,
+    lastMoveTime: 0,
+    emaVelocityX: 0,
+    lockAxis: null,
+    drawerWidth: 320,
+    lastDeltaX: 0,
+  });
+
+  const resetSidebarDragStyles = () => {
+    if (sidebarRafRef.current !== null) {
+      cancelAnimationFrame(sidebarRafRef.current);
+      sidebarRafRef.current = null;
+    }
+    if (sidebarRef.current) {
+      sidebarRef.current.style.transform = '';
+      sidebarRef.current.style.willChange = '';
+      sidebarRef.current.style.touchAction = '';
+    }
+    if (backdropRef.current) {
+      backdropRef.current.style.opacity = '';
+    }
+  };
+
+  useEffect(() => {
+    if (!isMobileSidebarOpen) {
+      resetSidebarDragStyles();
+      setIsSwipingSidebar(false);
+      sidebarTouchRef.current.active = false;
+      sidebarTouchRef.current.lockAxis = null;
+      sidebarTouchRef.current.emaVelocityX = 0;
+      sidebarTouchRef.current.lastDeltaX = 0;
+    }
+  }, [isMobileSidebarOpen]);
+
+  useEffect(() => {
+    return () => {
+      if (sidebarRafRef.current !== null) {
+        cancelAnimationFrame(sidebarRafRef.current);
+      }
+    };
+  }, []);
+
+  const handleSidebarTouchStart = (e: React.TouchEvent<HTMLElement>) => {
+    if (!isMobileSidebarOpen || typeof window === 'undefined' || window.innerWidth >= 768) return;
+    if (e.touches.length !== 1) return;
+    const targetEl = e.target as HTMLElement | null;
+    if (targetEl?.closest('input[type="range"]')) return;
+
+    const touch = e.touches[0];
+    const now = performance.now();
+    const width = sidebarRef.current?.getBoundingClientRect().width || 320;
+
+    if (sidebarRafRef.current !== null) {
+      cancelAnimationFrame(sidebarRafRef.current);
+      sidebarRafRef.current = null;
+    }
+
+    sidebarTouchRef.current = {
+      active: true,
+      startX: touch.clientX,
+      startY: touch.clientY,
+      prevX: touch.clientX,
+      prevTime: now,
+      lastMoveTime: now,
+      emaVelocityX: 0,
+      lockAxis: null,
+      drawerWidth: width,
+      lastDeltaX: 0,
+    };
+  };
+
+  const handleSidebarTouchMove = (e: React.TouchEvent<HTMLElement>) => {
+    const state = sidebarTouchRef.current;
+    if (!state.active || e.touches.length !== 1) return;
+
+    const touch = e.touches[0];
+    const now = performance.now();
+    const deltaX = touch.clientX - state.startX;
+    const deltaY = touch.clientY - state.startY;
+
+    const dt = now - state.prevTime;
+    if (dt >= 4) {
+      const instVx = (touch.clientX - state.prevX) / dt;
+      state.emaVelocityX =
+        state.prevX === state.startX ? instVx : 0.65 * instVx + 0.35 * state.emaVelocityX;
+      state.prevX = touch.clientX;
+      state.prevTime = now;
+      state.lastMoveTime = now;
+    }
+
+    if (!state.lockAxis) {
+      // 10px radial deadzone + strict horizontal ratio so vertical sidebar scrolling stays untouched
+      if (Math.hypot(deltaX, deltaY) < 10) return;
+      if (deltaX < 0 && Math.abs(deltaX) > Math.abs(deltaY) * 1.35) {
+        state.lockAxis = 'horizontal';
+        if (sidebarRef.current) {
+          sidebarRef.current.style.willChange = 'transform';
+          sidebarRef.current.style.touchAction = 'none';
+        }
+        setIsSwipingSidebar(true);
+      } else {
+        state.lockAxis = 'vertical';
+        state.active = false;
+        return;
+      }
+    }
+
+    if (state.lockAxis === 'horizontal') {
+      const clampedOffset = Math.max(-state.drawerWidth, Math.min(0, deltaX));
+      state.lastDeltaX = clampedOffset;
+
+      if (sidebarRafRef.current === null) {
+        sidebarRafRef.current = requestAnimationFrame(() => {
+          sidebarRafRef.current = null;
+          const offset = sidebarTouchRef.current.lastDeltaX;
+          const width = Math.max(sidebarTouchRef.current.drawerWidth || 320, 220);
+          if (sidebarRef.current) {
+            sidebarRef.current.style.transform = `translate3d(${offset}px, 0, 0)`;
+          }
+          if (backdropRef.current) {
+            backdropRef.current.style.opacity = String(
+              Math.max(0.08, 1 - Math.abs(offset) / width)
+            );
+          }
+        });
+      }
+    }
+  };
+
+  const handleSidebarTouchEnd = () => {
+    const state = sidebarTouchRef.current;
+    if (!state.active && state.lockAxis !== 'horizontal') return;
+
+    const wasHorizontal = state.lockAxis === 'horizontal';
+    state.active = false;
+    state.lockAxis = null;
+
+    if (!wasHorizontal) return;
+
+    const idleMs = performance.now() - state.lastMoveTime;
+    // Decay instantaneous release velocity to 0 if finger paused before lifting
+    const releaseVx = idleMs > 90 ? 0 : state.emaVelocityX;
+    const distanceThreshold = Math.min(state.drawerWidth * 0.35, 110);
+    const projectedOffset = state.lastDeltaX + releaseVx * 135;
+
+    const activelyReversingRight = releaseVx >= 0.25;
+    const shouldClose =
+      !activelyReversingRight &&
+      (Math.abs(state.lastDeltaX) >= distanceThreshold ||
+        (state.lastDeltaX <= -28 && releaseVx <= -0.45) ||
+        projectedOffset <= -state.drawerWidth * 0.48);
+
+    resetSidebarDragStyles();
+    setIsSwipingSidebar(false);
+
+    if (shouldClose) {
+      triggerHaptic('light');
+      setIsMobileSidebarOpen(false);
+    }
+  };
 
   const [copiedId, setCopiedId] = useState<string | number | null>(null);
   const [agentOnline, setAgentOnline] = useState<boolean>(true);
 
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const replaceFileInputRef = useRef<HTMLInputElement | null>(null);
   const speechRecognitionRef = useRef<any>(null);
 
   const isUrdu = language === 'ur';
@@ -723,15 +1250,19 @@ export default function App() {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, isConsulting]);
 
-  // Check backend agent health on mount
+  // Check backend stylist readiness on mount
   useEffect(() => {
     fetch('/api/health')
       .then((r) => r.json())
       .then((data) => {
-        setAgentOnline(Boolean(data?.hasApiKey));
+        setAgentOnline(Boolean(data?.hasApiKey || data?.providers?.groq?.configured || rOkFallback(data)));
       })
       .catch(() => setAgentOnline(false));
   }, []);
+
+  function rOkFallback(data: any) {
+    return data?.status === 'ok';
+  }
 
   const [findingPlacesMsgId, setFindingPlacesMsgId] = useState<string | number | null>(null);
 
@@ -765,6 +1296,7 @@ export default function App() {
               : m
           )
         );
+        hapticsService.trigger('light');
       } else {
         const directUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
         setMessages((prev) =>
@@ -789,28 +1321,95 @@ export default function App() {
     }
   };
 
-  const handleSend = async (userPromptText?: string, forcedCategory?: CategoryId) => {
+  const handleSaveWardrobeItem = async (item: WardrobeItem) => {
+    const cleanItem = normalizeWardrobeItemForStorage(activeUserId || 'local', item);
+    setWardrobeItems((prev) => {
+      const filtered = prev.filter((w) => w.id !== cleanItem.id);
+      return [cleanItem, ...filtered];
+    });
+    if (activeUserId) {
+      await saveWardrobeItemToFirestore(activeUserId, cleanItem);
+    }
+    triggerHaptic('light');
+    setToastMessage(`Saved "${cleanItem.title}" to Digital Wardrobe`);
+    setTimeout(() => setToastMessage(null), 2600);
+  };
+
+  const handleDeleteWardrobeItem = async (itemId: string) => {
+    setWardrobeItems((prev) => prev.filter((w) => w.id !== itemId));
+    if (activeUserId) {
+      await deleteWardrobeItemFromFirestore(activeUserId, itemId);
+    }
+    triggerHaptic('light');
+  };
+
+  const handleStyleWardrobeItem = (item: WardrobeItem) => {
+    setIsWardrobeOpen(false);
+    setUseWardrobeMode(true);
+    const promptText =
+      language === 'ur'
+        ? `میری ڈیجیٹل الماری میں موجود "${item.title}" (${item.colorName}, ${item.fabric}) کو بنیاد بنا کر ایک مکمل اور شاندار لباس تیار کریں اور بتائیں کہ میری الماری کی کن چیزوں یا کن نئی چیزوں کے ساتھ یہ بہترین لگے گا۔`
+        : language === 'hi'
+        ? `मेरी डिजिटल अलमारी में मौजूद "${item.title}" (${item.colorName}, ${item.fabric}) को ध्यान में रखकर पूरा आउटफिट स्टाइल करें और बताएं कि यह मेरी अलमारी के किन कपड़ों के साथ सबसे अच्छा लगेगा।`
+        : language === 'roman'
+        ? `Meri Digital Wardrobe mein maujood "${item.title}" (${item.colorName}, ${item.fabric}) ko base bana kar ek complete outfit style karein. Meri wardrobe ki doosri cheezon aur complimentary footwear/accessories ke sath exact pairing detail mein batayein.`
+        : `Style a complete outfit around "${item.title}" (${item.colorName}, ${item.fabric}) from my Digital Wardrobe. Prioritize pairing it with other pieces I already own in my closet and recommend complementary footwear and grooming details.`;
+
+    handleSend(promptText, undefined, {
+      inlineImages: item.imageDataUrl ? [item.imageDataUrl] : undefined,
+      forceWardrobePriority: true,
+    });
+  };
+
+  const handleStyleFromWardrobe = () => {
+    setIsWardrobeOpen(false);
+    setUseWardrobeMode(true);
+    const promptText =
+      language === 'ur'
+        ? `میری ڈیجیٹل الماری میں موجود کپڑوں کو ملا کر آج کے موسم اور میرے انداز کے مطابق ایک بہترین مکمل لباس تجویز کریں۔`
+        : language === 'hi'
+        ? `मेरी डिजिटल अलमारी के कपड़ों को मिक्स एंड मैच करके मौसम और मेरे स्टाइल के हिसाब से एक शानदार पूरा आउटफिट सुझाएं।`
+        : language === 'roman'
+        ? `Meri Digital Wardrobe mein jo kapray aur footwear maujood hain, unko mix & match kar ke mere style mood aur ${season} season ke mutabiq ek behtareen complete outfit suggest karein.`
+        : `Mix and match items already in my Digital Wardrobe to curate a complete outfit tailored to ${season} weather and my ${stylePreference} style preference.`;
+
+    handleSend(promptText, undefined, { forceWardrobePriority: true });
+  };
+
+  const handleSend = async (
+    userPromptText?: string,
+    forcedCategory?: CategoryId,
+    extraOptions?: { inlineImages?: string[]; forceWardrobePriority?: boolean }
+  ) => {
     const rawPrompt = sanitizeInput((userPromptText ?? inputPrompt).trim());
-    if (!rawPrompt && !attachedImage) return;
+    const extraImages = extraOptions?.inlineImages || [];
+    if (!rawPrompt && attachedImages.length === 0 && extraImages.length === 0) return;
     if (isConsulting) return;
 
+    const imageUrls = [...extraImages, ...attachedImages.map((item) => item.dataUrl)].slice(0, MAX_CHAT_IMAGES);
     const effectivePrompt =
       rawPrompt ||
-      'Please inspect my attached photo carefully (my outfit fit, collar, hairstyle, beard, and colors) and give me tailored styling & grooming feedback.';
+      (imageUrls.length > 1
+        ? `Please inspect and compare my ${imageUrls.length} attached photos carefully (outfits, colors, fit, hairstyle/grooming) and give tailored recommendations.`
+        : 'Please inspect my attached photo carefully (my outfit fit, collar, hairstyle, beard, and colors) and give me tailored styling & grooming feedback.');
     const detectedCat = forcedCategory || detectCategory(effectivePrompt);
-    const userImg = attachedImage;
 
     const newUserMsg: ChatMessage = {
       id: Date.now(),
       role: 'user',
-      text: rawPrompt || (userImg ? 'Uploaded photo for fashion & grooming feedback' : ''),
-      image: userImg || undefined,
+      text:
+        rawPrompt ||
+        (imageUrls.length > 1
+          ? `Uploaded ${imageUrls.length} photos for fashion & grooming feedback`
+          : 'Uploaded photo for fashion & grooming feedback'),
+      image: imageUrls[0] || undefined,
+      images: imageUrls.length > 0 ? imageUrls : undefined,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     };
 
     setMessages((prev) => [...prev, newUserMsg]);
     setInputPrompt('');
-    setAttachedImage(null);
+    setAttachedImages([]);
     setIsConsulting(true);
 
     try {
@@ -826,6 +1425,10 @@ export default function App() {
                 m.advice.groomingTips?.length ? `Tips: ${m.advice.groomingTips.join('; ')}` : '',
                 m.advice.top ? `Top: ${m.advice.top}` : '',
                 m.advice.bottom ? `Bottom: ${m.advice.bottom}` : '',
+                m.advice.footwear ? `Footwear: ${m.advice.footwear}` : '',
+                m.advice.fabricRecommendation ? `Fabric: ${m.advice.fabricRecommendation}` : '',
+                m.advice.darziTip ? `Darzi Cut: ${m.advice.darziTip}` : '',
+                m.advice.color ? `Color Logic: ${m.advice.color}` : '',
                 m.advice.followUpQuestion || '',
               ]
                 .filter(Boolean)
@@ -833,7 +1436,23 @@ export default function App() {
             : ''),
       }));
 
-      // Call backend AI agent endpoint
+      const activeWardrobePriority = extraOptions?.forceWardrobePriority ?? useWardrobeMode;
+      const compactWardrobePayload =
+        activeWardrobePriority && wardrobeItems.length > 0
+          ? wardrobeItems.slice(0, 40).map((w) => ({
+              id: w.id,
+              title: w.title,
+              category: w.category,
+              colorName: w.colorName,
+              colorHex: w.colorHex,
+              fabric: w.fabric,
+              seasons: w.seasons,
+              occasions: w.occasions,
+              notes: w.notes,
+            }))
+          : [];
+
+      // Call backend Multi-AI orchestrator endpoint
       const response = await fetch('/api/agent/consult', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -845,15 +1464,24 @@ export default function App() {
           category: detectedCat,
           stylePreference,
           season,
-          image: userImg || undefined,
+          image: imageUrls[0] || undefined,
+          images: imageUrls.length > 0 ? imageUrls : undefined,
           history: conversationHistory,
           learningProfile,
           userStyleMemory,
+          wardrobeItems: compactWardrobePayload,
+          wardrobePriority: activeWardrobePriority,
         }),
       });
 
       if (!response.ok) {
-        throw new Error(`Agent response error: ${response.status}`);
+        const errPayload = await response.json().catch(() => ({}));
+        if (response.status === 400 && errPayload?.error) {
+          setToastMessage(errPayload.error);
+          setTimeout(() => setToastMessage(null), 4500);
+          return;
+        }
+        throw new Error(errPayload?.error || `Agent response error: ${response.status}`);
       }
 
       const adviceData: StylingAdvice = await response.json();
@@ -869,6 +1497,7 @@ export default function App() {
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         },
       ]);
+      hapticsService.onAiResponse(adviceData.responseType);
     } catch {
       // Offline / fallback knowledge base
       await new Promise((resolve) => setTimeout(resolve, 400));
@@ -891,12 +1520,15 @@ export default function App() {
           error:
             language === 'ur'
               ? 'مقامی نالج بیس سے اسٹائلنگ فراہم کی گئی ہے۔'
+              : language === 'hi'
+              ? 'बिल्ट-इन स्टाइलिंग नॉलेज बेस से सुझाव दिया गया है।'
               : language === 'roman'
               ? 'Built-in Pakistani fashion intelligence active'
               : 'Grounded via built-in Pakistani fashion intelligence',
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         },
       ]);
+      triggerHaptic('light');
     } finally {
       setIsConsulting(false);
     }
@@ -919,7 +1551,7 @@ export default function App() {
     }
 
     const recognition = new SpeechRecognition();
-    recognition.lang = language === 'en' ? 'en-US' : 'ur-PK';
+    recognition.lang = language === 'en' ? 'en-US' : language === 'hi' ? 'hi-IN' : 'ur-PK';
     recognition.interimResults = false;
 
     recognition.onresult = (event: any) => {
@@ -1022,14 +1654,14 @@ export default function App() {
       const utterance = new SpeechSynthesisUtterance(spokenText);
       const voices = window.speechSynthesis.getVoices();
       const regionalVoice =
-        voices.find((v) => v.lang.startsWith('ur')) ||
+        voices.find((v) => v.lang.startsWith(language === 'hi' ? 'hi' : 'ur')) ||
         voices.find((v) => v.lang.includes('PK') || v.lang.includes('IN')) ||
         voices.find((v) => v.name.toLowerCase().includes('natural') || v.name.toLowerCase().includes('neural'));
 
       if (regionalVoice) {
         utterance.voice = regionalVoice;
       }
-      utterance.lang = language === 'en' ? 'en-GB' : 'ur-PK';
+      utterance.lang = language === 'en' ? 'en-GB' : language === 'hi' ? 'hi-IN' : 'ur-PK';
       utterance.rate = 0.92;
       utterance.pitch = 1.05;
 
@@ -1059,51 +1691,80 @@ export default function App() {
         }),
       });
 
-      if (res.ok) {
-        const data = await res.json();
-        if (data.imageUrl) {
-          // Update message in state
-          setMessages((prev) =>
-            prev.map((m) => {
-              if (String(m.id) === String(msgId) && m.advice) {
-                return {
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.imageUrl) {
+        setMessages((prev) =>
+          prev.map((m) => {
+            if (String(m.id) === String(msgId) && m.advice) {
+              return {
+                ...m,
+                advice: {
+                  ...m.advice,
+                  customAiImageUrl: data.imageUrl,
+                  fallbackImageUrl: data.fallbackUrl,
+                  dynamicPrompt: data.prompt,
+                  customAiImageCaption: data.caption,
+                  isAiGenerated: data.isAiGenerated !== false,
+                  imageGenerationStatus: 'generated',
+                  imageGenerationNote: undefined,
+                },
+              };
+            }
+            return m;
+          })
+        );
+
+        if (activeLightboxImage && activeLightboxImage.msgId === msgId) {
+          setActiveLightboxImage((prev) =>
+            prev ? { ...prev, src: data.imageUrl, caption: data.caption || prev.caption } : null
+          );
+        }
+
+        hapticsService.trigger('imageReady');
+
+        try {
+          confetti({
+            particleCount: 35,
+            spread: 60,
+            origin: { y: 0.7 },
+            colors: ['#D4AF37', '#1C3F3A', '#800020'],
+          });
+        } catch {}
+      } else {
+        const noticeText =
+          data?.error ||
+          'Chat image generation requires HF_API_TOKEN to be configured on the server.';
+        setMessages((prev) =>
+          prev.map((m) =>
+            String(m.id) === String(msgId) && m.advice
+              ? {
                   ...m,
                   advice: {
                     ...m.advice,
-                    customAiImageUrl: data.imageUrl,
-                    fallbackImageUrl: data.fallbackUrl,
-                    dynamicPrompt: data.prompt,
-                    customAiImageCaption: data.caption,
-                    isAiGenerated: data.isAiGenerated !== false,
+                    imageGenerationStatus: data?.code === 'token_required' ? 'token_required' : 'failed',
+                    imageGenerationNote: noticeText,
                   },
-                };
-              }
-              return m;
-            })
-          );
-
-          // Update active lightbox if open for this look
-          if (activeLightboxImage && activeLightboxImage.msgId === msgId) {
-            setActiveLightboxImage((prev) =>
-              prev ? { ...prev, src: data.imageUrl, caption: data.caption || prev.caption } : null
-            );
-          }
-
-          try {
-            confetti({
-              particleCount: 35,
-              spread: 60,
-              origin: { y: 0.7 },
-              colors: ['#D4AF37', '#1C3F3A', '#800020'],
-            });
-          } catch {}
-        }
+                }
+              : m
+          )
+        );
+        setToastMessage(noticeText);
+        setTimeout(() => setToastMessage(null), 5000);
       }
     } catch (e) {
       console.error('Failed to generate AI visual:', e);
+      setToastMessage('Unable to generate AI image right now.');
+      setTimeout(() => setToastMessage(null), 3500);
     } finally {
       setGeneratingImageMsgId(null);
     }
+  };
+
+  const resolveAdviceGender = (advice: StylingAdvice): 'men' | 'women' | 'unisex' => {
+    if (gender !== 'auto') return gender;
+    const ctxGender = (advice.detectedContext?.gender || '').toLowerCase();
+    if (ctxGender.includes('women') || ctxGender.includes('female')) return 'women';
+    return resolveEffectiveGender(`${advice.intro || ''} ${advice.top || ''} ${advice.specificTopic || ''}`, gender);
   };
 
   const toggleSaveLook = (advice: StylingAdvice) => {
@@ -1123,11 +1784,12 @@ export default function App() {
       );
     } else {
       const catObj = CATEGORIES.find((c) => c.id === advice.category);
+      const effGender = resolveAdviceGender(advice);
       const newLook: SavedLook = {
         id: 'look_' + Date.now(),
-        title: `${catObj?.label || 'Custom Look'} · ${gender === 'men' ? 'Mardana' : 'Zanana'}`,
+        title: `${advice.specificTopic || catObj?.label || 'Custom Look'} · ${effGender === 'women' ? 'Womenswear' : 'Menswear'}`,
         advice,
-        gender,
+        gender: effGender,
         ageGroup,
         savedAt: new Date().toISOString(),
       };
@@ -1159,17 +1821,18 @@ export default function App() {
 
   const handleOpenDarziFromAdvice = (advice: StylingAdvice) => {
     const catObj = CATEGORIES.find((c) => c.id === advice.category);
+    const effGender = resolveAdviceGender(advice);
     setActiveDarziLook({
-      title: `${catObj?.label || 'Curated Outfit'} · Tailor Specification`,
+      title: `${advice.specificTopic || catObj?.label || 'Curated Outfit'} · Tailor Specification`,
       advice,
-      gender,
+      gender: effGender,
     });
     setIsDarziOpen(true);
   };
 
   const handleCopyText = (advice: StylingAdvice, id: string | number) => {
     const isSpecific = advice.isSpecificAdvice || (!advice.top && !advice.bottom);
-    let summary = `✨ PersonaGroom AI Styling\n${advice.intro}\n`;
+    let summary = `PersonaGroom AI Styling\n${advice.intro}\n`;
     if (isSpecific) {
       if (advice.footwear && advice.footwear !== 'N/A') summary += `Footwear: ${advice.footwear}\n`;
       if (advice.accessories && advice.accessories !== 'N/A') summary += `Accessories/Grooming: ${advice.accessories}\n`;
@@ -1194,190 +1857,159 @@ export default function App() {
 
   return (
     <div className={`theme-${theme} relative flex h-[100dvh] w-full flex-col bg-background font-sans text-foreground md:flex-row overflow-hidden`}>
-      {/* Mobile Top Header */}
-      <header className="liquid-glass-navbar flex h-14 shrink-0 items-center justify-between border-b border-border px-4 md:hidden z-30">
-        <div className="flex items-center gap-2.5">
-          <button
-            type="button"
-            onClick={() => setIsMobileSidebarOpen(true)}
-            className="liquid-glass-pill rounded-lg border border-border p-2 text-foreground hover:bg-secondary/70 transition flex items-center justify-center cursor-pointer"
-            aria-label="Open Studio Settings"
-          >
-            <SlidersHorizontal size={18} className="text-primary" />
-          </button>
-          <div>
-            <h1 className="font-display text-lg font-bold leading-tight">
-              Persona<span className="bg-gradient-brand bg-clip-text text-transparent">Groom</span>
-            </h1>
-            <span className="text-[10px] text-muted-foreground block -mt-0.5">
-              {STYLE_PREFERENCES.find((s) => s.id === stylePreference)?.label} · {gender === 'men' ? 'Mardana' : 'Zanana'}
-            </span>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => setIs3dRunwayOpen(true)}
-            className="liquid-glass-pill rounded-lg border border-purple-500/40 p-2 text-purple-300 hover:bg-purple-500/20 transition cursor-pointer"
-            title="3D Fashion Runway (Three.js)"
-          >
-            <Box size={16} />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setIsLiveVoiceOpen(true)}
-            className="liquid-glass-pill rounded-lg border border-cyan-500/40 p-2 text-cyan-300 hover:bg-cyan-500/20 transition cursor-pointer"
-            title="Gemini Live Voice"
-          >
-            <Radio size={16} />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setIsGeminiChatbotOpen(true)}
-            className="liquid-glass-pill rounded-lg border border-amber-500/40 p-2 text-amber-300 hover:bg-amber-500/20 transition cursor-pointer"
-            title="Gemini Search Grounded Chat"
-          >
-            <Search size={16} />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setIsImageStudioOpen(true)}
-            className="liquid-glass-pill rounded-lg border border-pink-500/40 p-2 text-pink-300 hover:bg-pink-500/20 transition cursor-pointer"
-            title="Image Studio (gemini-nano-banana-2.1)"
-          >
-            <Wand2 size={16} />
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setIsLookbookOpen(true)}
-            className="liquid-glass-pill relative rounded-lg border border-border p-2 text-foreground hover:bg-secondary/70 transition cursor-pointer"
-            title="Saved Lookbook"
-          >
-            <BookOpen size={16} className="text-primary" />
-            {savedLooks.length > 0 && (
-              <span className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-primary text-[9px] font-bold text-primary-foreground">
-                {savedLooks.length}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setIsAuthModalOpen(true)}
-            className="liquid-glass-pill rounded-lg border border-border p-2 text-foreground hover:bg-secondary/70 transition cursor-pointer"
-            title={isAuthenticated ? 'Studio Vault & Persistence' : 'Authentication Required'}
-          >
-            <Database size={16} className={isAuthenticated ? 'text-emerald-400' : 'text-primary animate-pulse'} />
-          </button>
-        </div>
-      </header>
-
-      {/* Mobile Sidebar Backdrop */}
+      {/* Mobile Sidebar Backdrop (supports tap or left swipe-to-close anywhere on screen) */}
       {isMobileSidebarOpen && (
         <div
-          className="fixed inset-0 z-40 bg-black/65 backdrop-blur-xs transition-opacity md:hidden"
+          ref={backdropRef}
+          className={`fixed inset-0 z-40 bg-black/65 backdrop-blur-xs md:hidden ${
+            isSwipingSidebar ? '' : 'transition-opacity duration-200'
+          }`}
           onClick={() => setIsMobileSidebarOpen(false)}
+          onTouchStart={handleSidebarTouchStart}
+          onTouchMove={handleSidebarTouchMove}
+          onTouchEnd={handleSidebarTouchEnd}
+          onTouchCancel={handleSidebarTouchEnd}
         />
       )}
 
-      {/* Sidebar Controls (Slide-over drawer on mobile, fixed docked panel on desktop) */}
+      {/* Sidebar Controls (Interactive swipe-to-close drawer on mobile, fixed docked panel on desktop) */}
       <aside
+        ref={sidebarRef}
         id="sidebar"
+        onTouchStart={handleSidebarTouchStart}
+        onTouchMove={handleSidebarTouchMove}
+        onTouchEnd={handleSidebarTouchEnd}
+        onTouchCancel={handleSidebarTouchEnd}
         className={`
-          liquid-glass-sidebar fixed inset-y-0 left-0 z-50 flex h-full w-[85%] max-w-[340px] flex-col justify-between overflow-y-auto p-5 shadow-2xl transition-transform duration-300 ease-in-out
-          md:static md:w-[330px] md:h-full md:translate-x-0 md:border-r md:border-border md:shadow-none
+          liquid-glass-sidebar fixed inset-y-0 left-0 z-50 flex h-full w-[86%] max-w-[344px] flex-col justify-between overflow-y-auto overscroll-contain touch-pan-y p-5 shadow-2xl
+          ${isSwipingSidebar ? 'transition-none' : 'transition-transform duration-300 ease-out'}
+          md:static md:w-[336px] md:h-full md:translate-x-0 md:border-r md:border-border md:shadow-none
           ${isMobileSidebarOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'}
         `}
       >
         <div className="space-y-5">
-          {/* Brand Heading & Mobile Close */}
-          <div>
-            <div className="flex items-center justify-between">
-              <h1 className="font-display text-3xl font-bold leading-none tracking-tight">
-                Persona<span className="bg-gradient-brand bg-clip-text text-transparent">Groom</span> AI
-              </h1>
-              <div className="flex items-center gap-2">
-                <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" title="AI Agent Ready" />
-                <button
-                  type="button"
-                  onClick={() => setIsMobileSidebarOpen(false)}
-                  className="rounded-lg p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground md:hidden"
-                  aria-label="Close sidebar"
-                >
-                  <X size={18} />
-                </button>
+          {/* Bespoke Atelier Brand Monogram & Header */}
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-3 min-w-0">
+              <BrandMonogram className="w-10 h-10" />
+              <div className="min-w-0">
+                <h1 className="font-display text-2xl font-bold leading-none tracking-tight text-foreground truncate">
+                  Persona<span className="bg-gradient-brand bg-clip-text text-transparent">Groom</span>{' '}
+                  <span className="text-primary font-semibold">AI</span>
+                </h1>
+                <p className="mt-1 text-[11px] text-muted-foreground font-medium tracking-wide truncate">
+                  Pakistani Couture &amp; Grooming Atelier
+                </p>
               </div>
             </div>
-            <p className="mt-1 text-xs text-muted-foreground font-medium">
-              Pakistani Fashion Intelligence & Grooming Studio
-            </p>
+
+            <button
+              type="button"
+              onClick={() => setIsMobileSidebarOpen(false)}
+              className="rounded-xl p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground md:hidden cursor-pointer shrink-0"
+              aria-label="Close sidebar"
+            >
+              <X size={18} />
+            </button>
           </div>
 
-          {/* 9 Specialized Pakistani Modules */}
-          <div className="grid grid-cols-2 gap-1.5 pt-1">
-            {/* 1. 🔮 3D Runway Studio */}
+          {/* 9 Specialized Pakistani Modules + Lookbook & Digital Wardrobe */}
+          <div className="grid grid-cols-2 gap-2 pt-1">
+            {/* 1. 3D Runway Studio */}
             <button
-              onClick={() => setIs3dRunwayOpen(true)}
-              className="liquid-glass-pill flex items-center gap-1.5 rounded-lg border border-purple-500/40 bg-purple-500/10 p-2 text-xs font-semibold text-purple-300 hover:border-purple-400 hover:bg-purple-500/20 transition cursor-pointer"
-            >
-              <Box size={14} className="text-purple-400" />
-              <span>🔮 3D Runway</span>
-            </button>
-
-            {/* 2. 🔍 Trends Chat */}
-            <button
-              onClick={() => setIsGeminiChatbotOpen(true)}
-              className="liquid-glass-pill flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 p-2 text-xs font-semibold text-amber-300 hover:border-amber-400 hover:bg-amber-500/20 transition cursor-pointer"
-            >
-              <Search size={14} className="text-amber-400" />
-              <span>🔍 Trends Chat</span>
-            </button>
-
-            {/* 3. 🪄 Image Studio & Lookbook */}
-            <button
-              onClick={() => setIsImageStudioOpen(true)}
-              className="liquid-glass-pill flex items-center gap-1.5 rounded-lg border border-pink-500/40 bg-pink-500/10 p-2 text-xs font-semibold text-pink-300 hover:border-pink-400 hover:bg-pink-500/20 transition cursor-pointer"
-            >
-              <Wand2 size={14} className="text-pink-400" />
-              <span>🪄 Image Studio</span>
-            </button>
-
-            {/* 4. 🎙️ Live Voice */}
-            <button
-              onClick={() => setIsLiveVoiceOpen(true)}
-              className="liquid-glass-pill flex items-center gap-1.5 rounded-lg border border-cyan-500/40 bg-cyan-500/10 p-2 text-xs font-semibold text-cyan-300 hover:border-cyan-400 hover:bg-cyan-500/20 transition cursor-pointer"
-            >
-              <Radio size={14} className="text-cyan-400" />
-              <span>🎙️ Live Voice</span>
-            </button>
-
-            {/* 5. 🎨 Color Studio */}
-            <button
-              onClick={() => setIsColorStudioOpen(true)}
-              className="liquid-glass-pill flex items-center gap-1.5 rounded-lg border border-border bg-card p-2 text-xs font-semibold text-foreground hover:border-primary/50 hover:bg-secondary transition cursor-pointer"
-            >
-              <Palette size={14} className="text-primary" />
-              <span>🎨 Color Studio</span>
-            </button>
-
-            {/* 6. 💰 Budget Planner */}
-            <button
-              onClick={() => setIsBudgetPlannerOpen(true)}
-              className="liquid-glass-pill flex items-center gap-1.5 rounded-lg border border-border bg-card p-2 text-xs font-semibold text-foreground hover:border-primary/50 hover:bg-secondary transition cursor-pointer"
-            >
-              <DollarSign size={14} className="text-primary" />
-              <span>💰 Budget Planner</span>
-            </button>
-
-            {/* 7. ✂️ Darzi Slip (درزی) */}
-            {/* 7. ✂️ Darzi Slip (درزی) */}
-            <button
+              type="button"
               onClick={() => {
+                setIsMobileSidebarOpen(false);
+                open3dRunway();
+              }}
+              className="liquid-glass-tool-btn flex items-center gap-2.5 rounded-2xl p-2 text-left text-xs font-semibold text-foreground cursor-pointer"
+            >
+              <span className="w-9 h-9 rounded-xl border border-primary/30 bg-primary/12 flex items-center justify-center text-primary shrink-0">
+                <Box size={16} strokeWidth={1.75} />
+              </span>
+              <span className="leading-tight truncate">3D Runway</span>
+            </button>
+
+            {/* 2. Trends Chat */}
+            <button
+              type="button"
+              onClick={() => {
+                setIsMobileSidebarOpen(false);
+                setIsGeminiChatbotOpen(true);
+              }}
+              className="liquid-glass-tool-btn flex items-center gap-2.5 rounded-2xl p-2 text-left text-xs font-semibold text-foreground cursor-pointer"
+            >
+              <span className="w-9 h-9 rounded-xl border border-border bg-secondary/75 flex items-center justify-center text-primary shrink-0">
+                <Search size={16} strokeWidth={1.75} />
+              </span>
+              <span className="leading-tight truncate">Trends Chat</span>
+            </button>
+
+            {/* 3. Image Studio & Lookbook */}
+            <button
+              type="button"
+              onClick={() => {
+                setIsMobileSidebarOpen(false);
+                setIsImageStudioOpen(true);
+              }}
+              className="liquid-glass-tool-btn flex items-center gap-2.5 rounded-2xl p-2 text-left text-xs font-semibold text-foreground cursor-pointer"
+            >
+              <span className="w-9 h-9 rounded-xl border border-border bg-secondary/75 flex items-center justify-center text-primary shrink-0">
+                <Wand2 size={16} strokeWidth={1.75} />
+              </span>
+              <span className="leading-tight truncate">Image Studio</span>
+            </button>
+
+            {/* 4. Live Voice */}
+            <button
+              type="button"
+              onClick={() => {
+                setIsMobileSidebarOpen(false);
+                setIsLiveVoiceOpen(true);
+              }}
+              className="liquid-glass-tool-btn flex items-center gap-2.5 rounded-2xl p-2 text-left text-xs font-semibold text-foreground cursor-pointer"
+            >
+              <span className="w-9 h-9 rounded-xl border border-border bg-secondary/75 flex items-center justify-center text-primary shrink-0">
+                <Radio size={16} strokeWidth={1.75} />
+              </span>
+              <span className="leading-tight truncate">Live Voice</span>
+            </button>
+
+            {/* 5. Color Studio */}
+            <button
+              type="button"
+              onClick={() => {
+                setIsMobileSidebarOpen(false);
+                setIsColorStudioOpen(true);
+              }}
+              className="liquid-glass-tool-btn flex items-center gap-2.5 rounded-2xl p-2 text-left text-xs font-semibold text-foreground cursor-pointer"
+            >
+              <span className="w-9 h-9 rounded-xl border border-border bg-secondary/75 flex items-center justify-center text-primary shrink-0">
+                <Palette size={16} strokeWidth={1.75} />
+              </span>
+              <span className="leading-tight truncate">Color Studio</span>
+            </button>
+
+            {/* 6. Budget Planner */}
+            <button
+              type="button"
+              onClick={() => {
+                setIsMobileSidebarOpen(false);
+                setIsBudgetPlannerOpen(true);
+              }}
+              className="liquid-glass-tool-btn flex items-center gap-2.5 rounded-2xl p-2 text-left text-xs font-semibold text-foreground cursor-pointer"
+            >
+              <span className="w-9 h-9 rounded-xl border border-border bg-secondary/75 flex items-center justify-center text-primary shrink-0">
+                <DollarSign size={16} strokeWidth={1.75} />
+              </span>
+              <span className="leading-tight truncate">Budget Planner</span>
+            </button>
+
+            {/* 7. Darzi Slip (درزی) */}
+            <button
+              type="button"
+              onClick={() => {
+                setIsMobileSidebarOpen(false);
                 if (savedLooks.length > 0) {
                   handleOpenDarziFromAdvice(savedLooks[0].advice);
                 } else {
@@ -1386,85 +2018,131 @@ export default function App() {
                   );
                 }
               }}
-              className={`liquid-glass-pill flex items-center gap-1.5 rounded-lg border border-border bg-card p-2 text-xs font-semibold text-foreground hover:border-primary/50 hover:bg-secondary transition cursor-pointer ${
-                gender === 'women' ? 'col-span-1' : 'col-span-2 justify-center'
+              className={`liquid-glass-tool-btn flex items-center gap-2.5 rounded-2xl p-2 text-left text-xs font-semibold text-foreground cursor-pointer ${
+                gender !== 'men' ? 'col-span-1' : 'col-span-2'
               }`}
             >
-              <Scissors size={14} className="text-primary" />
-              <span>✂️ Darzi Slip (درزی)</span>
+              <span className="w-9 h-9 rounded-xl border border-border bg-secondary/75 flex items-center justify-center text-primary shrink-0">
+                <Scissors size={16} strokeWidth={1.75} />
+              </span>
+              <span className="leading-tight truncate">Darzi Slip (درزی)</span>
             </button>
 
-            {/* 8. 💍 Zewarat & Ornaments (Visible strictly for Women) */}
-            {gender === 'women' && (
+            {/* 8. Zewarat & Ornaments */}
+            {gender !== 'men' && (
               <button
-                onClick={() =>
+                type="button"
+                onClick={() => {
+                  setIsMobileSidebarOpen(false);
                   handleSend(
                     'Recommend authentic Pakistani jewelry, bridal sets, Kundan, Polki, Chandbali Jhumkas, Matha Patti, or royal accessories for formal festive wear',
                     'jewelry'
-                  )
-                }
-                className="liquid-glass-pill col-span-1 flex items-center gap-1.5 rounded-lg border border-border bg-card p-2 text-xs font-semibold text-foreground hover:border-primary/50 hover:bg-secondary transition cursor-pointer animate-in fade-in duration-200"
+                  );
+                }}
+                className="liquid-glass-tool-btn col-span-1 flex items-center gap-2.5 rounded-2xl p-2 text-left text-xs font-semibold text-foreground cursor-pointer"
               >
-                <Sparkles size={14} className="text-amber-400" />
-                <span>💍 Zewarat & Ornaments</span>
+                <span className="w-9 h-9 rounded-xl border border-border bg-secondary/75 flex items-center justify-center text-primary shrink-0">
+                  <StudioIcon name="gem" size={16} strokeWidth={1.75} />
+                </span>
+                <span className="leading-tight truncate">Zewarat &amp; Jewelry</span>
               </button>
             )}
 
-            {/* 9. 💈 Hair, Grooming & Etiquette Coaching */}
+            {/* 9. Hair, Grooming & Etiquette Coaching */}
             <button
-              onClick={() =>
+              type="button"
+              onClick={() => {
+                setIsMobileSidebarOpen(false);
                 handleSend(
                   'Recommend tailored Pakistani haircut styling, beard grooming, signature Oud attar fragrance, and royal formal etiquette coaching for my age group and look',
                   'grooming'
-                )
-              }
-              className="liquid-glass-pill col-span-2 flex items-center justify-center gap-2 rounded-lg border border-border bg-card p-2 text-xs font-semibold text-foreground hover:border-primary/50 hover:bg-secondary transition cursor-pointer"
+                );
+              }}
+              className="liquid-glass-tool-btn col-span-2 flex items-center gap-2.5 rounded-2xl p-2 text-left text-xs font-semibold text-foreground cursor-pointer"
             >
-              <Sparkles size={14} className="text-cyan-400" />
-              <span>💈 Hair, Grooming & Etiquette Coaching</span>
+              <span className="w-9 h-9 rounded-xl border border-border bg-secondary/75 flex items-center justify-center text-primary shrink-0">
+                <Sparkles size={16} strokeWidth={1.75} />
+              </span>
+              <span className="leading-tight truncate">Hair, Grooming &amp; Etiquette Coaching</span>
             </button>
 
             {/* Lookbook Drawer */}
             <button
-              onClick={() => setIsLookbookOpen(true)}
-              className="liquid-glass-pill col-span-2 flex items-center justify-between rounded-lg border border-border bg-card p-2 text-xs font-semibold text-foreground hover:border-primary/50 hover:bg-secondary transition cursor-pointer"
+              type="button"
+              onClick={() => {
+                setIsMobileSidebarOpen(false);
+                setIsLookbookOpen(true);
+              }}
+              className="liquid-glass-tool-btn col-span-2 flex items-center justify-between gap-2 rounded-2xl p-2 text-left text-xs font-semibold text-foreground cursor-pointer"
             >
-              <div className="flex items-center gap-1.5">
-                <BookOpen size={14} className="text-primary" />
-                <span>Saved Lookbook Collection</span>
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-9 h-9 rounded-xl border border-border bg-secondary/75 flex items-center justify-center text-primary shrink-0">
+                  <BookOpen size={16} strokeWidth={1.75} />
+                </span>
+                <span className="truncate">Saved Lookbook Collection</span>
               </div>
               {savedLooks.length > 0 && (
-                <span className="rounded-full bg-primary/20 text-primary px-2 py-0.5 text-[10px] font-bold">
-                  {savedLooks.length} looks
+                <span className="rounded-full bg-primary/18 border border-primary/30 text-primary px-2 py-0.5 text-[10px] font-bold tabular-nums shrink-0">
+                  {savedLooks.length}
                 </span>
               )}
             </button>
 
+            {/* Digital Wardrobe Snapshots Drawer */}
+            <button
+              type="button"
+              onClick={() => {
+                setIsMobileSidebarOpen(false);
+                setIsWardrobeOpen(true);
+              }}
+              className="liquid-glass-tool-btn col-span-2 flex items-center justify-between gap-2 rounded-2xl border-primary/35 bg-primary/10 p-2 text-left text-xs font-semibold text-foreground cursor-pointer"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-9 h-9 rounded-xl border border-primary/35 bg-primary/15 flex items-center justify-center text-primary shrink-0">
+                  <Shirt size={16} strokeWidth={1.75} />
+                </span>
+                <span className="truncate">Digital Wardrobe</span>
+              </div>
+              <span className="rounded-full bg-primary/20 text-primary px-2 py-0.5 text-[10px] font-bold tabular-nums shrink-0">
+                {wardrobeItems.length} {wardrobeItems.length === 1 ? 'piece' : 'pieces'}
+              </span>
+            </button>
+
             {/* Studio Auth & Cloud Sync Banner */}
             <button
-              onClick={() => setIsAuthModalOpen(true)}
-              className="liquid-glass-pill col-span-2 flex items-center justify-between rounded-lg border border-border bg-card p-2 text-xs font-semibold text-foreground hover:border-primary/50 hover:bg-secondary transition cursor-pointer"
+              type="button"
+              onClick={() => {
+                setIsMobileSidebarOpen(false);
+                setIsAuthModalOpen(true);
+              }}
+              className="liquid-glass-tool-btn col-span-2 flex items-center justify-between gap-2 rounded-2xl p-2 text-left text-xs font-semibold text-foreground cursor-pointer"
             >
-              <div className="flex items-center gap-1.5 min-w-0">
-                <Database size={14} className={isAuthenticated ? 'text-emerald-400' : 'text-primary'} />
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-9 h-9 rounded-xl border border-border bg-secondary/75 flex items-center justify-center shrink-0">
+                  <Database
+                    size={16}
+                    strokeWidth={1.75}
+                    className={isAuthenticated ? 'text-emerald-500' : 'text-primary'}
+                  />
+                </span>
                 <span className="truncate">
                   {user
                     ? `Cloud: ${user.displayName?.split(' ')[0] || 'Synced'}`
                     : guestUser
                     ? `Guest: ${guestUser.displayName.split(' ')[0]}`
-                    : 'Studio Auth Gate'}
+                    : 'Studio Account'}
                 </span>
               </div>
               {user ? (
-                <span className="rounded-full bg-emerald-500/20 text-emerald-400 px-2 py-0.5 text-[10px] font-bold shrink-0">
+                <span className="rounded-full bg-emerald-500/18 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 px-2 py-0.5 text-[10px] font-bold shrink-0">
                   Synced
                 </span>
               ) : guestUser ? (
-                <span className="rounded-full bg-amber-500/20 text-amber-300 px-2 py-0.5 text-[10px] font-bold shrink-0">
+                <span className="rounded-full bg-amber-500/18 border border-amber-500/30 text-amber-600 dark:text-amber-300 px-2 py-0.5 text-[10px] font-bold shrink-0">
                   Guest
                 </span>
               ) : (
-                <span className="rounded-full bg-purple-500/20 text-purple-300 px-2 py-0.5 text-[10px] font-bold shrink-0 animate-pulse">
+                <span className="rounded-full bg-primary/18 border border-primary/30 text-primary px-2 py-0.5 text-[10px] font-bold shrink-0">
                   Sign In
                 </span>
               )}
@@ -1486,11 +2164,12 @@ export default function App() {
                 ].map((item) => (
                   <button
                     key={item.id}
+                    type="button"
                     onClick={() => setTheme(item.id as Theme)}
-                    className={`rounded-lg border px-2 py-1.5 text-xs font-semibold transition ${
+                    className={`rounded-full border px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
                       theme === item.id
                         ? 'border-primary bg-primary text-primary-foreground shadow-sm'
-                        : 'border-border bg-card hover:border-primary/40'
+                        : 'border-border bg-card/70 text-foreground hover:border-primary/45'
                     }`}
                   >
                     {item.label}
@@ -1504,19 +2183,21 @@ export default function App() {
               <p className="mb-1.5 text-[10px] font-bold uppercase tracking-[0.18em] text-muted-foreground">
                 Language Engine
               </p>
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-2 gap-1.5">
                 {[
                   { id: 'roman', label: 'Roman Urdu' },
                   { id: 'en', label: 'English' },
                   { id: 'ur', label: 'اردو' },
+                  { id: 'hi', label: 'हिन्दी (Hindi)' },
                 ].map((item) => (
                   <button
                     key={item.id}
+                    type="button"
                     onClick={() => setLanguage(item.id as Language)}
-                    className={`rounded-lg border px-2 py-1.5 text-xs font-semibold transition ${
+                    className={`rounded-full border px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
                       language === item.id
                         ? 'border-primary bg-primary text-primary-foreground shadow-sm'
-                        : 'border-border bg-card hover:border-primary/40'
+                        : 'border-border bg-card/70 text-foreground hover:border-primary/45'
                     }`}
                   >
                     {item.label}
@@ -1527,25 +2208,33 @@ export default function App() {
 
             {/* Target Gender */}
             <div>
-              <p className="mb-1.5 text-[10px] font-bold uppercase tracking-[0.18em] text-muted-foreground">
-                Target Gender
-              </p>
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="flex items-center justify-between mb-1.5">
+                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-muted-foreground">
+                  Target Gender
+                </p>
+                {gender === 'auto' && (
+                  <span className="text-[10px] font-semibold text-primary">Smart Context</span>
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
                 {[
-                  { id: 'men', label: 'Men' },
-                  { id: 'women', label: 'Women' },
-                  { id: 'unisex', label: 'Unisex' },
+                  { id: 'auto', label: 'Auto-Detect', icon: true },
+                  { id: 'men', label: 'Men', icon: false },
+                  { id: 'women', label: 'Women', icon: false },
+                  { id: 'unisex', label: 'Unisex', icon: false },
                 ].map((item) => (
                   <button
                     key={item.id}
+                    type="button"
                     onClick={() => setGender(item.id as Gender)}
-                    className={`rounded-lg border px-2 py-1.5 text-xs font-semibold transition ${
+                    className={`inline-flex items-center justify-center gap-1.5 rounded-full border px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
                       gender === item.id
                         ? 'border-primary bg-primary text-primary-foreground shadow-sm'
-                        : 'border-border bg-card hover:border-primary/40'
+                        : 'border-border bg-card/70 text-foreground hover:border-primary/45'
                     }`}
                   >
-                    {item.label}
+                    {item.icon && <Compass size={12} strokeWidth={1.75} />}
+                    <span>{item.label}</span>
                   </button>
                 ))}
               </div>
@@ -1553,18 +2242,39 @@ export default function App() {
 
             {/* Target Age Group */}
             <div>
-              <p className="mb-1.5 text-[10px] font-bold uppercase tracking-[0.18em] text-muted-foreground">
-                Target Age Group
-              </p>
+              <div className="flex items-center justify-between mb-1.5">
+                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-muted-foreground">
+                  Target Age Group
+                </p>
+                {ageGroup === 'auto' && (
+                  <span className="text-[10px] font-semibold text-primary">Smart Context</span>
+                )}
+              </div>
               <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setAgeGroup('auto')}
+                  className={`col-span-2 rounded-full border px-3 py-1.5 text-xs font-semibold transition flex items-center justify-between cursor-pointer ${
+                    ageGroup === 'auto'
+                      ? 'border-primary bg-primary text-primary-foreground shadow-sm'
+                      : 'border-border bg-card/70 text-foreground hover:border-primary/45'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <Compass size={12} strokeWidth={1.75} />
+                    <span>Auto-Detect</span>
+                  </span>
+                  <span className="text-[10px] font-normal opacity-80">Adapts from prompt</span>
+                </button>
                 {AGE_GROUPS.map((item) => (
                   <button
                     key={item.id}
+                    type="button"
                     onClick={() => setAgeGroup(item.id)}
-                    className={`rounded-lg border px-2 py-1.5 text-xs font-semibold transition text-left ${
+                    className={`rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition text-left cursor-pointer ${
                       ageGroup === item.id
                         ? 'border-primary bg-primary text-primary-foreground shadow-sm'
-                        : 'border-border bg-card hover:border-primary/40'
+                        : 'border-border bg-card/70 text-foreground hover:border-primary/45'
                     }`}
                   >
                     <span className="block">{item.label}</span>
@@ -1590,16 +2300,17 @@ export default function App() {
                   return (
                     <button
                       key={pref.id}
+                      type="button"
                       onClick={() => setStylePreference(pref.id)}
                       title={pref.vibe}
-                      className={`rounded-lg border px-2.5 py-2 text-xs font-semibold transition text-left ${
+                      className={`rounded-xl border px-2.5 py-2 text-xs font-semibold transition text-left cursor-pointer ${
                         isActive
                           ? 'border-primary bg-primary text-primary-foreground shadow-sm'
-                          : 'border-border bg-card hover:border-primary/40 text-foreground'
+                          : 'border-border bg-card/70 hover:border-primary/45 text-foreground'
                       }`}
                     >
                       <div className="flex items-center gap-1.5">
-                        <span>{pref.emoji}</span>
+                        <StudioIcon name={pref.iconKey} size={13} strokeWidth={1.75} />
                         <span className="truncate">{pref.label}</span>
                       </div>
                       <span
@@ -1621,30 +2332,32 @@ export default function App() {
                 <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-muted-foreground">
                   Seasonal Filter
                 </p>
-                <span className="text-[10px] font-semibold text-primary capitalize">
-                  {season === 'festive' ? '✨ Festive' : season === 'summer' ? '☀️ Summer' : season === 'winter' ? '❄️ Winter' : '🌧️ Monsoon'}
+                <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-primary capitalize">
+                  <StudioIcon name={SEASON_TIPS[season].iconKey} size={11} strokeWidth={1.75} />
+                  <span>{season}</span>
                 </span>
               </div>
               <div className="grid grid-cols-2 gap-1.5">
-                {[
-                  { id: 'summer', label: 'Summer', sub: 'Lawn & Cotton', emoji: '☀️' },
-                  { id: 'winter', label: 'Winter', sub: 'Velvet & Marina', emoji: '❄️' },
-                  { id: 'monsoon', label: 'Monsoon', sub: 'Wash & Wear', emoji: '🌧️' },
-                  { id: 'festive', label: 'Festive', sub: 'Raw Silk & Banarsi', emoji: '✨' },
-                ].map((s) => {
+                {([
+                  { id: 'summer', label: 'Summer', sub: 'Lawn & Cotton', iconKey: 'sun' },
+                  { id: 'winter', label: 'Winter', sub: 'Velvet & Marina', iconKey: 'snowflake' },
+                  { id: 'monsoon', label: 'Monsoon', sub: 'Wash & Wear', iconKey: 'cloud_rain' },
+                  { id: 'festive', label: 'Festive', sub: 'Raw Silk & Banarsi', iconKey: 'sparkles' },
+                ] as const).map((s) => {
                   const isActive = season === s.id;
                   return (
                     <button
                       key={s.id}
+                      type="button"
                       onClick={() => setSeason(s.id as Season)}
-                      className={`rounded-lg border px-2.5 py-2 text-xs font-semibold transition text-left cursor-pointer ${
+                      className={`rounded-xl border px-2.5 py-2 text-xs font-semibold transition text-left cursor-pointer ${
                         isActive
                           ? 'border-primary bg-primary text-primary-foreground shadow-sm'
-                          : 'border-border bg-card hover:border-primary/40 text-foreground'
+                          : 'border-border bg-card/70 hover:border-primary/45 text-foreground'
                       }`}
                     >
                       <div className="flex items-center gap-1.5">
-                        <span>{s.emoji}</span>
+                        <StudioIcon name={s.iconKey} size={13} strokeWidth={1.75} />
                         <span className="truncate">{s.label}</span>
                       </div>
                       <span
@@ -1660,9 +2373,9 @@ export default function App() {
               </div>
 
               {/* Specific Fabric & Styling Tips Tailored to Chosen Season */}
-              <div className="rounded-xl border border-border bg-card/60 p-2.5 space-y-1.5 text-[11px]">
+              <div className="mt-2 rounded-xl border border-border bg-card/60 p-2.5 space-y-1.5 text-[11px]">
                 <div className="flex items-center gap-1.5 font-bold text-xs text-foreground">
-                  <span>{SEASON_TIPS[season].emoji}</span>
+                  <StudioIcon name={SEASON_TIPS[season].iconKey} size={13} className="text-primary" />
                   <span>{SEASON_TIPS[season].title} Tips</span>
                 </div>
                 <div className="space-y-1 text-[10px] leading-relaxed">
@@ -1679,13 +2392,13 @@ export default function App() {
             </div>
 
             {/* AI Stylist Memory & Learning Profile Card */}
-            <div className="rounded-xl border border-primary/20 bg-primary/5 p-2.5">
+            <div className="rounded-2xl border border-primary/25 bg-primary/6 p-3">
               <div className="flex items-center justify-between mb-1">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-primary flex items-center gap-1">
                   <Brain size={12} />
                   <span>Stylist Memory</span>
                 </span>
-                <span className="rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] font-bold text-primary">
+                <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-bold text-primary">
                   {learningProfile.totalRatings > 0 ? `${learningProfile.satisfactionRate}% Satisfied` : 'Learning'}
                 </span>
               </div>
@@ -1697,7 +2410,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setIsStylistMemoryOpen(true)}
-                className="mt-2 w-full rounded-md bg-secondary border border-border px-2 py-1 text-[11px] font-semibold text-foreground hover:bg-secondary/80 hover:text-primary transition flex items-center justify-center gap-1.5"
+                className="mt-2 w-full rounded-full bg-secondary border border-border px-3 py-1.5 text-[11px] font-semibold text-foreground hover:border-primary/40 hover:text-primary transition flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <Brain size={12} className="text-primary" />
                 <span>View Learned Taste Profile</span>
@@ -1710,13 +2423,19 @@ export default function App() {
                 Styling Consultations
               </p>
               <div className="space-y-1">
-                {CATEGORIES.filter((cat) => !cat.womenOnly || gender === 'women').map((cat) => (
+                {CATEGORIES.filter((cat) => !cat.womenOnly || gender !== 'men').map((cat) => (
                   <button
                     key={cat.id}
-                    onClick={() => handleSend(cat.prompt, cat.id)}
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-foreground hover:bg-secondary transition"
+                    type="button"
+                    onClick={() => {
+                      setIsMobileSidebarOpen(false);
+                      handleSend(cat.prompt, cat.id);
+                    }}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-left text-xs font-medium text-foreground hover:bg-secondary/80 transition cursor-pointer"
                   >
-                    <span className="text-sm">{cat.emoji}</span>
+                    <span className="w-7 h-7 rounded-lg border border-border/70 bg-card/70 flex items-center justify-center text-primary shrink-0">
+                      <StudioIcon name={cat.iconKey} size={14} strokeWidth={1.75} />
+                    </span>
                     <span className="truncate">{cat.label}</span>
                   </button>
                 ))}
@@ -1727,9 +2446,9 @@ export default function App() {
 
         {/* Sidebar Footer info */}
         <div className="mt-6 pt-4 border-t border-border/60 text-[11px] text-muted-foreground flex items-center justify-between">
-          <span className="flex items-center gap-1">
-            <Bot size={12} className="text-primary" />
-            <span>AI Studio Stylist Engine</span>
+          <span className="flex items-center gap-1.5">
+            <Bot size={13} className="text-primary" />
+            <span>Personal Stylist Studio</span>
           </span>
           <span className="text-[10px] text-muted-foreground/80">
             {STYLE_PREFERENCES.find((s) => s.id === stylePreference)?.label}
@@ -1737,172 +2456,237 @@ export default function App() {
         </div>
       </aside>
 
-      {/* Main Studio Canvas */}
+      {/* Main Studio Canvas — Clean 3-Row Flex Workspace (Header -> Scroll Canvas -> Unified Bottom Dock) */}
       <main className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-        {/* Top Status Header Dock */}
-        <div className="absolute inset-x-0 top-3 z-10 flex flex-wrap items-center justify-center gap-1.5 px-4 pointer-events-none">
-          <button
-            type="button"
-            onClick={() => setIsStylistMemoryOpen(true)}
-            className="liquid-glass-navbar pointer-events-auto rounded-full border border-border px-3.5 py-1.5 text-xs font-medium shadow-elegant flex items-center gap-2 hover:border-primary/50 transition cursor-pointer"
-            title="Click to view AI Stylist Learned Preferences"
-          >
-            <span className="h-2 w-2 rounded-full bg-primary animate-pulse" />
-            <span className="text-muted-foreground hidden lg:inline">AI Studio Engine —</span>
-            <span className="font-semibold text-foreground">
-              {STYLE_PREFERENCES.find((s) => s.id === stylePreference)?.label} Style
-            </span>
-            {learningProfile.totalRatings > 0 ? (
-              <span className="rounded-full bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300 flex items-center gap-1">
-                <Brain size={11} /> {learningProfile.totalRatings} Learned
-              </span>
-            ) : null}
-          </button>
-
-          {/* 3D Runway Studio Button (Three.js) */}
-          <button
-            type="button"
-            onClick={() => setIs3dRunwayOpen(true)}
-            className="liquid-glass-navbar pointer-events-auto rounded-full border border-purple-500/40 px-3 py-1.5 text-xs font-semibold text-purple-300 shadow-elegant flex items-center gap-1.5 hover:bg-purple-500/20 hover:border-purple-400 transition cursor-pointer"
-            title="Open Three.js 3D Fashion Runway"
-          >
-            <Box size={14} className="text-purple-400" />
-            <span className="hidden sm:inline">3D Runway</span>
-          </button>
-
-          {/* Gemini Chatbot (Google Search Grounding) */}
-          <button
-            type="button"
-            onClick={() => setIsGeminiChatbotOpen(true)}
-            className="liquid-glass-navbar pointer-events-auto rounded-full border border-amber-500/40 px-3 py-1.5 text-xs font-semibold text-amber-300 shadow-elegant flex items-center gap-1.5 hover:bg-amber-500/20 hover:border-amber-400 transition cursor-pointer"
-            title="Open Gemini Chat with Live Google Search Data"
-          >
-            <Search size={14} className="text-amber-400" />
-            <span className="hidden sm:inline">Trends Chat</span>
-          </button>
-
-          {/* Text-Prompt Image Studio (gemini-nano-banana-2.1) */}
-          <button
-            type="button"
-            onClick={() => setIsImageStudioOpen(true)}
-            className="liquid-glass-navbar pointer-events-auto rounded-full border border-pink-500/40 px-3 py-1.5 text-xs font-semibold text-pink-300 shadow-elegant flex items-center gap-1.5 hover:bg-pink-500/20 hover:border-pink-400 transition cursor-pointer"
-            title="Create & Edit Outfit Images with Text Prompts"
-          >
-            <Wand2 size={14} className="text-pink-400" />
-            <span className="hidden md:inline">Image Studio</span>
-          </button>
-
-          {/* Real-Time Live Voice (gemini-3.8-live) */}
-          <button
-            type="button"
-            onClick={() => setIsLiveVoiceOpen(true)}
-            className="liquid-glass-navbar pointer-events-auto rounded-full border border-cyan-500/40 px-3 py-1.5 text-xs font-semibold text-cyan-300 shadow-elegant flex items-center gap-1.5 hover:bg-cyan-500/20 hover:border-cyan-400 transition cursor-pointer"
-            title="Voice Conversations with Gemini Live"
-          >
-            <Radio size={14} className="text-cyan-400 animate-pulse" />
-            <span className="hidden md:inline">Live Voice</span>
-          </button>
-
-          {/* Firebase Auth & Persistence */}
-          <button
-            type="button"
-            onClick={() => setIsAuthModalOpen(true)}
-            className="liquid-glass-navbar pointer-events-auto rounded-full border border-border px-3 py-1.5 text-xs font-semibold shadow-elegant flex items-center gap-1.5 hover:border-primary/50 transition cursor-pointer"
-            title="Firebase Google Auth & Firestore Cloud Persistence"
-          >
-            <Database size={13} className={user ? 'text-emerald-400' : 'text-primary'} />
-            <span className="hidden lg:inline">{user ? (user.displayName?.split(' ')[0] || 'Synced') : 'Firebase Sync'}</span>
-          </button>
-
-          {/* Clear Chat Button */}
-          {messages.length > 0 && (
+        {/* Single Slim Top Bar (Zero Duplicate Navigation Links) */}
+        <header className="liquid-glass-navbar shrink-0 z-20 flex h-14 items-center justify-between gap-2 border-b border-border px-3 sm:px-6 md:px-10">
+          <div className="flex items-center gap-2.5 min-w-0">
+            {/* Mobile Drawer Trigger */}
             <button
               type="button"
-              onClick={handleClearChat}
-              className="liquid-glass-navbar pointer-events-auto rounded-full border border-border px-3 py-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground shadow-elegant flex items-center gap-1.5 transition cursor-pointer"
-              title="Clear conversation history from localStorage"
+              onClick={() => setIsMobileSidebarOpen(true)}
+              className="liquid-glass-pill md:hidden rounded-xl border border-border p-2 text-foreground hover:text-primary flex items-center justify-center cursor-pointer shrink-0"
+              aria-label="Open Studio Drawer"
             >
-              <X size={13} />
-              <span className="hidden sm:inline">Clear Chat</span>
+              <SlidersHorizontal size={16} className="text-primary" />
             </button>
-          )}
-        </div>
+
+            {/* Active Styling Context Pill: Gender · Age · Language */}
+            <div className="liquid-glass-pill inline-flex items-center gap-2 rounded-full border border-border px-3 py-1 text-[11px] font-medium text-foreground min-w-0">
+              <span className="truncate">
+                {gender === 'auto'
+                  ? 'Auto Gender'
+                  : gender === 'men'
+                  ? 'Menswear'
+                  : gender === 'women'
+                  ? 'Womenswear'
+                  : 'Unisex'}
+              </span>
+              <span className="text-border">·</span>
+              <span className="hidden sm:inline truncate">
+                {ageGroup === 'auto'
+                  ? 'Auto Age'
+                  : AGE_GROUPS.find((a) => a.id === ageGroup)?.label || ageGroup}
+              </span>
+              <span className="hidden sm:inline text-border">·</span>
+              <span className="truncate font-semibold text-primary">
+                {language === 'roman'
+                  ? 'Roman Urdu'
+                  : language === 'en'
+                  ? 'English'
+                  : language === 'ur'
+                  ? 'اردو'
+                  : 'हिन्दी'}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {/* Clean Personal Stylist Active Status Indicator */}
+            <button
+              type="button"
+              onClick={() => setIsStylistMemoryOpen(true)}
+              className="liquid-glass-pill inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1 text-[11px] font-semibold text-foreground cursor-pointer"
+              title="Open Learned Style Memory"
+            >
+              <ShieldCheck
+                size={13}
+                className={agentOnline ? 'text-emerald-500' : 'text-amber-500'}
+                strokeWidth={1.75}
+              />
+              <span className="hidden sm:inline">
+                {agentOnline ? 'Personal Stylist Active' : 'Personal Stylist Standby'}
+              </span>
+              <span className="sm:hidden">{agentOnline ? 'Stylist Active' : 'Standby'}</span>
+            </button>
+
+            {messages.length > 0 && (
+              <button
+                type="button"
+                onClick={handleClearChat}
+                className="liquid-glass-pill inline-flex items-center gap-1 rounded-full border border-border px-3 py-1 text-[11px] font-semibold text-muted-foreground hover:text-foreground hover:border-primary/45 cursor-pointer"
+                title="Start a fresh styling session"
+              >
+                <X size={12} />
+                <span className="hidden sm:inline">Clear Chat</span>
+              </button>
+            )}
+          </div>
+        </header>
 
         {/* Non-intrusive Toast Alert */}
         {toastMessage && (
-          <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 rounded-xl bg-slate-900/95 text-white border border-purple-500/40 px-4 py-2 text-xs font-medium shadow-2xl backdrop-blur-xl flex items-center gap-2">
-            <span>ℹ️</span>
+          <div className="fixed top-16 left-1/2 -translate-x-1/2 z-50 rounded-full liquid-glass-navbar border border-primary/40 px-4 py-2 text-xs font-medium shadow-2xl flex items-center gap-2 text-foreground">
+            <Info size={14} className="text-primary shrink-0" />
             <span>{toastMessage}</span>
           </div>
         )}
 
-        {/* Chat / Consultation Scroll Stream */}
-        <div className="flex-1 overflow-y-auto px-4 pb-6 pt-16 md:px-10">
+        {/* Chat / Consultation Scroll Stream (Row 2 — generous bottom padding prevents clipping) */}
+        <div className="flex-1 min-h-0 overflow-y-auto px-4 pb-40 pt-5 md:px-10 md:pt-7">
           <div className="mx-auto max-w-3xl space-y-6">
-            {/* Welcome Studio Card */}
+            {/* Frosted Liquid Glass Welcome Studio Card */}
             <div
-              className={`liquid-glass-card rounded-2xl border border-border p-6 shadow-elegant ${
+              className={`liquid-glass-card relative overflow-hidden rounded-3xl border border-border p-5 sm:p-7 ${
                 isUrdu ? 'font-urdu text-right leading-loose' : ''
               }`}
               dir={isUrdu ? 'rtl' : 'ltr'}
             >
-              <div className="flex items-center gap-2 mb-2">
-                <Sparkles className="h-6 w-6 text-primary" />
-                <h2 className="font-display text-2xl font-bold">{t.welcomeTitle}</h2>
+              <div className="flex flex-wrap items-start justify-between gap-3 mb-2">
+                <div className="flex items-center gap-3">
+                  <BrandMonogram className="w-10 h-10" />
+                  <div>
+                    <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-foreground">
+                      {t.welcomeTitle}
+                    </h2>
+                  </div>
+                </div>
+                <span className="liquid-glass-pill inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1 text-[11px] font-semibold tracking-wide text-muted-foreground">
+                  <StudioIcon name={SEASON_TIPS[season].iconKey} size={12} className="text-primary" />
+                  <span>
+                    {gender === 'auto'
+                      ? 'Smart Auto-Detect'
+                      : gender === 'men'
+                      ? 'Menswear'
+                      : gender === 'women'
+                      ? 'Womenswear'
+                      : 'Unisex'}{' '}
+                    · {SEASON_TIPS[season].title.replace(' Season', '')}
+                  </span>
+                </span>
               </div>
-              <p className="text-sm text-muted-foreground leading-relaxed">{t.welcomeDesc}</p>
+              <p className="text-sm text-muted-foreground leading-relaxed max-w-2xl">{t.welcomeDesc}</p>
 
-              {/* Quick Prompt Starters */}
-              <div className="mt-4 pt-3 border-t border-border/60">
-                <p className="text-[11px] uppercase font-bold tracking-wider text-muted-foreground mb-2">
-                  Suggested Fashion Scenarios:
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  {QUICK_PROMPTS.filter((qp) => !qp.womenOnly || gender === 'women').map((qp, idx) => (
-                    <button
-                      key={idx}
-                      onClick={() => handleSend(qp.prompt)}
-                      className="liquid-glass-pill rounded-lg border border-border px-3 py-1.5 text-xs font-medium text-foreground hover:border-primary/60 hover:bg-secondary/70 transition cursor-pointer"
-                    >
-                      {qp.label}
-                    </button>
-                  ))}
+              {/* Season & Occasion Pill Bar + 2-Column Interactive Suggested Fashion Scenarios Grid */}
+              <div className="mt-5 pt-4 border-t border-border/60 space-y-3.5">
+                {/* Horizontal Season & Occasion Filter Pill Bar */}
+                <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
+                  {SEASON_OCCASION_FILTERS.map((filter) => {
+                    const isSelected = occasionFilter === filter.id;
+                    return (
+                      <button
+                        key={filter.id}
+                        type="button"
+                        onClick={() => {
+                          setOccasionFilter(filter.id);
+                          triggerHaptic('light');
+                        }}
+                        className={`shrink-0 inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                          isSelected
+                            ? 'border-primary bg-primary text-primary-foreground shadow-sm'
+                            : 'liquid-glass-pill border-border text-muted-foreground hover:border-primary/45 hover:text-foreground'
+                        }`}
+                      >
+                        <StudioIcon name={filter.iconKey} size={13} strokeWidth={1.75} />
+                        <span>{filter.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="flex items-center justify-between">
+                  <p className="text-[11px] uppercase font-bold tracking-[0.14em] text-muted-foreground">
+                    Suggested Fashion Scenarios
+                  </p>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {QUICK_PROMPTS.filter(
+                    (qp) =>
+                      qp.occasionGroups.includes(occasionFilter) &&
+                      (!qp.womenOnly || gender === 'women' || gender === 'auto' || gender === 'unisex') &&
+                      (!qp.menOnly || gender === 'men' || gender === 'auto' || gender === 'unisex')
+                  )
+                    .slice(0, 6)
+                    .map((qp, idx) => (
+                      <button
+                        key={`${occasionFilter}-${qp.title}-${idx}`}
+                        type="button"
+                        onClick={() => handleSend(qp.prompt)}
+                        className="scenario-glass-card group flex flex-col justify-between rounded-2xl border border-border p-4 text-left cursor-pointer"
+                      >
+                        <div className="flex items-start justify-between gap-2 mb-2.5">
+                          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/12 border border-primary/25 text-primary shrink-0">
+                            <StudioIcon name={qp.iconKey} size={17} strokeWidth={1.75} />
+                          </span>
+                          <ArrowUpRight
+                            size={15}
+                            strokeWidth={1.75}
+                            className="text-muted-foreground transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-primary shrink-0"
+                          />
+                        </div>
+                        <div className="min-w-0">
+                          <span className="text-[10px] font-semibold uppercase tracking-wider text-primary block mb-0.5">
+                            {qp.categoryTag}
+                          </span>
+                          <p className="text-sm font-semibold text-foreground leading-snug">{qp.title}</p>
+                          <p className="text-xs text-muted-foreground leading-relaxed mt-0.5 line-clamp-2">
+                            {qp.subtitle}
+                          </p>
+                        </div>
+                      </button>
+                    ))}
                 </div>
               </div>
             </div>
 
             {/* Conversation Stream */}
-            {messages.map((msg, index) => {
+            {messages.map((msg) => {
               if (msg.role === 'user') {
+                const userPhotos = msg.images && msg.images.length > 0 ? msg.images : msg.image ? [msg.image] : [];
                 return (
                   <div key={msg.id} className="flex justify-end">
-                    <div className="max-w-[85%] rounded-2xl rounded-br-sm bg-gradient-brand px-5 py-3.5 text-sm text-primary-foreground shadow-elegant">
-                      {msg.image && (
-                        <div
-                          onClick={() =>
-                            setActiveLightboxImage({
-                              src: msg.image!,
-                              caption: 'Your Uploaded Outfit / Fabric',
-                            })
-                          }
-                          className="group relative mb-2 cursor-pointer overflow-hidden rounded-xl border border-white/20 transition hover:border-white/50"
-                          title="Click to view full image"
-                        >
-                          <img
-                            src={msg.image}
-                            alt="Uploaded outfit"
-                            className="max-h-56 w-full object-cover transition duration-300 group-hover:scale-103"
-                          />
-                          <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition duration-200 flex items-center justify-center">
-                            <span className="rounded-full bg-black/75 px-3 py-1 text-xs text-white flex items-center gap-1.5 backdrop-blur-md">
-                              <Maximize2 size={13} /> View Full Image
-                            </span>
-                          </div>
+                    <div className="liquid-glass-bubble-user max-w-[85%] rounded-3xl rounded-br-md border border-white/25 px-5 py-3.5 text-sm text-primary-foreground">
+                      {userPhotos.length > 0 && (
+                        <div className={`grid gap-2 mb-2.5 ${userPhotos.length === 1 ? 'grid-cols-1' : 'grid-cols-2'}`}>
+                          {userPhotos.map((photoUrl, pIdx) => (
+                            <div
+                              key={pIdx}
+                              onClick={() =>
+                                setActiveLightboxImage({
+                                  src: photoUrl,
+                                  caption: `Your Uploaded Photo (${pIdx + 1}/${userPhotos.length})`,
+                                })
+                              }
+                              className="group relative cursor-pointer overflow-hidden rounded-2xl border border-white/25 transition hover:border-white/60"
+                              title="Click to view full image"
+                            >
+                              <img
+                                src={photoUrl}
+                                alt={`Uploaded outfit ${pIdx + 1}`}
+                                className={`${userPhotos.length === 1 ? 'max-h-56' : 'h-32 sm:h-36'} w-full object-cover transition duration-300 group-hover:scale-103`}
+                              />
+                              <div className="absolute inset-0 bg-black/35 opacity-0 group-hover:opacity-100 transition duration-200 flex items-center justify-center">
+                                <span className="rounded-full bg-black/70 px-2.5 py-1 text-[11px] text-white flex items-center gap-1 backdrop-blur-md">
+                                  <Maximize2 size={12} /> View
+                                </span>
+                              </div>
+                            </div>
+                          ))}
                         </div>
                       )}
                       <p className="leading-relaxed font-medium">{msg.text}</p>
                       {msg.timestamp && (
-                        <span className="block mt-1 text-[10px] opacity-75 text-right font-sans">
+                        <span className="block mt-1.5 text-[10px] opacity-80 text-right font-sans tabular-nums">
                           {msg.timestamp}
                         </span>
                       )}
@@ -2051,8 +2835,623 @@ export default function App() {
                       </div>
                     </div>
                   )}
+
+                  {/* Honest HF Token / Image-Gen Notice when chat image generation was requested but unconfigured */}
+                  {advice.imageGenerationNote && !advice.customAiImageUrl && (
+                    <div className="rounded-xl border border-purple-500/30 bg-purple-500/10 px-3.5 py-2.5 text-xs text-foreground/90 flex items-start gap-2 leading-relaxed">
+                      <AlertCircle size={14} className="text-purple-400 shrink-0 mt-0.5" />
+                      <span>{advice.imageGenerationNote}</span>
+                    </div>
+                  )}
+
+                  {/* Dermatological / Skincare Safety Caveat */}
+                  {advice.disclaimer && (
+                    <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-[11px] text-amber-700 dark:text-amber-200 flex items-start gap-2 leading-relaxed">
+                      <ShieldCheck size={14} className="text-amber-500 shrink-0 mt-0.5" />
+                      <span>{advice.disclaimer}</span>
+                    </div>
+                  )}
                 </>
               );
+
+              const parsedLookOptions = parseMultiOptionLooks(advice.intro, advice);
+
+              const renderParsedLookbookCards = (optionsPayload: { preamble: string; options: ParsedLookOption[] }) => (
+                <div className="space-y-3">
+                  {optionsPayload.preamble && (
+                    <p className="text-sm text-foreground leading-relaxed whitespace-pre-wrap">
+                      {optionsPayload.preamble}
+                    </p>
+                  )}
+                  <div className="grid grid-cols-1 gap-3">
+                    {optionsPayload.options.map((opt) => {
+                      const optionAdvice: StylingAdvice = {
+                        ...advice,
+                        specificTopic: opt.title,
+                        top: opt.summary || opt.title,
+                        intro: [opt.title, opt.summary, ...opt.details].filter(Boolean).join('\n'),
+                        colorHexes: opt.colors.length > 0 ? opt.colors.map((c) => c.hex) : advice.colorHexes,
+                        estimatedBudgetPkr: opt.budget || advice.estimatedBudgetPkr,
+                      };
+                      return (
+                        <div
+                          key={opt.index}
+                          className="liquid-glass-subcard rounded-2xl border border-border p-4 space-y-3"
+                        >
+                          <div className="flex flex-wrap items-start justify-between gap-2">
+                            <div>
+                              <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-primary block">
+                                Look {opt.index}
+                              </span>
+                              <h4 className="font-display text-lg font-bold text-foreground leading-snug">
+                                {opt.title}
+                              </h4>
+                            </div>
+                            {opt.budget && (
+                              <span className="rounded-full border border-primary/30 bg-primary/12 px-2.5 py-1 text-[11px] font-semibold text-primary tabular-nums shrink-0">
+                                {opt.budget}
+                              </span>
+                            )}
+                          </div>
+
+                          {opt.colors.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {opt.colors.map((c, cIdx) => (
+                                <button
+                                  key={cIdx}
+                                  type="button"
+                                  onClick={() => {
+                                    navigator.clipboard.writeText(c.hex);
+                                    setCopiedId(c.hex);
+                                    setTimeout(() => setCopiedId(null), 1500);
+                                  }}
+                                  className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card/70 px-2 py-0.5 text-[10px] font-medium text-foreground hover:border-primary/50 transition cursor-pointer"
+                                  title={`Copy palette color ${c.hex}`}
+                                >
+                                  <span
+                                    className="h-2.5 w-2.5 rounded-full border border-black/20 shrink-0"
+                                    style={{ backgroundColor: c.hex }}
+                                  />
+                                  <span>{c.label}</span>
+                                </button>
+                              ))}
+                            </div>
+                          )}
+
+                          {opt.summary && (
+                            <p className="text-xs sm:text-sm text-foreground/95 leading-relaxed">{opt.summary}</p>
+                          )}
+
+                          {opt.details.length > 0 && (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs text-muted-foreground">
+                              {opt.details.map((detail, dIdx) => (
+                                <div key={dIdx} className="rounded-xl border border-border/60 bg-card/50 px-2.5 py-1.5 leading-snug">
+                                  {detail}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenDarziFromAdvice(optionAdvice)}
+                              className="inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary/75 px-3.5 py-1.5 text-xs font-semibold text-foreground hover:border-primary/50 hover:text-primary transition cursor-pointer"
+                            >
+                              <Scissors size={13} className="text-primary" />
+                              <span>Send to Darzi Slip</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                open3dRunway(
+                                  opt.colors[0]?.hex,
+                                  opt.title,
+                                  resolveAdviceGender(optionAdvice),
+                                  [opt.summary, ...opt.details].filter(Boolean).join(' '),
+                                  opt.details.join(' ')
+                                )
+                              }
+                              className="inline-flex items-center gap-1.5 rounded-full border border-primary/35 bg-primary/12 px-3.5 py-1.5 text-xs font-semibold text-primary hover:bg-primary/20 transition cursor-pointer"
+                            >
+                              <Box size={13} className="text-primary" />
+                              <span>Visualize in 3D</span>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+
+              const renderProviderAttribution = () => null;
+
+              const usedWardrobePieces: WardrobeItem[] = (() => {
+                if (wardrobeItems.length === 0) return [];
+                const byId = new Map<string, WardrobeItem>();
+                if (Array.isArray(advice.usedWardrobeItemIds)) {
+                  advice.usedWardrobeItemIds.forEach((id) => {
+                    const found = wardrobeItems.find((w) => w.id === id);
+                    if (found) byId.set(found.id, found);
+                  });
+                }
+                if (byId.size === 0) {
+                  const combined = [advice.intro, advice.top, advice.bottom, advice.footwear, advice.accessories]
+                    .filter(Boolean)
+                    .join(' ')
+                    .toLowerCase();
+                  wardrobeItems.forEach((w) => {
+                    if (w.title.length >= 4 && combined.includes(w.title.toLowerCase())) {
+                      byId.set(w.id, w);
+                    }
+                  });
+                }
+                return Array.from(byId.values()).slice(0, 6);
+              })();
+
+              const renderUsedWardrobeStrip = () => {
+                if (usedWardrobePieces.length === 0) return null;
+                return (
+                  <div className="liquid-glass-subcard rounded-2xl border border-primary/25 p-3 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-primary flex items-center gap-1.5">
+                        <Shirt size={12} />
+                        <span>Styled From Your Digital Wardrobe</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setIsWardrobeOpen(true)}
+                        className="text-[10px] font-semibold text-primary hover:underline cursor-pointer"
+                      >
+                        Open Closet
+                      </button>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {usedWardrobePieces.map((piece) => (
+                        <button
+                          key={piece.id}
+                          type="button"
+                          onClick={() =>
+                            setActiveLightboxImage({
+                              src: piece.imageDataUrl,
+                              caption: `${piece.title} · From Your Digital Wardrobe`,
+                            })
+                          }
+                          className="flex items-center gap-2 rounded-xl border border-border bg-card/85 pr-2.5 pl-1.5 py-1.5 text-left hover:border-primary/50 transition cursor-pointer"
+                        >
+                          <img
+                            src={piece.imageDataUrl}
+                            alt={piece.title}
+                            className="h-10 w-10 rounded-lg object-cover border border-border/60 shrink-0"
+                          />
+                          <div className="min-w-0 max-w-[150px]">
+                            <p className="text-[11px] font-semibold text-foreground truncate">{piece.title}</p>
+                            <div className="flex items-center gap-1 text-[10px] text-muted-foreground">
+                              <span
+                                className="h-2 w-2 rounded-full border border-black/20 shrink-0"
+                                style={{ backgroundColor: piece.colorHex }}
+                              />
+                              <span className="truncate">{piece.colorName}</span>
+                            </div>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              };
+
+              const renderDetectedContextStrip = () => {
+                const ctx = advice.detectedContext;
+                if (!ctx) return null;
+                const parts = [ctx.modeLabel, ctx.gender, ctx.occasion, ctx.climate, ctx.budget].filter(
+                  (v) => v && v.trim() && v.toLowerCase() !== 'flexible tiered pkr'
+                );
+                if (parts.length === 0) return null;
+                return (
+                  <p className="text-[11px] font-medium text-muted-foreground tracking-wide">
+                    {parts.join(' · ')}
+                  </p>
+                );
+              };
+
+              const renderVisualAuditVerdictBlock = () => {
+                const rawVerdict = advice.visualAuditVerdict;
+                const cleanGreat = Array.isArray(rawVerdict?.whatWorksGreat)
+                  ? rawVerdict.whatWorksGreat.map((s) => s.trim()).filter(Boolean)
+                  : [];
+                const cleanHoldback = Array.isArray(rawVerdict?.clashingOrHoldback)
+                  ? rawVerdict.clashingOrHoldback.map((s) => s.trim()).filter(Boolean)
+                  : [];
+                const cleanSummary = (rawVerdict?.verdictSummary || '').trim();
+                const cleanBlueprint = (rawVerdict?.darziBlueprintIfUnstitched || '').trim();
+                const hasVerdictContent = Boolean(
+                  cleanSummary || cleanGreat.length > 0 || cleanHoldback.length > 0 || cleanBlueprint
+                );
+                if (!hasVerdictContent) {
+                  return null;
+                }
+                const verdict = {
+                  verdictSummary: cleanSummary,
+                  whatWorksGreat: cleanGreat,
+                  clashingOrHoldback: cleanHoldback,
+                  darziBlueprintIfUnstitched: cleanBlueprint,
+                };
+                return (
+                  <div className="space-y-2.5">
+                    {verdict && (
+                      <div className="liquid-glass-subcard rounded-2xl border border-primary/25 p-4 space-y-3">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-bold uppercase tracking-wider text-primary flex items-center gap-1.5">
+                            <Eye size={13} />
+                            <span>Stylist Visual Audit Verdict</span>
+                          </span>
+                        </div>
+                        {verdict.verdictSummary && (
+                          <p className="text-xs sm:text-sm font-medium text-foreground leading-relaxed">
+                            {verdict.verdictSummary}
+                          </p>
+                        )}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          {verdict.whatWorksGreat && verdict.whatWorksGreat.length > 0 && (
+                            <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/8 p-3 space-y-1.5">
+                              <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-500 flex items-center gap-1.5">
+                                <CheckCircle2 size={13} strokeWidth={1.75} />
+                                <span>What Already Works Great</span>
+                              </span>
+                              <ul className="space-y-1 text-xs text-foreground">
+                                {verdict.whatWorksGreat.map((item, idx) => (
+                                  <li key={idx} className="leading-relaxed">• {item}</li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+                          {verdict.clashingOrHoldback && verdict.clashingOrHoldback.length > 0 && (
+                            <div className="rounded-xl border border-amber-500/25 bg-amber-500/8 p-3 space-y-1.5">
+                              <span className="text-[10px] font-bold uppercase tracking-wider text-amber-500 flex items-center gap-1.5">
+                                <AlertTriangle size={13} strokeWidth={1.75} />
+                                <span>Elements Holding the Look Back</span>
+                              </span>
+                              <ul className="space-y-1 text-xs text-foreground">
+                                {verdict.clashingOrHoldback.map((item, idx) => (
+                                  <li key={idx} className="leading-relaxed">• {item}</li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+                        </div>
+                        {verdict.darziBlueprintIfUnstitched && (
+                          <div className="rounded-xl border border-primary/25 bg-primary/8 p-3 space-y-1">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-primary flex items-center gap-1.5">
+                              <Scissors size={12} />
+                              <span>Fabric-to-Darzi Tailoring Blueprint</span>
+                            </span>
+                            <p className="text-xs text-foreground leading-relaxed">
+                              {verdict.darziBlueprintIfUnstitched}
+                            </p>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              };
+
+              const renderComparisonTableBlock = () => {
+                const table = advice.comparisonTable;
+                if (!table || !Array.isArray(table.headers) || !Array.isArray(table.rows) || table.rows.length === 0) {
+                  return null;
+                }
+                return (
+                  <div className="liquid-glass-subcard rounded-2xl border border-border p-4 space-y-2.5 overflow-hidden">
+                    {table.title && (
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-primary block">
+                        {table.title}
+                      </span>
+                    )}
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left border-collapse text-xs">
+                        <thead>
+                          <tr className="border-b border-border/80 text-[10px] uppercase tracking-wider text-muted-foreground">
+                            {table.headers.map((h, idx) => (
+                              <th key={idx} className="py-2 px-2.5 font-bold whitespace-nowrap">
+                                {h}
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-border/50">
+                          {table.rows.map((row, rIdx) => (
+                            <tr key={rIdx} className="hover:bg-secondary/35 transition">
+                              {row.map((cell, cIdx) => (
+                                <td
+                                  key={cIdx}
+                                  className={`py-2.5 px-2.5 align-top leading-relaxed ${
+                                    cIdx === 0 ? 'font-bold text-primary whitespace-nowrap' : 'text-foreground/95'
+                                  }`}
+                                >
+                                  {cell}
+                                </td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                );
+              };
+
+              const renderCurated360OptionsBlock = () => {
+                const options = advice.curatedOptions;
+                if (!options || options.length === 0) return null;
+
+                const msgKey = String(msg.id);
+                const activeIdx = Math.min(selectedOptionByMsgId[msgKey] ?? 0, options.length - 1);
+                const showAll = Boolean(expandAllOptionsByMsgId[msgKey]);
+                const visibleOptions = showAll ? options : [options[activeIdx]];
+
+                const buildOptionAdvice = (opt: CuratedOutfitOption): StylingAdvice => ({
+                  ...advice,
+                  specificTopic: opt.title,
+                  top: `${opt.title} — ${opt.outfitCutAndSilhouette}`,
+                  bottom: opt.outfitCutAndSilhouette,
+                  footwear: opt.footwearAndSocks,
+                  accessories: `${opt.accessoriesAndHardware} · Scent: ${opt.fragranceLayering}`,
+                  color: opt.colorAndSkinTone,
+                  colorHexes: opt.colorHexes?.length ? opt.colorHexes : advice.colorHexes,
+                  fabricRecommendation: opt.seasonAndFabric,
+                  darziTip: opt.darziPrecision,
+                  estimatedBudgetPkr: opt.estimatedBudgetPkr,
+                });
+
+                return (
+                  <div className="space-y-3.5">
+                    {/* Option Selector Strip + Expand All Toggle */}
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-primary">
+                        {options.length} Curated 360° Options
+                      </span>
+                      {options.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandAllOptionsByMsgId((prev) => ({
+                              ...prev,
+                              [msgKey]: !prev[msgKey],
+                            }))
+                          }
+                          className="text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+                        >
+                          {showAll ? 'Focus Active Option' : `Compare All ${options.length} Options`}
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Interactive Scannable Option Selector Grid */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {options.map((opt, idx) => {
+                        const isActive = !showAll && idx === activeIdx;
+                        return (
+                          <button
+                            key={idx}
+                            type="button"
+                            onClick={() => {
+                              setSelectedOptionByMsgId((prev) => ({ ...prev, [msgKey]: idx }));
+                              if (showAll) {
+                                setExpandAllOptionsByMsgId((prev) => ({ ...prev, [msgKey]: false }));
+                              }
+                              triggerHaptic('light');
+                            }}
+                            className={`text-left rounded-2xl border p-3 transition cursor-pointer space-y-1.5 ${
+                              isActive
+                                ? 'border-primary bg-primary/12 shadow-sm'
+                                : 'liquid-glass-subcard border-border/80 hover:border-primary/45'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[10px] font-bold uppercase tracking-wider text-primary truncate">
+                                {opt.optionLabel}
+                              </span>
+                              <span className="text-[10px] font-semibold text-muted-foreground tabular-nums shrink-0">
+                                {opt.estimatedBudgetPkr}
+                              </span>
+                            </div>
+                            <p className="text-xs font-bold text-foreground leading-snug line-clamp-1">
+                              {opt.title}
+                            </p>
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-[11px] text-muted-foreground line-clamp-1">
+                                {opt.vibeSummary || opt.seasonAndFabric}
+                              </span>
+                              {opt.colorHexes && opt.colorHexes.length > 0 && (
+                                <span className="flex items-center gap-1 shrink-0">
+                                  {opt.colorHexes.slice(0, 3).map((hex, hIdx) => (
+                                    <span
+                                      key={hIdx}
+                                      className="h-2.5 w-2.5 rounded-full border border-black/20"
+                                      style={{ backgroundColor: hex }}
+                                    />
+                                  ))}
+                                </span>
+                              )}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Complete 360-Degree Breakdown Card(s) */}
+                    {visibleOptions.map((opt, vIdx) => {
+                      const optAdvice = buildOptionAdvice(opt);
+                      const optSaved = isLookSaved(optAdvice);
+                      const dimensionCandidates: Array<{ iconKey: StudioIconKey; label: string; value: string }> = [
+                        { iconKey: 'shirt', label: 'Outfit Cut & Silhouette', value: opt.outfitCutAndSilhouette },
+                        { iconKey: 'layers', label: 'Season & Climate Fabric', value: opt.seasonAndFabric },
+                        { iconKey: 'palette', label: 'Color & Skin Tone Harmony', value: opt.colorAndSkinTone },
+                        { iconKey: 'footprints', label: 'Footwear & Socks Rule', value: opt.footwearAndSocks },
+                        { iconKey: 'watch', label: 'Accessories & Hardware', value: opt.accessoriesAndHardware },
+                        { iconKey: 'wind', label: 'Hair Styling & Texture', value: opt.hairStyling },
+                        { iconKey: 'sparkles', label: 'Beard / Facial Grooming & Skincare', value: opt.groomingOrMakeup },
+                        { iconKey: 'droplets', label: 'Signature Fragrance / Attar', value: opt.fragranceLayering },
+                        { iconKey: 'landmark', label: 'Posture & Etiquette', value: opt.postureAndEtiquette },
+                        {
+                          iconKey: 'scissors',
+                          label: 'Darzi Precision & Smart Shopping',
+                          value: [opt.darziPrecision, opt.smartShoppingTip].filter(Boolean).join(' · '),
+                        },
+                      ];
+                      const dimensions = dimensionCandidates.filter((d) => d.value && d.value.trim());
+
+                      return (
+                        <div
+                          key={`${opt.title}-${vIdx}`}
+                          className="liquid-glass-subcard rounded-2xl border border-primary/25 p-4 space-y-3.5"
+                        >
+                          <div className="flex flex-wrap items-start justify-between gap-2 border-b border-border/50 pb-2.5">
+                            <div>
+                              <span className="text-[10px] font-bold uppercase tracking-[0.14em] text-primary block">
+                                {opt.optionLabel}
+                              </span>
+                              <h4 className="font-display text-base sm:text-lg font-bold text-foreground leading-snug">
+                                {opt.title}
+                              </h4>
+                              {opt.vibeSummary && (
+                                <p className="text-xs text-muted-foreground mt-0.5">{opt.vibeSummary}</p>
+                              )}
+                            </div>
+                            <span className="rounded-full border border-primary/30 bg-primary/12 px-2.5 py-1 text-[11px] font-semibold text-primary tabular-nums shrink-0">
+                              {opt.estimatedBudgetPkr}
+                            </span>
+                          </div>
+
+                          {opt.colorHexes && opt.colorHexes.length > 0 && (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground mr-1">
+                                Palette:
+                              </span>
+                              {opt.colorHexes.map((hex, hIdx) => (
+                                <button
+                                  key={hIdx}
+                                  type="button"
+                                  onClick={() => {
+                                    navigator.clipboard.writeText(hex);
+                                    setCopiedId(hex);
+                                    setTimeout(() => setCopiedId(null), 1500);
+                                  }}
+                                  className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card/75 px-2.5 py-0.5 text-[10px] font-mono text-foreground hover:border-primary/50 transition cursor-pointer"
+                                  title={`Copy ${hex}`}
+                                >
+                                  <span
+                                    className="h-2.5 w-2.5 rounded-full border border-black/20"
+                                    style={{ backgroundColor: hex }}
+                                  />
+                                  <span>{copiedId === hex ? 'Copied' : hex.toUpperCase()}</span>
+                                </button>
+                              ))}
+                            </div>
+                          )}
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            {dimensions.map((dim, dIdx) => (
+                              <div
+                                key={dIdx}
+                                className="rounded-xl border border-border/70 bg-card/60 px-3 py-2 text-xs space-y-1"
+                              >
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-primary flex items-center gap-1.5">
+                                  <StudioIcon name={dim.iconKey} size={12} strokeWidth={1.75} />
+                                  <span>{dim.label}</span>
+                                </span>
+                                <span className="text-foreground/95 leading-relaxed block">{dim.value}</span>
+                              </div>
+                            ))}
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenDarziFromAdvice(optAdvice)}
+                              className="inline-flex items-center gap-1.5 rounded-full border border-primary/35 bg-primary/12 px-3.5 py-1.5 text-xs font-semibold text-primary hover:bg-primary/20 transition cursor-pointer"
+                            >
+                              <Scissors size={13} />
+                              <span>Send to Darzi Slip</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                open3dRunway(
+                                  opt.colorHexes?.[0] || advice.colorHexes?.[0],
+                                  opt.title,
+                                  resolveAdviceGender(optAdvice),
+                                  opt.outfitCutAndSilhouette,
+                                  opt.seasonAndFabric
+                                )
+                              }
+                              className="inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary/75 px-3.5 py-1.5 text-xs font-semibold text-foreground hover:border-primary/50 hover:text-primary transition cursor-pointer"
+                            >
+                              <Box size={13} className="text-primary" />
+                              <span>Visualize in 3D</span>
+                            </button>
+
+                            <button
+                              type="button"
+                              onClick={() => toggleSaveLook(optAdvice)}
+                              className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                                optSaved
+                                  ? 'bg-primary text-primary-foreground shadow-sm'
+                                  : 'border border-border bg-secondary/75 hover:border-primary/45 text-foreground'
+                              }`}
+                            >
+                              {optSaved ? <BookmarkCheck size={13} /> : <Bookmark size={13} />}
+                              <span>{optSaved ? 'Saved' : 'Save to Lookbook'}</span>
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              };
+
+              const renderNextStepSuggestionsBlock = () => {
+                const rawSugs = Array.isArray(advice.followUpSuggestions)
+                  ? advice.followUpSuggestions.filter((s) => s && s.trim())
+                  : [];
+                const suggestions =
+                  rawSugs.length >= 3
+                    ? rawSugs.slice(0, 3)
+                    : [
+                        ...rawSugs,
+                        ...(effectiveResponseType === 'chat'
+                          ? ['Suggest 4 Complete Outfits for This', 'Show Budget Alternatives under PKR 10k', 'Adapt Look for Summer/Winter']
+                          : ['Create Darzi Slip for Option 1', 'Show Budget Alternatives under PKR 10k', 'Adapt Look for Summer/Winter']),
+                      ]
+                        .filter((v, i, arr) => arr.indexOf(v) === i)
+                        .slice(0, 3);
+
+                return (
+                  <div className="pt-1.5 border-t border-border/50">
+                    <span className="text-[10px] uppercase font-bold tracking-wider text-muted-foreground block mb-1.5">
+                      Next Steps:
+                    </span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {suggestions.map((sug, sIdx) => (
+                        <button
+                          key={sIdx}
+                          type="button"
+                          onClick={() => handleSend(sug, advice.category)}
+                          className="liquid-glass-pill rounded-full border border-border/90 bg-card/85 px-3 py-1 text-xs font-medium text-foreground hover:border-primary/60 hover:text-primary transition cursor-pointer"
+                        >
+                          + {sug}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                );
+              };
 
               // -----------------------------------------------------------
               // MODE 1: Natural Conversation / Follow-up (responseType === 'chat')
@@ -2061,23 +3460,31 @@ export default function App() {
                 return (
                   <div
                     key={msg.id}
-                    className={`liquid-glass-card rounded-2xl border border-border p-5 shadow-elegant transition space-y-3 ${
+                    className={`liquid-glass-card animate-fade-in-up motion-reduce:animate-none rounded-3xl rounded-tl-md border border-border p-5 sm:p-6 transition space-y-3.5 ${
                       isUrdu ? 'font-urdu text-right leading-loose' : ''
                     }`}
                     dir={isUrdu ? 'rtl' : 'ltr'}
                   >
                     <div className="flex items-start justify-between gap-3">
-                      <div className="flex items-start gap-2.5">
+                      <div className="flex items-start gap-2.5 min-w-0 flex-1">
                         <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-primary/15 border border-primary/25 text-primary mt-0.5">
                           <MessageCircle size={16} />
                         </div>
-                        <div className="space-y-2">
-                          <span className="text-[10px] font-bold uppercase tracking-wider text-primary block">
-                            PersonaGroom Stylist
-                          </span>
-                          <p className="text-sm text-foreground leading-relaxed whitespace-pre-wrap">
-                            {advice.intro}
-                          </p>
+                        <div className="space-y-2 min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-primary">
+                              {parsedLookOptions ? 'Curated Lookbook Options' : 'PersonaGroom Stylist'}
+                            </span>
+                            {renderProviderAttribution()}
+                          </div>
+                          {renderDetectedContextStrip()}
+                          {parsedLookOptions ? (
+                            renderParsedLookbookCards(parsedLookOptions)
+                          ) : (
+                            <p className="text-sm text-foreground leading-relaxed whitespace-pre-wrap">
+                              {advice.intro}
+                            </p>
+                          )}
                         </div>
                       </div>
 
@@ -2097,6 +3504,12 @@ export default function App() {
                       )}
                     </div>
 
+                    {renderComparisonTableBlock()}
+
+                    {renderCurated360OptionsBlock()}
+
+                    {renderUsedWardrobeStrip()}
+
                     {renderReferenceImagesAndSources()}
 
                     {advice.customAiImageUrl && (
@@ -2106,12 +3519,17 @@ export default function App() {
                         caption={advice.customAiImageCaption || 'Clothing-Only Studio Concept'}
                         isAiGen={Boolean(advice.isAiGenerated)}
                         isGenerating={generatingImageMsgId === msg.id}
+                        category={advice.category || 'festive'}
+                        gender={resolveAdviceGender(advice)}
+                        language={language}
+                        season={season}
+                        stylePreference={stylePreference}
                         onOpenLightbox={() =>
                           setActiveLightboxImage({
                             src: advice.customAiImageUrl!,
                             caption: advice.customAiImageCaption || 'Clothing-Only Studio Concept',
                             advice,
-                            gender,
+                            gender: resolveAdviceGender(advice),
                             msgId: msg.id,
                           })
                         }
@@ -2125,9 +3543,10 @@ export default function App() {
                           href={googleImagesHref}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary hover:bg-primary/20 transition"
+                          className="inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-3.5 py-1.5 text-xs font-semibold text-primary hover:bg-primary/20 transition"
                         >
-                          <span>🔍 Search Garment References on Google Images</span>
+                          <Search size={12} />
+                          <span>Search Garment References on Google Images</span>
                           <ExternalLink size={12} />
                         </a>
                       </div>
@@ -2153,6 +3572,8 @@ export default function App() {
                       initialCorrection={ratings.find((r) => String(r.messageId) === String(msg.id))?.comment || ''}
                       onSubmitFeedback={handleQuickFeedback}
                     />
+
+                    {renderNextStepSuggestionsBlock()}
                   </div>
                 );
               }
@@ -2169,7 +3590,7 @@ export default function App() {
                 return (
                   <div
                     key={msg.id}
-                    className={`liquid-glass-card rounded-2xl border border-border p-5 sm:p-6 shadow-elegant transition space-y-4 ${
+                    className={`liquid-glass-card animate-fade-in-up motion-reduce:animate-none rounded-3xl rounded-tl-md border border-border p-5 sm:p-6 transition space-y-4 ${
                       isUrdu ? 'font-urdu text-right leading-loose' : ''
                     }`}
                     dir={isUrdu ? 'rtl' : 'ltr'}
@@ -2180,9 +3601,13 @@ export default function App() {
                           <Eye size={17} />
                         </div>
                         <div>
-                          <span className="text-[10px] uppercase font-bold tracking-wider text-primary">
-                            {advice.specificTopic || 'Photo & Grooming Audit'}
-                          </span>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-[10px] uppercase font-bold tracking-wider text-primary">
+                              {advice.specificTopic || 'Photo & Grooming Audit'}
+                            </span>
+                            {renderProviderAttribution()}
+                          </div>
+                          {renderDetectedContextStrip()}
                           <p className="text-sm font-medium text-foreground mt-0.5 leading-relaxed whitespace-pre-wrap">
                             {advice.intro}
                           </p>
@@ -2204,6 +3629,9 @@ export default function App() {
                         </button>
                       )}
                     </div>
+
+                    {/* Visual Audit Verdict & Unstitched Fabric-to-Darzi Blueprint */}
+                    {renderVisualAuditVerdictBlock()}
 
                     {/* Specific Visual Observations from Attached Photo */}
                     {advice.photoObservations && advice.photoObservations.length > 0 && (
@@ -2244,8 +3672,12 @@ export default function App() {
                       </div>
                     )}
 
-                    {/* Only render extra details if actually relevant to what user asked */}
-                    {(hasValid(advice.footwear) || hasValid(advice.accessories) || hasValid(advice.color)) && (
+                    {/* 3-4 Complete Upgrade Paths */}
+                    {renderCurated360OptionsBlock()}
+
+                    {/* Only render extra details if actually relevant */}
+                    {(hasValid(advice.footwear) || hasValid(advice.accessories) || hasValid(advice.color)) &&
+                      (!advice.curatedOptions || advice.curatedOptions.length === 0) && (
                       <div className="space-y-2 text-xs sm:text-sm">
                         {hasValid(advice.footwear) && (
                           <div>
@@ -2268,6 +3700,8 @@ export default function App() {
                       </div>
                     )}
 
+                    {renderUsedWardrobeStrip()}
+
                     {renderReferenceImagesAndSources()}
 
                     {advice.wantsReferenceImages && (
@@ -2276,9 +3710,10 @@ export default function App() {
                           href={googleImagesHref}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1.5 rounded-xl border border-primary/40 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary hover:bg-primary/20 transition"
+                          className="inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/10 px-3.5 py-1.5 text-xs font-semibold text-primary hover:bg-primary/20 transition"
                         >
-                          <span>🔍 View Real Reference Outfits on Google Images</span>
+                          <Search size={12} />
+                          <span>View Real Reference Outfits on Google Images</span>
                           <ExternalLink size={12} />
                         </a>
                       </div>
@@ -2304,12 +3739,14 @@ export default function App() {
                       initialCorrection={ratings.find((r) => String(r.messageId) === String(msg.id))?.comment || ''}
                       onSubmitFeedback={handleQuickFeedback}
                     />
+
+                    {renderNextStepSuggestionsBlock()}
                   </div>
                 );
               }
 
               // -----------------------------------------------------------
-              // MODE 3: Full Outfit Recommendation (responseType === 'outfit_recommendation')
+              // MODE 3: Scannable Editorial Lookbook Card (responseType === 'outfit_recommendation')
               // -----------------------------------------------------------
               const isSaved = isLookSaved(advice);
               const catObj = CATEGORIES.find((c) => c.id === advice.category);
@@ -2317,56 +3754,69 @@ export default function App() {
               return (
                 <div
                   key={msg.id}
-                  className={`liquid-glass-card rounded-2xl border border-border p-6 shadow-elegant transition space-y-4 ${
+                  className={`liquid-glass-card animate-fade-in-up motion-reduce:animate-none rounded-3xl rounded-tl-md border border-border p-5 sm:p-6 transition space-y-4 ${
                     isUrdu ? 'font-urdu text-right leading-loose' : ''
                   }`}
                   dir={isUrdu ? 'rtl' : 'ltr'}
                 >
                   {msg.error && (
-                    <div className="rounded-lg bg-secondary/50 px-3 py-1.5 text-[11px] text-muted-foreground border border-border/80 flex items-center justify-between">
+                    <div className="rounded-xl bg-secondary/50 px-3.5 py-1.5 text-[11px] text-muted-foreground border border-border/80 flex items-center justify-between">
                       <span>{msg.error}</span>
-                      <span className="text-[10px] opacity-60">Verified Fallback Engine</span>
+                      <span className="text-[10px] opacity-70">Studio Style Archive</span>
                     </div>
                   )}
 
-                  {/* Intro and Speech trigger */}
-                  <div className="flex items-start justify-between gap-3 border-b border-border/60 pb-3">
-                    <div className="flex items-center gap-2">
-                      <span className="text-xl">{catObj?.emoji || '✨'}</span>
-                      <div>
-                        <span className="text-[10px] uppercase font-bold tracking-wider text-primary">
-                          {catObj?.label || 'Curated Outfit Recommendation'}
-                        </span>
-                        <p className="text-sm font-medium text-foreground leading-relaxed">{advice.intro}</p>
+                  {/* Lookbook Header Bar + Budget Tag + Audio Trigger */}
+                  <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border/60 pb-3.5">
+                    <div className="flex items-start gap-2.5 min-w-0 flex-1">
+                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/12 border border-primary/25 text-primary">
+                        <StudioIcon name={catObj?.iconKey || 'sparkles'} size={17} strokeWidth={1.75} />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[10px] uppercase font-bold tracking-[0.14em] text-primary">
+                            {catObj?.label || 'Lookbook Ensemble'}
+                          </span>
+                          {advice.estimatedBudgetPkr && (
+                            <span className="rounded-full border border-primary/30 bg-primary/12 px-2.5 py-0.5 text-[11px] font-semibold text-primary tabular-nums">
+                              Est. {advice.estimatedBudgetPkr}
+                            </span>
+                          )}
+                        </div>
+                        <h3 className="font-display text-lg sm:text-xl font-bold text-foreground leading-snug mt-0.5">
+                          {advice.specificTopic || 'Curated Pakistani Couture Look'}
+                        </h3>
+                        {renderDetectedContextStrip()}
                       </div>
                     </div>
+
                     {!ttsUnavailable && (
                       <div className="flex items-center gap-1.5 shrink-0">
                         <button
                           onClick={() => handlePlayNaturalVoice(advice, msg.id)}
                           disabled={isGeneratingTts && playingAudioMsgId === msg.id}
-                          className={`flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
+                          className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
                             playingAudioMsgId === msg.id
                               ? 'bg-primary text-primary-foreground shadow-sm animate-pulse'
                               : 'bg-secondary/70 text-foreground hover:bg-secondary hover:text-primary border border-border'
                           }`}
-                          title="Listen Advice with Natural Voice Accent"
+                          title="Listen Advice"
                           aria-label="Listen Advice"
                         >
                           {isGeneratingTts && playingAudioMsgId === msg.id ? (
                             <>
                               <RefreshCw size={13} className="animate-spin text-primary" />
-                              <span className="text-[11px]">Loading Voice...</span>
+                              <span className="text-[11px]">Loading...</span>
                             </>
                           ) : playingAudioMsgId === msg.id ? (
                             <>
                               <Volume2 size={13} className="animate-bounce text-primary-foreground" />
-                              <span className="text-[11px]">Playing Advice...</span>
+                              <span className="text-[11px]">Playing</span>
                             </>
                           ) : (
                             <>
                               <Volume2 size={13} className="text-primary" />
-                              <span className="text-[11px]">Listen Advice</span>
+                              <span className="text-[11px]">Listen</span>
                             </>
                           )}
                         </button>
@@ -2374,167 +3824,126 @@ export default function App() {
                     )}
                   </div>
 
-                  {/* Structured Outfit Specifications */}
-                  <div className="space-y-3 pt-1">
-                    {hasValid(advice.top) && (
-                      <div className="flex items-start gap-2 text-xs sm:text-sm">
-                        <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-primary" />
-                        <div>
-                          <strong className="text-primary font-semibold">{t.topWear}:</strong>{' '}
-                          <span className="text-foreground">{advice.top}</span>
-                        </div>
-                      </div>
-                    )}
-
-                    {hasValid(advice.bottom) && (
-                      <div className="flex items-start gap-2 text-xs sm:text-sm">
-                        <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-primary" />
-                        <div>
-                          <strong className="text-primary font-semibold">{t.bottomWear}:</strong>{' '}
-                          <span className="text-foreground">{advice.bottom}</span>
-                        </div>
-                      </div>
-                    )}
-
-                    {hasValid(advice.footwear) && (
-                      <div className="flex items-start gap-2 text-xs sm:text-sm">
-                        <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-primary" />
-                        <div>
-                          <strong className="text-primary font-semibold">{t.footwear}:</strong>{' '}
-                          <span className="text-foreground">{advice.footwear}</span>
-                        </div>
-                      </div>
-                    )}
-
-                    {hasValid(advice.accessories) && (
-                      <div className="flex items-start gap-2 text-xs sm:text-sm">
-                        <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-primary" />
-                        <div>
-                          <strong className="text-primary font-semibold">
-                            {gender === 'women' ? t.jewelryAccessories : t.accessories}:
-                          </strong>{' '}
-                          <span className="text-foreground">{advice.accessories}</span>
-                        </div>
-                      </div>
-                    )}
-
-                    {hasValid(advice.color) && (
-                      <div className="flex items-start gap-2 text-xs sm:text-sm">
-                        <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-primary" />
-                        <div>
-                          <strong className="text-primary font-semibold">{t.colorLogic}:</strong>{' '}
-                          <span className="text-foreground">{advice.color}</span>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Fabric & Darzi Cut Badges */}
-                  {(hasValid(advice.fabricRecommendation) || hasValid(advice.darziTip)) && (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-border/60">
-                      {hasValid(advice.fabricRecommendation) && (
-                        <div className="bg-secondary/40 rounded-xl p-3 border border-border text-xs">
-                          <span className="font-bold text-primary block text-[10px] uppercase">
-                            {t.fabricLabel}
-                          </span>
-                          <span className="text-muted-foreground mt-0.5 block">
-                            {advice.fabricRecommendation}
-                          </span>
-                        </div>
-                      )}
-
-                      {hasValid(advice.darziTip) && (
-                        <div className="bg-secondary/40 rounded-xl p-3 border border-border text-xs">
-                          <span className="font-bold text-primary block text-[10px] uppercase">
-                            {t.darziCut}
-                          </span>
-                          <span className="text-muted-foreground mt-0.5 block">
-                            {advice.darziTip}
-                          </span>
-                        </div>
-                      )}
-                    </div>
+                  {/* Lead Stylist Commentary */}
+                  {parsedLookOptions && (!advice.curatedOptions || advice.curatedOptions.length === 0) ? (
+                    renderParsedLookbookCards(parsedLookOptions)
+                  ) : (
+                    <p className="text-sm font-medium text-foreground/95 leading-relaxed whitespace-pre-wrap">
+                      {advice.intro}
+                    </p>
                   )}
 
-                  {/* Color Palette Chips */}
-                  {advice.colorHexes && advice.colorHexes.length > 0 && (
-                    <div className="rounded-xl border border-border bg-card p-3 flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <span className="text-[10px] uppercase font-bold tracking-wider text-muted-foreground">
-                          Look Palette:
-                        </span>
-                        <div className="flex items-center gap-1.5">
-                          {advice.colorHexes.map((hex, idx) => (
-                            <div
-                              key={idx}
-                              className="group relative flex items-center"
-                              title={`Click to copy ${hex}`}
-                            >
+                  {/* Multi-Day Wedding / Fabric Comparison Table when applicable */}
+                  {renderComparisonTableBlock()}
+
+                  {/* Structured 3-4 Curated 360-Degree Options */}
+                  {advice.curatedOptions && advice.curatedOptions.length > 0 ? (
+                    renderCurated360OptionsBlock()
+                  ) : (
+                    <>
+                      {/* Color Palette Badges Bar */}
+                      {advice.colorHexes && advice.colorHexes.length > 0 && (
+                        <div className="flex flex-wrap items-center justify-between gap-2.5 pt-0.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="text-[10px] uppercase font-bold tracking-wider text-muted-foreground mr-1">
+                              Palette:
+                            </span>
+                            {advice.colorHexes.map((hex, idx) => (
                               <button
+                                key={idx}
+                                type="button"
                                 onClick={() => {
                                   navigator.clipboard.writeText(hex);
                                   setCopiedId(hex);
                                   setTimeout(() => setCopiedId(null), 1500);
                                 }}
-                                className="h-6 w-6 rounded-md border border-black/20 shadow-xs transition hover:scale-110"
-                                style={{ backgroundColor: hex }}
-                              />
-                            </div>
-                          ))}
-                        </div>
-                      </div>
-
-                      {advice.estimatedBudgetPkr && (
-                        <div className="text-xs font-semibold text-foreground bg-secondary/80 px-2.5 py-1 rounded-md">
-                          Est: {advice.estimatedBudgetPkr}
+                                title={`Copy ${hex}`}
+                                className="inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary/65 px-2.5 py-1 text-[11px] font-medium text-foreground hover:border-primary/50 transition cursor-pointer font-mono"
+                              >
+                                <span
+                                  className="h-3 w-3 rounded-full border border-black/20 shrink-0"
+                                  style={{ backgroundColor: hex }}
+                                />
+                                <span>{copiedId === hex ? 'Copied' : hex.toUpperCase()}</span>
+                              </button>
+                            ))}
+                          </div>
                         </div>
                       )}
-                    </div>
+
+                      {/* Scannable Piece-by-Piece Lookbook Spec Grid */}
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        {hasValid(advice.top) && (
+                          <div className="liquid-glass-subcard rounded-2xl border border-border/80 p-3.5 text-xs sm:text-sm">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-primary block mb-1">
+                              {t.topWear}
+                            </span>
+                            <span className="text-foreground leading-relaxed block">{advice.top}</span>
+                          </div>
+                        )}
+
+                        {hasValid(advice.bottom) && (
+                          <div className="liquid-glass-subcard rounded-2xl border border-border/80 p-3.5 text-xs sm:text-sm">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-primary block mb-1">
+                              {t.bottomWear}
+                            </span>
+                            <span className="text-foreground leading-relaxed block">{advice.bottom}</span>
+                          </div>
+                        )}
+
+                        {hasValid(advice.footwear) && (
+                          <div className="liquid-glass-subcard rounded-2xl border border-border/80 p-3.5 text-xs sm:text-sm">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-primary block mb-1">
+                              {t.footwear}
+                            </span>
+                            <span className="text-foreground leading-relaxed block">{advice.footwear}</span>
+                          </div>
+                        )}
+
+                        {hasValid(advice.accessories) && (
+                          <div className="liquid-glass-subcard rounded-2xl border border-border/80 p-3.5 text-xs sm:text-sm">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-primary block mb-1">
+                              {resolveAdviceGender(advice) === 'women' ? t.jewelryAccessories : t.accessories}
+                            </span>
+                            <span className="text-foreground leading-relaxed block">{advice.accessories}</span>
+                          </div>
+                        )}
+
+                        {hasValid(advice.fabricRecommendation) && (
+                          <div className="liquid-glass-subcard rounded-2xl border border-border/80 p-3.5 text-xs sm:text-sm">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-primary block mb-1">
+                              {t.fabricLabel}
+                            </span>
+                            <span className="text-foreground leading-relaxed block">{advice.fabricRecommendation}</span>
+                          </div>
+                        )}
+
+                        {hasValid(advice.darziTip) && (
+                          <div className="liquid-glass-subcard rounded-2xl border border-border/80 p-3.5 text-xs sm:text-sm">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-primary block mb-1">
+                              {t.darziCut}
+                            </span>
+                            <span className="text-foreground leading-relaxed block">{advice.darziTip}</span>
+                          </div>
+                        )}
+
+                        {hasValid(advice.color) && (
+                          <div className="liquid-glass-subcard sm:col-span-2 rounded-2xl border border-border/80 p-3.5 text-xs sm:text-sm">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-primary block mb-1">
+                              {t.colorLogic}
+                            </span>
+                            <span className="text-foreground leading-relaxed block">{advice.color}</span>
+                          </div>
+                        )}
+                      </div>
+                    </>
                   )}
+
+                  {/* Used Digital Wardrobe Snapshot Strip */}
+                  {renderUsedWardrobeStrip()}
 
                   {/* Real Reference Pictures & Google Search Grounding Sources */}
                   {renderReferenceImagesAndSources()}
-
-                  {/* Google Images Reference Link + Optional On-Demand Custom AI Concept Button */}
-                  <div className="flex flex-wrap items-center gap-2 pt-1">
-                    <a
-                      href={googleImagesHref}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-primary/40 bg-primary/10 px-3.5 py-2 text-xs font-semibold text-primary hover:bg-primary/20 transition shadow-xs"
-                    >
-                      <span>🔍 View Real Reference Outfits on Google Images</span>
-                      <ExternalLink size={12} />
-                    </a>
-
-                    <button
-                      type="button"
-                      onClick={() => handleFindPlacesForAdvice(advice, msg.id)}
-                      disabled={findingPlacesMsgId === msg.id}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-2 text-xs font-semibold text-emerald-400 hover:bg-emerald-500/20 transition disabled:opacity-50 cursor-pointer"
-                    >
-                      <MapPin size={13} className={findingPlacesMsgId === msg.id ? 'animate-pulse' : ''} />
-                      <span>
-                        {findingPlacesMsgId === msg.id
-                          ? 'Finding Shops...'
-                          : 'Find Shops (Google Maps)'}
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => handleGenerateAiLook(advice, msg.id, msg.text)}
-                      disabled={generatingImageMsgId === msg.id}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-secondary/70 px-3.5 py-2 text-xs font-semibold text-foreground hover:border-primary/40 hover:bg-secondary transition disabled:opacity-50 cursor-pointer"
-                    >
-                      <Wand2 size={13} className={generatingImageMsgId === msg.id ? 'animate-spin text-primary' : 'text-primary'} />
-                      <span>
-                        {generatingImageMsgId === msg.id
-                          ? 'Generating Concept...'
-                          : 'Generate Custom AI Concept'}
-                      </span>
-                    </button>
-                  </div>
 
                   {/* Render Custom AI Concept ONLY if user explicitly generated it */}
                   {advice.customAiImageUrl && (
@@ -2544,6 +3953,11 @@ export default function App() {
                       caption={advice.customAiImageCaption || `Custom AI Concept · ${stylePreference.toUpperCase()} Ensemble`}
                       isAiGen={Boolean(advice.isAiGenerated !== false)}
                       isGenerating={generatingImageMsgId === msg.id}
+                      category={advice.category || 'festive'}
+                      gender={gender}
+                      language={language}
+                      season={season}
+                      stylePreference={stylePreference}
                       onOpenLightbox={() =>
                         setActiveLightboxImage({
                           src: advice.customAiImageUrl!,
@@ -2557,34 +3971,74 @@ export default function App() {
                     />
                   )}
 
-                  {/* Card Action Buttons */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/60">
-                    <div className="flex items-center gap-2">
+                  {/* Quick Lookbook Action Bar (Darzi Slip, 3D Runway, Save, Shops, Visual, Copy) */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-border/60">
+                    <div className="flex flex-wrap items-center gap-2">
+                      {(advice.top || advice.bottom || advice.darziTip) && (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenDarziFromAdvice(advice)}
+                          className="inline-flex items-center gap-1.5 rounded-full border border-primary/35 bg-primary/12 px-3.5 py-1.5 text-xs font-semibold text-primary hover:bg-primary/20 transition cursor-pointer"
+                        >
+                          <Scissors size={14} />
+                          <span>Send to Darzi Slip</span>
+                        </button>
+                      )}
+
                       <button
+                        type="button"
+                        onClick={() =>
+                          open3dRunway(
+                            advice.colorHexes?.[0],
+                            advice.specificTopic || advice.top || 'Bespoke Pakistani Couture',
+                            resolveAdviceGender(advice),
+                            [advice.top, advice.bottom, advice.darziTip].filter(Boolean).join(' '),
+                            advice.fabricRecommendation
+                          )
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary/75 px-3.5 py-1.5 text-xs font-semibold text-foreground hover:border-primary/50 hover:text-primary transition cursor-pointer"
+                      >
+                        <Box size={14} className="text-primary" />
+                        <span>Visualize in 3D</span>
+                      </button>
+
+                      <button
+                        type="button"
                         onClick={() => toggleSaveLook(advice)}
-                        className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                        className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
                           isSaved
                             ? 'bg-primary text-primary-foreground shadow-sm'
-                            : 'border border-border bg-secondary hover:bg-secondary/80 text-foreground'
+                            : 'border border-border bg-secondary/75 hover:border-primary/45 text-foreground'
                         }`}
                       >
                         {isSaved ? <BookmarkCheck size={14} /> : <Bookmark size={14} />}
                         <span>{isSaved ? t.saved : t.saveLook}</span>
                       </button>
 
-                      {(advice.top || advice.bottom || advice.darziTip) && (
-                        <button
-                          onClick={() => handleOpenDarziFromAdvice(advice)}
-                          className="flex items-center gap-1.5 rounded-lg border border-border bg-secondary px-3 py-1.5 text-xs font-medium text-foreground hover:bg-secondary/80 transition"
-                        >
-                          <Scissors size={14} className="text-primary" />
-                          <span>{t.exportDarzi}</span>
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => handleFindPlacesForAdvice(advice, msg.id)}
+                        disabled={findingPlacesMsgId === msg.id}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary/75 px-3.5 py-1.5 text-xs font-semibold text-foreground hover:border-primary/45 hover:text-primary transition disabled:opacity-50 cursor-pointer"
+                      >
+                        <MapPin size={13} className={findingPlacesMsgId === msg.id ? 'animate-spin text-primary' : 'text-primary'} />
+                        <span>{findingPlacesMsgId === msg.id ? 'Finding...' : 'Find Shops'}</span>
+                      </button>
 
                       <button
+                        type="button"
+                        onClick={() => handleGenerateAiLook(advice, msg.id, msg.text)}
+                        disabled={generatingImageMsgId === msg.id}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary/75 px-3.5 py-1.5 text-xs font-semibold text-foreground hover:border-primary/40 hover:bg-secondary transition disabled:opacity-50 cursor-pointer"
+                      >
+                        <Wand2 size={13} className={generatingImageMsgId === msg.id ? 'animate-spin text-primary' : 'text-primary'} />
+                        <span>{generatingImageMsgId === msg.id ? 'Generating...' : 'AI Concept'}</span>
+                      </button>
+
+                      <button
+                        type="button"
                         onClick={() => handleCopyText(advice, msg.id)}
-                        className="flex items-center gap-1.5 rounded-lg border border-border bg-secondary px-3 py-1.5 text-xs font-medium text-foreground hover:bg-secondary/80 transition"
+                        className="inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary/75 px-3.5 py-1.5 text-xs font-semibold text-foreground hover:bg-secondary transition cursor-pointer"
                       >
                         {copiedId === msg.id ? (
                           <Check size={14} className="text-emerald-500" />
@@ -2594,6 +4048,16 @@ export default function App() {
                         <span>{copiedId === msg.id ? 'Copied' : 'Copy'}</span>
                       </button>
                     </div>
+
+                    <a
+                      href={googleImagesHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
+                    >
+                      <span>Reference Photos</span>
+                      <ExternalLink size={11} />
+                    </a>
                   </div>
 
                   {/* Quick Feedback & Self-Adaptation Bar (Consistent across all modes) */}
@@ -2630,33 +4094,16 @@ export default function App() {
                   )}
 
                   {/* Quick Follow-up Suggestions */}
-                  {advice.followUpSuggestions && advice.followUpSuggestions.length > 0 && (
-                    <div className="pt-1">
-                      <span className="text-[10px] uppercase font-bold tracking-wider text-muted-foreground block mb-1.5">
-                        {t.askFollowUp}:
-                      </span>
-                      <div className="flex flex-wrap gap-1.5">
-                        {advice.followUpSuggestions.map((sug, sIdx) => (
-                          <button
-                            key={sIdx}
-                            onClick={() => handleSend(sug, advice.category)}
-                            className="rounded-lg border border-border/80 bg-card px-2.5 py-1 text-xs text-muted-foreground hover:border-primary/50 hover:text-foreground transition cursor-pointer"
-                          >
-                            + {sug}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
+                  {renderNextStepSuggestionsBlock()}
                 </div>
               );
             })}
 
             {/* Loading Indicator */}
             {isConsulting && (
-              <div className="flex items-center gap-2 rounded-2xl border border-border bg-card p-4 shadow-sm animate-pulse text-sm text-muted-foreground">
+              <div className="liquid-glass-card animate-fade-in-up motion-reduce:animate-none flex items-center gap-2.5 rounded-3xl rounded-tl-md border border-border px-5 py-4 text-sm text-muted-foreground">
                 <RefreshCw className="h-4 w-4 animate-spin text-primary" />
-                <span>PersonaGroom AI is tailoring your Pakistani look...</span>
+                <span>Personal Stylist is curating your Pakistani look...</span>
               </div>
             )}
 
@@ -2664,86 +4111,194 @@ export default function App() {
           </div>
         </div>
 
-        {/* Input Control Console */}
-        <div className="liquid-glass-navbar border-t border-border px-4 py-3 md:px-10">
-          <div className="mx-auto max-w-3xl space-y-2">
-            {/* Attached Photo Preview */}
-            {attachedImage && (
-              <div className="relative inline-block">
-                <div className="liquid-glass-card overflow-hidden rounded-xl border border-border shadow-sm">
-                  <img src={attachedImage} alt="Fabric/Outfit preview" className="h-20 w-auto object-cover" />
-                </div>
-                <button
-                  onClick={() => setAttachedImage(null)}
-                  className="absolute -right-2 -top-2 rounded-full bg-foreground p-1 text-background hover:opacity-80 transition"
-                  aria-label="Remove image"
-                >
-                  <X size={12} />
-                </button>
+        {/* Unified Zero-Overlap Bottom Glass Dock (Row 1 = Wardrobe Strip, Row 2 = Chat Capsule) */}
+        <div className="liquid-glass-dock shrink-0 z-20 border-t border-border/50 px-3 pb-3 pt-2.5 md:px-10 md:pb-4">
+          <div className="mx-auto max-w-3xl space-y-2.5">
+            {/* Attached Photo Preview Strip (Up to 4 Images with Remove & Replace) */}
+            {attachedImages.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2.5 px-1">
+                {attachedImages.map((imgItem, idx) => (
+                  <div key={imgItem.id} className="group relative inline-block">
+                    <div
+                      onClick={() =>
+                        setActiveLightboxImage({
+                          src: imgItem.dataUrl,
+                          caption: imgItem.name || `Attached photo ${idx + 1}`,
+                        })
+                      }
+                      className="liquid-glass-card overflow-hidden rounded-2xl border border-border shadow-sm cursor-pointer hover:border-primary/60 transition"
+                    >
+                      <img src={imgItem.dataUrl} alt={imgItem.name || 'Uploaded outfit preview'} className="h-14 w-14 sm:h-16 sm:w-16 object-cover" />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setReplacingImageIdx(idx);
+                        replaceFileInputRef.current?.click();
+                      }}
+                      className="absolute -bottom-1.5 -left-1.5 rounded-full bg-secondary border border-border p-1 text-foreground hover:text-primary shadow transition cursor-pointer"
+                      title="Replace this image"
+                      aria-label="Replace image"
+                    >
+                      <RotateCcw size={11} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAttachedImages((prev) => prev.filter((item) => item.id !== imgItem.id))}
+                      className="absolute -right-1.5 -top-1.5 rounded-full bg-foreground p-1 text-background hover:opacity-80 shadow transition cursor-pointer"
+                      title="Remove this image"
+                      aria-label="Remove image"
+                    >
+                      <X size={11} />
+                    </button>
+                  </div>
+                ))}
+
+                {attachedImages.length < MAX_CHAT_IMAGES && (
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="liquid-glass-pill h-14 w-14 sm:h-16 sm:w-16 rounded-2xl border border-dashed border-border hover:border-primary/60 text-muted-foreground hover:text-primary flex flex-col items-center justify-center gap-1 text-[10px] font-semibold transition cursor-pointer"
+                    title="Add another photo (up to 4)"
+                  >
+                    <Paperclip size={14} />
+                    <span>+ {attachedImages.length}/{MAX_CHAT_IMAGES}</span>
+                  </button>
+                )}
+
+                {attachedImages.length >= MAX_CHAT_IMAGES && (
+                  <span className="liquid-glass-pill rounded-full border border-border px-2.5 py-1 text-[11px] font-medium text-muted-foreground">
+                    {attachedImages.length}/{MAX_CHAT_IMAGES} photos
+                  </span>
+                )}
               </div>
             )}
 
-            {/* Input Bar */}
-            <div className="liquid-glass-input flex items-end gap-2 rounded-2xl border border-border p-2 shadow-elegant">
-              {/* Hidden file input with clean Base64 & dimension normalization */}
+            {/* Row 1: Unified Digital Wardrobe & Closet Match Horizontal Pill Strip */}
+            <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setIsWardrobeOpen(true)}
+                  className="liquid-glass-pill inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1 text-[11px] font-semibold text-foreground hover:border-primary/50 hover:text-primary cursor-pointer"
+                >
+                  <Shirt size={12} className="text-primary" />
+                  <span>Digital Wardrobe</span>
+                  <span className="rounded-full bg-primary/18 px-1.5 py-0.2 text-[10px] font-bold text-primary tabular-nums">
+                    {wardrobeItems.length}
+                  </span>
+                </button>
+
+                {wardrobeItems.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setUseWardrobeMode((v) => !v)}
+                    className={`liquid-glass-pill inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold cursor-pointer ${
+                      useWardrobeMode
+                        ? 'border-primary/45 bg-primary/15 text-primary'
+                        : 'border-border text-muted-foreground hover:text-foreground'
+                    }`}
+                    title="When active, AI Stylist prioritizes clothes you already own in your Digital Wardrobe"
+                  >
+                    <span
+                      className={`h-1.5 w-1.5 rounded-full ${
+                        useWardrobeMode ? 'bg-primary' : 'bg-muted-foreground/50'
+                      }`}
+                    />
+                    <span>Closet Match: {useWardrobeMode ? 'On' : 'Off'}</span>
+                  </button>
+                )}
+              </div>
+
+              {wardrobeItems.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleStyleFromWardrobe}
+                  disabled={isConsulting}
+                  className="liquid-glass-pill inline-flex items-center gap-1.5 rounded-full border border-primary/35 bg-primary/10 px-3 py-1 text-[11px] font-semibold text-primary hover:bg-primary/20 disabled:opacity-50 cursor-pointer"
+                >
+                  <Sparkles size={11} />
+                  <span>Outfit From My Closet</span>
+                </button>
+              )}
+            </div>
+
+            {/* Floating Liquid Glass Capsule Bar */}
+            <div className="liquid-glass-capsule flex items-end gap-1.5 sm:gap-2 rounded-[28px] border border-border p-1.5 sm:p-2">
+              {/* Hidden multi-file input (up to 4 JPG/PNG/WEBP images) */}
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="image/*"
+                accept="image/jpeg,image/png,image/webp"
+                multiple
                 hidden
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (!file) return;
-                  const reader = new FileReader();
-                  reader.onload = () => {
-                    const rawDataUrl = String(reader.result || '');
-                    if (!rawDataUrl) return;
-                    // Normalize large photos cleanly to <=1280px JPEG Base64 for reliable Gemini Vision inlineData
-                    const img = new Image();
-                    img.onload = () => {
-                      const maxDim = 1280;
-                      const needsResize = img.width > maxDim || img.height > maxDim || file.size > 1.5 * 1024 * 1024;
-                      if (!needsResize && /^data:image\/(jpeg|png|webp);base64,/i.test(rawDataUrl)) {
-                        setAttachedImage(rawDataUrl);
-                        return;
-                      }
-                      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-                      const canvas = document.createElement('canvas');
-                      canvas.width = Math.max(1, Math.round(img.width * scale));
-                      canvas.height = Math.max(1, Math.round(img.height * scale));
-                      const ctx = canvas.getContext('2d');
-                      if (ctx) {
-                        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-                        setAttachedImage(canvas.toDataURL('image/jpeg', 0.88));
-                      } else {
-                        setAttachedImage(rawDataUrl);
-                      }
-                    };
-                    img.onerror = () => setAttachedImage(rawDataUrl);
-                    img.src = rawDataUrl;
-                  };
-                  reader.readAsDataURL(file);
+                onChange={async (e) => {
+                  const files = e.target.files;
+                  if (files && files.length > 0) {
+                    const { attachments, errors } = await processImageFiles(files, attachedImages.length, false);
+                    if (attachments.length > 0) {
+                      setAttachedImages((prev) => [...prev, ...attachments].slice(0, MAX_CHAT_IMAGES));
+                    }
+                    if (errors.length > 0) {
+                      setToastMessage(errors[0]);
+                      setTimeout(() => setToastMessage(null), 4000);
+                    }
+                  }
                   e.target.value = '';
                 }}
               />
 
-              {/* Attach Button */}
+              {/* Hidden single-file input for replacing a specific thumbnail */}
+              <input
+                ref={replaceFileInputRef}
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                hidden
+                onChange={async (e) => {
+                  const files = e.target.files;
+                  const targetIdx = replacingImageIdx;
+                  setReplacingImageIdx(null);
+                  if (files && files.length > 0 && targetIdx !== null) {
+                    const { attachments, errors } = await processImageFiles(files, 0, true);
+                    if (attachments.length > 0) {
+                      setAttachedImages((prev) =>
+                        prev.map((item, idx) => (idx === targetIdx ? attachments[0] : item))
+                      );
+                    }
+                    if (errors.length > 0) {
+                      setToastMessage(errors[0]);
+                      setTimeout(() => setToastMessage(null), 4000);
+                    }
+                  }
+                  e.target.value = '';
+                }}
+              />
+
+              {/* Attach Photo Button */}
               <button
+                type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="rounded-xl p-2.5 text-muted-foreground hover:bg-secondary hover:text-primary transition"
-                title={t.attachPhoto}
+                disabled={attachedImages.length >= MAX_CHAT_IMAGES}
+                className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-secondary/80 hover:text-primary disabled:opacity-40 transition cursor-pointer"
+                title={`${t.attachPhoto} (max ${MAX_CHAT_IMAGES})`}
                 aria-label={t.attachPhoto}
               >
                 <Paperclip size={18} />
+                {attachedImages.length > 0 && (
+                  <span className="absolute right-0.5 top-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-primary text-[9px] font-bold text-primary-foreground tabular-nums">
+                    {attachedImages.length}
+                  </span>
+                )}
               </button>
 
-              {/* Voice Input Button */}
+              {/* Voice Input Mic Button */}
               <button
+                type="button"
                 onClick={handleVoiceInput}
-                className={`rounded-xl p-2.5 transition ${
+                className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full transition cursor-pointer ${
                   isListening
                     ? 'bg-primary text-primary-foreground animate-pulse'
-                    : 'text-muted-foreground hover:bg-secondary hover:text-primary'
+                    : 'text-muted-foreground hover:bg-secondary/80 hover:text-primary'
                 }`}
                 title={t.voiceListen}
                 aria-label={t.voiceListen}
@@ -2751,7 +4306,7 @@ export default function App() {
                 {isListening ? <MicOff size={18} /> : <Mic size={18} />}
               </button>
 
-              {/* Text Area */}
+              {/* Expanding Text Area */}
               <textarea
                 value={inputPrompt}
                 onChange={(e) => setInputPrompt(e.target.value)}
@@ -2763,17 +4318,18 @@ export default function App() {
                 }}
                 rows={1}
                 placeholder={t.inputPlaceholder}
-                className="max-h-32 flex-1 resize-none bg-transparent px-2 py-2 text-sm outline-none placeholder:text-muted-foreground"
+                className="max-h-32 min-h-[40px] flex-1 resize-none bg-transparent px-2 py-2.5 text-sm outline-none placeholder:text-muted-foreground"
               />
 
-              {/* Send Button */}
+              {/* Primary Consult Capsule CTA */}
               <button
+                type="button"
                 onClick={() => handleSend()}
-                disabled={isConsulting || (!inputPrompt.trim() && !attachedImage)}
-                className="flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2.5 text-xs font-semibold text-primary-foreground shadow-elegant transition hover:opacity-90 disabled:opacity-40"
+                disabled={isConsulting || (!inputPrompt.trim() && attachedImages.length === 0)}
+                className="flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-gradient-brand px-4 sm:px-5 text-xs font-semibold text-primary-foreground shadow-sm transition hover:opacity-92 disabled:opacity-40 cursor-pointer"
               >
-                <Send size={15} />
-                <span className="hidden sm:inline">Consult</span>
+                <Send size={14} />
+                <span>Consult</span>
               </button>
             </div>
           </div>
@@ -2802,6 +4358,20 @@ export default function App() {
             gender: look.gender,
           });
         }}
+      />
+
+      <DigitalWardrobeModal
+        isOpen={isWardrobeOpen}
+        onClose={() => setIsWardrobeOpen(false)}
+        items={wardrobeItems}
+        onSaveItem={handleSaveWardrobeItem}
+        onDeleteItem={handleDeleteWardrobeItem}
+        onStyleItem={handleStyleWardrobeItem}
+        onStyleFromWardrobe={handleStyleFromWardrobe}
+        onInspectPhoto={(src, caption) => setActiveLightboxImage({ src, caption })}
+        language={language}
+        gender={gender}
+        activeUserId={activeUserId}
       />
 
       <DarziSpecModal
@@ -2858,11 +4428,16 @@ export default function App() {
       {/* 1. Three.js 3D Fashion Runway Studio Modal */}
       <ThreeFashionRunwayModal
         isOpen={is3dRunwayOpen}
-        onClose={() => setIs3dRunwayOpen(false)}
-        gender={gender}
+        onClose={() => {
+          setIs3dRunwayOpen(false);
+          setRunwayLookContext(null);
+        }}
+        gender={runwayLookContext?.gender || (gender === 'auto' ? 'men' : gender)}
         stylePreference={stylePreference}
-        activeColorHex={savedLooks[0]?.advice?.colorHexes?.[0] || '#0f766e'}
-        lookTitle={savedLooks[0]?.title || 'Bespoke Pakistani Couture'}
+        activeColorHex={runwayLookContext?.colorHex || savedLooks[0]?.advice?.colorHexes?.[0] || '#0f766e'}
+        lookTitle={runwayLookContext?.title || savedLooks[0]?.title || 'Bespoke Pakistani Couture'}
+        garmentHint={runwayLookContext?.garmentHint}
+        fabricHint={runwayLookContext?.fabricHint}
       />
 
       {/* 2. Multi-Turn Gemini Chatbot with Google Search Grounding */}
@@ -2881,7 +4456,10 @@ export default function App() {
         onClose={() => setIsImageStudioOpen(false)}
         gender={gender}
         stylePreference={stylePreference}
-        onApplyImageToLook={(img) => setAttachedImage(img)}
+        onApplyImageToLook={(img) => {
+          const attachment = normalizeDataUrlToAttachment(img, 'studio-concept.png');
+          setAttachedImages((prev) => [...prev, attachment].slice(0, MAX_CHAT_IMAGES));
+        }}
       />
 
       {/* 4. Real-Time Voice Conversation (gemini-3.8-live) */}

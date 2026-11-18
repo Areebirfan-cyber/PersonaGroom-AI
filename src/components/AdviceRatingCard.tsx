@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { StylingAdvice, AdviceRating, Language, StylePreference } from '../types';
 import { FEEDBACK_TAGS, UI_TRANSLATIONS } from '../data/fashionKnowledge';
+import { StudioIcon } from './StudioIcon';
 import { Star, ThumbsUp, ThumbsDown, Check, Sparkles, MessageSquare, ChevronDown, ChevronUp, RotateCcw } from 'lucide-react';
 
 interface AdviceRatingCardProps {
@@ -204,7 +205,7 @@ export const AdviceRatingCard: React.FC<AdviceRatingCardProps> = ({
                     key={tag.id}
                     type="button"
                     onClick={() => handleToggleTag(tag.id)}
-                    className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition ${
+                    className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
                       isSelected
                         ? tag.type === 'positive'
                           ? 'border border-emerald-500/50 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-semibold'
@@ -212,7 +213,7 @@ export const AdviceRatingCard: React.FC<AdviceRatingCardProps> = ({
                         : 'border border-border bg-secondary/50 text-muted-foreground hover:border-border hover:bg-secondary hover:text-foreground'
                     }`}
                   >
-                    <span>{tag.emoji}</span>
+                    <StudioIcon name={tag.iconKey} size={12} />
                     <span>{tag.label[language] || tag.label.en}</span>
                     {isSelected && <Check size={11} className="ml-0.5" />}
                   </button>
@@ -233,6 +234,8 @@ export const AdviceRatingCard: React.FC<AdviceRatingCardProps> = ({
                 placeholder={
                   language === 'ur'
                     ? 'مثلاً: مجھے یہ کڑھائی زیادہ لگی، آئندہ سادہ کرتا تجویز کریں۔'
+                    : language === 'hi'
+                    ? 'उदाहरण: रंग अच्छा लगा, अगली बार हल्का कॉटन कुर्ता सुझाएँ।'
                     : language === 'roman'
                     ? 'Jaise: Resham embroidery zyada hai, next time plain cotton latha suggest karein.'
                     : 'e.g. Love the mint shade, but prefer cigarette pants over loose shalwar next time.'
@@ -301,9 +304,9 @@ export const AdviceRatingCard: React.FC<AdviceRatingCardProps> = ({
             return (
               <span
                 key={tagId}
-                className="inline-flex items-center gap-1 rounded bg-secondary px-1.5 py-0.5 text-[10px] text-foreground font-medium"
+                className="inline-flex items-center gap-1 rounded-full bg-secondary px-2 py-0.5 text-[10px] text-foreground font-medium"
               >
-                <span>{config?.emoji || '•'}</span>
+                <StudioIcon name={config?.iconKey || 'sparkles'} size={10} className="text-primary" />
                 <span>{config?.label[language] || config?.label.en || tagId}</span>
               </span>
             );

@@ -8,14 +8,16 @@ import {
   ExternalLink,
   Zap,
   Crown,
-  Compass,
   RefreshCw,
-  User as UserIcon,
   MapPin,
+  Paperclip,
+  RotateCcw,
 } from 'lucide-react';
-import { Language, Gender, StylePreference, AgeGroup } from '../types';
+import { Language, Gender, StylePreference, AgeGroup, UploadedImageAttachment, AIProviderId } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { saveChatMessageToFirestore } from '../lib/firestoreData';
+import { MAX_CHAT_IMAGES, processImageFiles } from '../lib/imageUpload';
+import { triggerHaptic } from '../lib/haptics';
 
 interface Props {
   isOpen: boolean;
@@ -30,7 +32,11 @@ interface ChatMessageItem {
   id: string;
   role: 'user' | 'assistant';
   text: string;
+  images?: string[];
   modelUsed?: string;
+  providerUsed?: AIProviderId;
+  fallbackUsed?: boolean;
+  disclaimer?: string;
   groundingSources?: { title: string; url: string }[];
   mapsSources?: { title: string; url: string; snippet?: string }[];
   searchQueries?: string[];
@@ -48,18 +54,29 @@ export const GeminiChatbotModal: React.FC<Props> = ({
   const { user } = useAuth();
   const [role, setRole] = useState<'trends' | 'places' | 'architect' | 'speed'>('trends');
   const [input, setInput] = useState('');
+  const [attachedImages, setAttachedImages] = useState<UploadedImageAttachment[]>([]);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [replacingIndex, setReplacingIndex] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [messages, setMessages] = useState<ChatMessageItem[]>([
     {
       id: 'init-1',
       role: 'assistant',
-      text: 'Assalam-o-Alaikum! Main aap ka dedicated PersonaGroom Gemini Stylist hoon. Kis event, outfit, ya shopping bazaar ke bare mein mashwara chahte hain?',
-      modelUsed: 'PersonaGroom Gemini',
+      text:
+        language === 'hi'
+          ? 'नमस्ते! मैं आपका PersonaGroom Multi-AI फ़ैशन व ट्रेंड स्टाइलिस्ट हूँ। आप किसी भी इवेंट, आउटफिट, बाज़ार या 1–4 फोटो अपलोड करके सलाह ले सकते हैं!'
+          : language === 'ur'
+          ? 'السلام علیکم! میں آپ کا پرسونا گروم اسٹائلسٹ ہوں۔ کسی بھی تقریب، لباس یا خریداری کے بارے میں پوچھیں یا 1 سے 4 تصاویر اپ لوڈ کریں!'
+          : 'Assalam-o-Alaikum! Main aap ka dedicated PersonaGroom Multi-AI Stylist hoon. Kis event, outfit, bazaar ya uploaded photo ke bare mein mashwara chahte hain?',
+      modelUsed: 'PersonaGroom Multi-AI',
+      providerUsed: 'gemini',
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     },
   ]);
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const replaceInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -67,21 +84,58 @@ export const GeminiChatbotModal: React.FC<Props> = ({
 
   if (!isOpen) return null;
 
+  const handleFilesSelected = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setUploadError(null);
+    const { attachments, errors } = await processImageFiles(files, attachedImages.length, false);
+    if (attachments.length > 0) {
+      setAttachedImages((prev) => [...prev, ...attachments].slice(0, MAX_CHAT_IMAGES));
+    }
+    if (errors.length > 0) {
+      setUploadError(errors[0]);
+    }
+  };
+
+  const handleReplaceSelected = async (files: FileList | null) => {
+    if (!files || files.length === 0 || replacingIndex === null) return;
+    setUploadError(null);
+    const targetIdx = replacingIndex;
+    setReplacingIndex(null);
+    const { attachments, errors } = await processImageFiles(files, 0, true);
+    if (attachments.length > 0) {
+      setAttachedImages((prev) => prev.map((item, idx) => (idx === targetIdx ? attachments[0] : item)));
+    }
+    if (errors.length > 0) {
+      setUploadError(errors[0]);
+    }
+  };
+
   const handleSend = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const queryText = input.trim();
-    if (!queryText || loading) return;
+    if ((!queryText && attachedImages.length === 0) || loading) return;
+
+    const effectiveText =
+      queryText ||
+      (attachedImages.length > 1
+        ? `Please compare and review these ${attachedImages.length} outfit/grooming photos carefully.`
+        : 'Please inspect this attached photo carefully for styling, color, and grooming feedback.');
+
+    const imagePayload = attachedImages.map((img) => img.dataUrl);
 
     const userMsg: ChatMessageItem = {
       id: 'msg_' + Date.now(),
       role: 'user',
-      text: queryText,
+      text: effectiveText,
+      images: imagePayload.length > 0 ? imagePayload : undefined,
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     };
 
     const nextMessages = [...messages, userMsg];
     setMessages(nextMessages);
     setInput('');
+    setAttachedImages([]);
+    setUploadError(null);
     setLoading(true);
 
     if (user) {
@@ -109,6 +163,7 @@ export const GeminiChatbotModal: React.FC<Props> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           messages: nextMessages.map((m) => ({ role: m.role, text: m.text })),
+          images: imagePayload,
           role,
           gender,
           ageGroup,
@@ -119,11 +174,18 @@ export const GeminiChatbotModal: React.FC<Props> = ({
       });
 
       const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || `Chat error (${res.status})`);
+      }
+
       const botMsg: ChatMessageItem = {
         id: 'msg_bot_' + Date.now(),
         role: 'assistant',
         text: data.reply || 'Aap ke outfit ke liye classic kurta aur Peshawari chappal behtareen rahay ga.',
         modelUsed: data.modelUsed || 'gemini-3.1-flash-lite',
+        providerUsed: data.providerUsed || 'gemini',
+        fallbackUsed: Boolean(data.fallbackUsed),
+        disclaimer: data.disclaimer,
         groundingSources: data.groundingSources || [],
         mapsSources: data.mapsSources || [],
         searchQueries: data.searchQueries || [],
@@ -131,6 +193,7 @@ export const GeminiChatbotModal: React.FC<Props> = ({
       };
 
       setMessages((prev) => [...prev, botMsg]);
+      triggerHaptic('responseComplete');
 
       if (user) {
         saveChatMessageToFirestore(user.uid, botMsg as any, botMsg.modelUsed, botMsg.groundingSources);
@@ -140,11 +203,16 @@ export const GeminiChatbotModal: React.FC<Props> = ({
       const fallbackMsg: ChatMessageItem = {
         id: 'msg_err_' + Date.now(),
         role: 'assistant',
-        text: 'Maaf kijiye ga, network connection mein thori rukawat ayi hai. Lekin traditional wash-and-wear kurta ban collar ke sath hamesha elegant lagta hai.',
+        text:
+          err?.message ||
+          'Maaf kijiye ga, connection mein thori rukawat ayi hai. Phir se koshish karein ya ek chota sa styling sawal poochein.',
         modelUsed: 'local-fallback',
+        providerUsed: 'local-fallback',
+        fallbackUsed: true,
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       };
       setMessages((prev) => [...prev, fallbackMsg]);
+      triggerHaptic('error');
     } finally {
       setLoading(false);
     }
@@ -161,13 +229,14 @@ export const GeminiChatbotModal: React.FC<Props> = ({
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="font-display text-base font-bold text-white">Gemini Multi-Turn Stylist</h3>
-                <span className="rounded-full bg-purple-500/20 px-2 py-0.5 text-[10px] font-semibold text-purple-300 border border-purple-500/30">
-                  {role === 'trends' || role === 'places' ? 'gemini-4-hydrogen' : 'gemini-3.1-flash-lite'}
+                <h3 className="font-display text-base font-bold text-white">Trends &amp; Vision Stylist</h3>
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-300 border border-emerald-500/30">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
+                  Personal Stylist Online
                 </span>
               </div>
               <p className="text-[11px] text-slate-400">
-                Live Pakistani Couture Intelligence, Search &amp; Google Maps Grounding
+                Live Couture Intelligence, Search, Google Maps &amp; Up to 4 Photo Uploads
               </p>
             </div>
           </div>
@@ -231,7 +300,7 @@ export const GeminiChatbotModal: React.FC<Props> = ({
             }`}
           >
             <Zap size={12} className="text-cyan-400" />
-            <span>Quick Dispatcher (flash-lite)</span>
+            <span>Quick Dispatcher</span>
           </button>
         </div>
 
@@ -250,16 +319,35 @@ export const GeminiChatbotModal: React.FC<Props> = ({
                 }`}
               >
                 {m.role === 'assistant' && (
-                  <div className="flex items-center gap-2 mb-1.5 border-b border-slate-700/60 pb-1">
+                  <div className="flex flex-wrap items-center gap-2 mb-1.5 border-b border-slate-700/60 pb-1">
                     <Sparkles size={12} className="text-purple-400" />
                     <span className="text-[10px] font-semibold text-purple-300">
-                      {m.modelUsed || 'Gemini Stylist'}
+                      PersonaGroom Trends Stylist
                     </span>
                     <span className="text-[9px] text-slate-400 ml-auto">{m.timestamp}</span>
                   </div>
                 )}
 
+                {m.images && m.images.length > 0 && (
+                  <div className={`grid gap-1.5 mb-2 ${m.images.length === 1 ? 'grid-cols-1' : 'grid-cols-2'}`}>
+                    {m.images.map((src, idx) => (
+                      <img
+                        key={idx}
+                        src={src}
+                        alt={`Attachment ${idx + 1}`}
+                        className="max-h-40 w-full rounded-lg object-cover border border-white/20"
+                      />
+                    ))}
+                  </div>
+                )}
+
                 <p className="whitespace-pre-wrap leading-relaxed">{m.text}</p>
+
+                {m.disclaimer && (
+                  <p className="mt-2 rounded-lg border border-amber-500/30 bg-amber-950/30 px-2.5 py-1.5 text-[11px] text-amber-200 leading-relaxed">
+                    {m.disclaimer}
+                  </p>
+                )}
 
                 {/* Google Search Grounding Sources */}
                 {m.groundingSources && m.groundingSources.length > 0 && (
@@ -324,7 +412,7 @@ export const GeminiChatbotModal: React.FC<Props> = ({
               <span>
                 {role === 'places'
                   ? 'Finding verified boutiques & tailors on Google Maps...'
-                  : 'PersonaGroom Gemini is researching trends...'}
+                  : 'PersonaGroom Multi-AI is analyzing...'}
               </span>
             </div>
           )}
@@ -332,27 +420,99 @@ export const GeminiChatbotModal: React.FC<Props> = ({
           <div ref={messagesEndRef} />
         </div>
 
-        {/* Input Bar */}
-        <form onSubmit={handleSend} className="border-t border-slate-800 bg-slate-950/90 p-3">
+        {/* Input Bar with Multi-Image Support */}
+        <form onSubmit={handleSend} className="border-t border-slate-800 bg-slate-950/90 p-3 space-y-2">
+          {uploadError && (
+            <div className="flex items-center justify-between rounded-lg border border-rose-500/40 bg-rose-950/40 px-3 py-1.5 text-[11px] text-rose-200">
+              <span>{uploadError}</span>
+              <button type="button" onClick={() => setUploadError(null)} className="ml-2 text-rose-300 hover:text-white">
+                <X size={12} />
+              </button>
+            </div>
+          )}
+
+          {attachedImages.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              {attachedImages.map((img, idx) => (
+                <div key={img.id} className="group relative rounded-lg border border-slate-700 bg-slate-900 p-0.5">
+                  <img src={img.dataUrl} alt={img.name || `Upload ${idx + 1}`} className="h-14 w-14 rounded-md object-cover" />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReplacingIndex(idx);
+                      replaceInputRef.current?.click();
+                    }}
+                    title="Replace photo"
+                    className="absolute -bottom-1 -left-1 rounded-full bg-slate-800 border border-slate-600 p-1 text-slate-200 hover:text-white shadow"
+                  >
+                    <RotateCcw size={10} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAttachedImages((prev) => prev.filter((item) => item.id !== img.id))}
+                    title="Remove photo"
+                    className="absolute -right-1 -top-1 rounded-full bg-rose-600 p-0.5 text-white hover:bg-rose-500 shadow"
+                  >
+                    <X size={10} />
+                  </button>
+                </div>
+              ))}
+              <span className="text-[10px] text-slate-400">
+                {attachedImages.length}/{MAX_CHAT_IMAGES} photos
+              </span>
+            </div>
+          )}
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            multiple
+            hidden
+            onChange={(e) => {
+              handleFilesSelected(e.target.files);
+              e.target.value = '';
+            }}
+          />
+          <input
+            ref={replaceInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            hidden
+            onChange={(e) => {
+              handleReplaceSelected(e.target.files);
+              e.target.value = '';
+            }}
+          />
+
           <div className="flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 focus-within:border-purple-500 transition">
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={attachedImages.length >= MAX_CHAT_IMAGES}
+              title={`Attach up to ${MAX_CHAT_IMAGES} outfit/fabric photos (JPG, PNG, WEBP)`}
+              className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-purple-300 disabled:opacity-40 transition cursor-pointer"
+            >
+              <Paperclip size={16} />
+            </button>
             <input
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
               placeholder={
                 role === 'trends'
-                  ? 'Ask about 2026 Eid/wedding trends or bazaar prices...'
+                  ? 'Ask about trends, upload 1–4 photos to compare, or ask bazaar prices...'
                   : role === 'places'
-                  ? 'Ask for best sherwani boutiques, tailors or markets in Lahore/Karachi...'
+                  ? 'Ask for best boutiques, tailors or markets near you...'
                   : role === 'architect'
-                  ? 'Ask about bespoke cuts, kalidar flare, or tilla density...'
-                  : 'Quick styling question...'
+                  ? 'Ask about bespoke cuts, kalidar flare, or fabric pairings...'
+                  : 'Quick styling question or attach photos...'
               }
               className="flex-1 bg-transparent text-sm text-white placeholder:text-slate-500 outline-none"
             />
             <button
               type="submit"
-              disabled={loading || !input.trim()}
+              disabled={loading || (!input.trim() && attachedImages.length === 0)}
               className="flex items-center justify-center rounded-lg bg-purple-600 p-2 text-white hover:bg-purple-500 disabled:opacity-40 transition cursor-pointer"
             >
               <Send size={15} />

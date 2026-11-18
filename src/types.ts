@@ -1,9 +1,18 @@
 export type Theme = 'dark' | 'emerald' | 'light';
-export type Language = 'en' | 'roman' | 'ur';
-export type Gender = 'men' | 'women' | 'unisex';
-export type AgeGroup = 'teen' | 'uni' | 'pro' | 'mature';
+export type Language = 'en' | 'roman' | 'ur' | 'hi';
+export type Gender = 'auto' | 'men' | 'women' | 'unisex';
+export type AgeGroup = 'auto' | 'teen' | 'uni' | 'pro' | 'mature';
 export type StylePreference = 'traditional' | 'minimalist' | 'fusion' | 'luxury';
 export type Season = 'summer' | 'winter' | 'monsoon' | 'festive';
+export type SeasonOccasionFilter = 'all' | 'summer_humid' | 'winter_festive' | 'wedding_season' | 'uni_daily';
+export type FormatMode =
+  | 'lookbook_cards'
+  | 'comparison_table'
+  | 'grooming_routine'
+  | 'darzi_slip'
+  | 'quick_checklist'
+  | 'visual_audit'
+  | 'chat';
 
 export type CategoryId =
   | 'color'
@@ -31,6 +40,22 @@ export type UserIntentType =
   | 'photo_audit'
   | 'image_generation'
   | 'non_fashion';
+
+export type AIProviderId = 'gemini' | 'groq' | 'huggingface' | 'local-fallback';
+
+export interface UploadedImageAttachment {
+  id: string;
+  dataUrl: string;
+  name?: string;
+  mimeType: string;
+  sizeBytes?: number;
+}
+
+export interface ProviderHealthSummary {
+  gemini: { configured: boolean; primaryModel: string; fallbackModel: string; visionModel: string; cooledDownModels: string[] };
+  groq: { configured: boolean; primaryModel: string; fastModel: string; visionModel: string; cooledDownModels: string[] };
+  huggingface: { configured: boolean; imageModel: string; optional: true };
+}
 
 export interface ReferenceImageItem {
   url: string;
@@ -82,6 +107,8 @@ export interface StylingAdvice {
   fallbackImageUrl?: string;
   dynamicPrompt?: string;
   isAiGenerated?: boolean;
+  imageGenerationStatus?: 'generated' | 'token_required' | 'quota_exhausted' | 'failed';
+  imageGenerationNote?: string;
   followUpSuggestions?: string[];
   isSpecificAdvice?: boolean;
   specificTopic?: string;
@@ -91,6 +118,72 @@ export interface StylingAdvice {
   detectedIntent?: UserIntentType;
   detectedLanguage?: Language;
   modelUsed?: string;
+  providerUsed?: AIProviderId;
+  verifiedBy?: string | null;
+  fallbackUsed?: boolean;
+  orchestrationMode?: 'single' | 'cross_verified' | 'fallback' | 'vision' | 'image_gen';
+  complexity?: 'simple' | 'complex';
+  disclaimer?: string;
+  usedWardrobeItemIds?: string[];
+  formatMode?: FormatMode;
+  detectedContext?: {
+    gender?: string;
+    ageGroup?: string;
+    occasion?: string;
+    climate?: string;
+    budget?: string;
+    modeLabel?: string;
+  };
+  visualAuditVerdict?: {
+    whatWorksGreat?: string[];
+    clashingOrHoldback?: string[];
+    verdictSummary?: string;
+    darziBlueprintIfUnstitched?: string;
+  };
+  curatedOptions?: CuratedOutfitOption[];
+  comparisonTable?: {
+    title?: string;
+    headers: string[];
+    rows: string[][];
+  };
+}
+
+export interface CuratedOutfitOption {
+  optionNumber?: number;
+  optionLabel: string;
+  title: string;
+  vibeSummary?: string;
+  outfitCutAndSilhouette: string;
+  seasonAndFabric: string;
+  colorAndSkinTone: string;
+  colorHexes?: string[];
+  footwearAndSocks: string;
+  accessoriesAndHardware: string;
+  hairStyling: string;
+  groomingOrMakeup: string;
+  fragranceLayering: string;
+  postureAndEtiquette: string;
+  darziPrecision: string;
+  estimatedBudgetPkr: string;
+  smartShoppingTip?: string;
+}
+
+export type WardrobeCategory = 'top' | 'bottom' | 'outerwear' | 'footwear' | 'dupatta' | 'accessory';
+
+export interface WardrobeItem {
+  id: string;
+  userId?: string;
+  title: string;
+  category: WardrobeCategory;
+  colorName: string;
+  colorHex: string;
+  fabric: string;
+  seasons: Season[];
+  occasions: string[];
+  notes?: string;
+  imageDataUrl: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface AdviceRating {
@@ -136,6 +229,7 @@ export interface ChatMessage {
   role: 'user' | 'bot';
   text?: string;
   image?: string;
+  images?: string[];
   advice?: StylingAdvice;
   error?: string;
   isError?: boolean;

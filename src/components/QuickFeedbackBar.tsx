@@ -58,7 +58,7 @@ export const QuickFeedbackBar: React.FC<QuickFeedbackBarProps> = ({
     <form
       onSubmit={handleFormSubmit}
       dir={isUrdu ? 'rtl' : 'ltr'}
-      className="mt-2 rounded-xl border border-white/10 bg-white/5 backdrop-blur-md px-3 py-2 flex flex-col sm:flex-row sm:items-center gap-2 transition"
+      className="mt-2 liquid-glass-subcard rounded-xl border px-3 py-2 flex flex-col sm:flex-row sm:items-center gap-2 transition"
     >
       <div className="flex items-center gap-1.5 shrink-0">
         <button
@@ -66,14 +66,14 @@ export const QuickFeedbackBar: React.FC<QuickFeedbackBarProps> = ({
           onClick={() => handleThumbClick('up')}
           aria-label="Thumbs up"
           title="Helpful / Like this style"
-          className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-medium transition cursor-pointer ${
+          className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition cursor-pointer ${
             sentiment === 'up'
-              ? 'border-emerald-500/60 bg-emerald-500/20 text-emerald-300'
-              : 'border-white/10 bg-white/5 text-muted-foreground hover:text-foreground hover:border-white/25'
+              ? 'border-emerald-500/60 bg-emerald-500/20 text-emerald-600 dark:text-emerald-300'
+              : 'border-border bg-secondary/60 text-muted-foreground hover:text-foreground hover:border-primary/40'
           }`}
         >
-          <ThumbsUp size={12} />
-          <span>👍</span>
+          <ThumbsUp size={13} strokeWidth={1.75} />
+          <span>Helpful</span>
         </button>
 
         <button
@@ -81,14 +81,14 @@ export const QuickFeedbackBar: React.FC<QuickFeedbackBarProps> = ({
           onClick={() => handleThumbClick('down')}
           aria-label="Thumbs down"
           title="Needs adjustment"
-          className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-medium transition cursor-pointer ${
+          className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition cursor-pointer ${
             sentiment === 'down'
-              ? 'border-rose-500/60 bg-rose-500/20 text-rose-300'
-              : 'border-white/10 bg-white/5 text-muted-foreground hover:text-foreground hover:border-white/25'
+              ? 'border-rose-500/60 bg-rose-500/20 text-rose-600 dark:text-rose-300'
+              : 'border-border bg-secondary/60 text-muted-foreground hover:text-foreground hover:border-primary/40'
           }`}
         >
-          <ThumbsDown size={12} />
-          <span>👎</span>
+          <ThumbsDown size={13} strokeWidth={1.75} />
+          <span>Adjust</span>
         </button>
       </div>
 
@@ -100,13 +100,19 @@ export const QuickFeedbackBar: React.FC<QuickFeedbackBarProps> = ({
             setCorrection(e.target.value);
             if (savedNotice) setSavedNotice(false);
           }}
-          placeholder="What did you like or want changed?"
-          className="w-full min-w-0 rounded-lg border border-white/10 bg-black/20 px-2.5 py-1 text-xs text-foreground placeholder:text-muted-foreground/70 focus:border-primary/60 focus:outline-none"
+          placeholder={
+            language === 'hi'
+              ? 'आपको क्या पसंद आया या क्या बदलवाना चाहेंगे?'
+              : language === 'ur'
+              ? 'آپ کو کیا پسند آیا یا کیا تبدیلی چاہیں گے؟'
+              : 'What did you like or want changed?'
+          }
+          className="w-full min-w-0 rounded-full border border-border bg-card/80 px-3 py-1 text-xs text-foreground placeholder:text-muted-foreground/75 focus:border-primary/60 focus:outline-none"
         />
         <button
           type="submit"
           disabled={!correction.trim() && !sentiment}
-          className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-primary/40 bg-primary/15 px-2.5 py-1 text-[11px] font-semibold text-primary hover:bg-primary/25 transition disabled:opacity-40 cursor-pointer"
+          className="shrink-0 inline-flex items-center gap-1 rounded-full border border-primary/40 bg-primary/15 px-3 py-1 text-[11px] font-semibold text-primary hover:bg-primary/25 transition disabled:opacity-40 cursor-pointer"
         >
           {savedNotice ? <Check size={11} /> : <Sparkles size={11} />}
           <span>{savedNotice ? 'Saved' : 'Remember'}</span>

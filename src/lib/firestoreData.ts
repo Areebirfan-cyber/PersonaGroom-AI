@@ -6,10 +6,12 @@ import {
   getDocFromServer,
   getDocs,
   deleteDoc,
+  query,
+  where,
   handleFirestoreError,
   OperationType,
 } from './firebase';
-import { SavedLook, AdviceRating, ChatMessage, Gender, AgeGroup, Language, Theme, StylePreference } from '../types';
+import { SavedLook, AdviceRating, ChatMessage, Gender, AgeGroup, Language, Theme, StylePreference, WardrobeItem, WardrobeCategory, Season } from '../types';
 
 export interface UserProfileRecord {
   uid: string;
@@ -491,3 +493,129 @@ export async function fetchGeneratedImagesFromFirestore(userId: string): Promise
     return [];
   }
 }
+
+// ==========================================
+// 7. Digital Wardrobe Snapshots Persistence
+// ==========================================
+const VALID_WARDROBE_CATEGORIES = new Set<WardrobeCategory>([
+  'top',
+  'bottom',
+  'outerwear',
+  'footwear',
+  'dupatta',
+  'accessory',
+]);
+const VALID_SEASONS = new Set<Season>(['summer', 'winter', 'monsoon', 'festive']);
+
+export function normalizeWardrobeItemForStorage(userId: string, item: WardrobeItem): WardrobeItem {
+  const safeId = String(item.id || `ward_${Date.now()}`)
+    .replace(/[^a-zA-Z0-9_-]/g, '_')
+    .slice(0, 120) || `ward_${Date.now()}`;
+  const rawHex = String(item.colorHex || '').trim();
+  const validHex = /^#[0-9A-Fa-f]{6}$/.test(rawHex) ? rawHex.toUpperCase() : '#334155';
+  const rawCat = String(item.category || 'top') as WardrobeCategory;
+  const safeCategory: WardrobeCategory = VALID_WARDROBE_CATEGORIES.has(rawCat) ? rawCat : 'top';
+  const nowIso = new Date().toISOString();
+
+  const normalizedSeasons = Array.isArray(item.seasons)
+    ? Array.from(new Set(item.seasons.map((s) => String(s).toLowerCase() as Season).filter((s) => VALID_SEASONS.has(s)))).slice(0, 4)
+    : [];
+
+  const normalizedOccasions = Array.isArray(item.occasions)
+    ? Array.from(new Set(item.occasions.map((o) => String(o || '').trim().slice(0, 40)).filter(Boolean))).slice(0, 8)
+    : [];
+
+  return {
+    id: safeId,
+    userId,
+    title: (String(item.title || 'Wardrobe Piece').trim() || 'Wardrobe Piece').slice(0, 120),
+    category: safeCategory,
+    colorName: (String(item.colorName || 'Classic Neutral').trim() || 'Classic Neutral').slice(0, 60),
+    colorHex: validHex,
+    fabric: (String(item.fabric || 'Cotton Blend').trim() || 'Cotton Blend').slice(0, 80),
+    seasons: normalizedSeasons,
+    occasions: normalizedOccasions,
+    notes: String(item.notes || '').trim().slice(0, 400),
+    imageDataUrl: String(item.imageDataUrl || '').slice(0, 350000),
+    createdAt: String(item.createdAt || nowIso).slice(0, 64),
+    updatedAt: String(item.updatedAt || nowIso).slice(0, 64),
+  };
+}
+
+export async function saveWardrobeItemToFirestore(userId: string, item: WardrobeItem): Promise<WardrobeItem> {
+  const cleanItem = normalizeWardrobeItemForStorage(userId, item);
+
+  // Instant LocalStorage mirror
+  try {
+    const key = `pg_wardrobe_${userId}`;
+    const existing: WardrobeItem[] = JSON.parse(localStorage.getItem(key) || '[]');
+    const filtered = existing.filter((w) => w.id !== cleanItem.id);
+    localStorage.setItem(key, JSON.stringify([cleanItem, ...filtered]));
+  } catch {
+    // ignore storage quota errors
+  }
+
+  if (userId.startsWith('guest_')) return cleanItem;
+
+  const path = `users/${userId}/wardrobe/${cleanItem.id}`;
+  try {
+    const payload = sanitizeForFirestore(cleanItem);
+    await setDoc(doc(db, 'users', userId, 'wardrobe', cleanItem.id), payload);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+  return cleanItem;
+}
+
+export async function deleteWardrobeItemFromFirestore(userId: string, itemId: string) {
+  try {
+    const key = `pg_wardrobe_${userId}`;
+    const existing: WardrobeItem[] = JSON.parse(localStorage.getItem(key) || '[]');
+    localStorage.setItem(key, JSON.stringify(existing.filter((w) => w.id !== itemId)));
+  } catch {
+    // ignore
+  }
+
+  if (userId.startsWith('guest_')) return;
+
+  const path = `users/${userId}/wardrobe/${itemId}`;
+  try {
+    await deleteDoc(doc(db, 'users', userId, 'wardrobe', itemId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
+
+export async function fetchWardrobeItemsFromFirestore(userId: string): Promise<WardrobeItem[]> {
+  try {
+    const local: WardrobeItem[] = JSON.parse(localStorage.getItem(`pg_wardrobe_${userId}`) || '[]');
+    if (userId.startsWith('guest_')) return local;
+  } catch {
+    // ignore
+  }
+
+  if (userId.startsWith('guest_')) return [];
+
+  const path = `users/${userId}/wardrobe`;
+  try {
+    // Strictly includes where('userId', '==', userId) to match Firestore rule Pillar 8 list constraint
+    const q = query(collection(db, 'users', userId, 'wardrobe'), where('userId', '==', userId));
+    const snap = await getDocs(q);
+    const items = snap.docs.map((d) => d.data() as WardrobeItem);
+    items.sort((a, b) => new Date(b.updatedAt || b.createdAt).getTime() - new Date(a.updatedAt || a.createdAt).getTime());
+    try {
+      localStorage.setItem(`pg_wardrobe_${userId}`, JSON.stringify(items));
+    } catch {
+      // ignore
+    }
+    return items;
+  } catch (err) {
+    console.warn(`Could not fetch wardrobe from Firestore (${path}), using local cache:`, err);
+    try {
+      return JSON.parse(localStorage.getItem(`pg_wardrobe_${userId}`) || '[]');
+    } catch {
+      return [];
+    }
+  }
+}
+

@@ -18,13 +18,13 @@ export const DarziSpecModal: React.FC<Props> = ({ isOpen, onClose, look, languag
   const advice = look.advice;
 
   const getDarziSlipText = () => {
-    return `✂️ **PERSONAGROOM AI — MASTER TAILOR CUTTING SLIP (درزی پرچی)** ✂️
+    return `PERSONAGROOM AI — MASTER TAILOR CUTTING SLIP (درزی پرچی)
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 Outfit: ${look.title}
 Fabric Recommended: ${advice.fabricRecommendation || 'Egyptian Cotton / Lawn / Raw Silk'}
 Styling Cut: ${advice.darziTip || 'Ban collar with straight daman'}
 
-📌 SPECIFICATIONS:
+SPECIFICATIONS:
 • Neckline / Collar: Ban Collar (1.25" width, soft fusing / بکرم)
 • Front Placket: Gum Patti (Concealed button closure) or Matching thread loops
 • Daman: Straight Square Daman with 1.5" folded border (or Round Daman)

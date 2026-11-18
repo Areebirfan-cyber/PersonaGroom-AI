@@ -112,6 +112,37 @@ service cloud.firestore {
                          incoming().userId == existing().userId;
         allow delete: if isOwner(userId) && isValidId(imageId);
       }
+
+      // Sub-collection: wardrobe (Digital Wardrobe snapshots)
+      match /wardrobe/{itemId} {
+        function isValidWardrobeItem(data) {
+          return data.keys().hasAll(['id', 'userId', 'title', 'category', 'colorName', 'colorHex', 'fabric', 'imageDataUrl', 'createdAt', 'updatedAt']) &&
+                 data.keys().hasOnly(['id', 'userId', 'title', 'category', 'colorName', 'colorHex', 'fabric', 'seasons', 'occasions', 'notes', 'imageDataUrl', 'createdAt', 'updatedAt']) &&
+                 data.id is string && isValidId(data.id) &&
+                 data.userId is string && data.userId == userId &&
+                 data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
+                 data.category in ['top', 'bottom', 'outerwear', 'footwear', 'dupatta', 'accessory'] &&
+                 data.colorName is string && data.colorName.size() >= 1 && data.colorName.size() <= 60 &&
+                 data.colorHex is string && data.colorHex.size() <= 7 && data.colorHex.matches('^#[0-9A-Fa-f]{6}$') &&
+                 data.fabric is string && data.fabric.size() >= 1 && data.fabric.size() <= 80 &&
+                 data.imageDataUrl is string && data.imageDataUrl.size() >= 20 && data.imageDataUrl.size() <= 350000 &&
+                 data.createdAt is string && data.createdAt.size() <= 64 &&
+                 data.updatedAt is string && data.updatedAt.size() <= 64 &&
+                 (!('notes' in data) || (data.notes is string && data.notes.size() <= 400)) &&
+                 (!('seasons' in data) || (data.seasons is list && data.seasons.size() <= 4 && (data.seasons.size() == 0 || data.seasons[0] is string))) &&
+                 (!('occasions' in data) || (data.occasions is list && data.occasions.size() <= 8 && (data.occasions.size() == 0 || data.occasions[0] is string)));
+        }
+
+        allow get: if isOwner(userId) && isValidId(itemId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isOwner(userId) && isValidId(itemId) && isValidWardrobeItem(incoming());
+        allow update: if isOwner(userId) && isValidId(itemId) && isValidWardrobeItem(incoming()) &&
+                         incoming().id == existing().id &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['title', 'category', 'colorName', 'colorHex', 'fabric', 'seasons', 'occasions', 'notes', 'imageDataUrl', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(itemId);
+      }
     }
   }
 }

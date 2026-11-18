@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { SavedLook, Language } from '../types';
 import { UI_TRANSLATIONS, CATEGORIES } from '../data/fashionKnowledge';
+import { StudioIcon } from './StudioIcon';
 import { X, Trash2, Share2, Scissors, Check, Sparkles, Calendar, Maximize2 } from 'lucide-react';
 
 interface Props {
@@ -28,7 +29,7 @@ export const LookbookModal: React.FC<Props> = ({
   if (!isOpen) return null;
 
   const handleShare = (look: SavedLook) => {
-    const text = `✨ PersonaGroom AI Look — ${look.title}
+    const text = `PersonaGroom AI Look — ${look.title}
 Top: ${look.advice.top}
 Bottom: ${look.advice.bottom}
 Footwear: ${look.advice.footwear}
@@ -58,7 +59,13 @@ Estimated Budget: ${look.advice.estimatedBudgetPkr || 'PKR 8,000 – 15,000'}`;
           <div className="flex items-center gap-2">
             <Sparkles className="h-5 w-5 text-primary" />
             <h2 className="font-display text-xl font-bold">
-              {language === 'ur' ? 'میری محفوظ شدہ لوکس' : language === 'roman' ? 'Meri Saved Looks (Lookbook)' : 'Curated Lookbook & Wardrobe'}
+              {language === 'ur'
+                ? 'میری محفوظ شدہ لوکس'
+                : language === 'hi'
+                ? 'मेरी सेव की गई लुक्स (लुकबुक)'
+                : language === 'roman'
+                ? 'Meri Saved Looks (Lookbook)'
+                : 'Curated Lookbook & Wardrobe'}
             </h2>
             <span className="text-xs text-muted-foreground ml-2">
               ({savedLooks.length} {savedLooks.length === 1 ? 'look' : 'looks'})
@@ -81,6 +88,8 @@ Estimated Budget: ${look.advice.estimatedBudgetPkr || 'PKR 8,000 – 15,000'}`;
               <p className="text-base font-medium">
                 {language === 'ur'
                   ? 'آپ نے ابھی تک کوئی لُک محفوظ نہیں کی ہے۔'
+                  : language === 'hi'
+                  ? 'आपकी लुकबुक अभी खाली है। AI से आउटफिट पूछें और "सेव करें" दबाएँ।'
                   : language === 'roman'
                   ? 'Abhi tak koi look save nahi hui. AI se styling poochein aur "Save to Lookbook" dabayein.'
                   : 'Your lookbook is empty. Ask the AI Stylist for an outfit and tap "Save to Lookbook".'}
@@ -95,8 +104,10 @@ Estimated Budget: ${look.advice.estimatedBudgetPkr || 'PKR 8,000 – 15,000'}`;
                   className="rounded-xl border border-border bg-card p-5 shadow-sm hover:border-primary/50 transition flex flex-col gap-3"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-3">
-                    <div className="flex items-center gap-2">
-                      <span className="text-xl">{catObj?.emoji || '✨'}</span>
+                    <div className="flex items-center gap-2.5">
+                      <span className="w-9 h-9 rounded-xl border border-border bg-secondary/75 flex items-center justify-center text-primary shrink-0">
+                        <StudioIcon name={catObj?.iconKey || 'sparkles'} size={17} />
+                      </span>
                       <div>
                         <h3 className="font-semibold text-sm sm:text-base">{look.title}</h3>
                         <p className="text-[11px] text-muted-foreground flex items-center gap-1.5">
@@ -130,7 +141,9 @@ Estimated Budget: ${look.advice.estimatedBudgetPkr || 'PKR 8,000 – 15,000'}`;
                         title="View Master Darzi Tailor Slip"
                       >
                         <Scissors size={14} className="text-primary" />
-                        <span>{language === 'ur' ? 'درزی سلائی پرچی' : 'Darzi Slip'}</span>
+                        <span>
+                          {language === 'ur' ? 'درزی سلائی پرچی' : language === 'hi' ? 'दर्ज़ी पर्ची' : 'Darzi Slip'}
+                        </span>
                       </button>
 
                       <button

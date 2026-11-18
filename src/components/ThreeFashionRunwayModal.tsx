@@ -9,6 +9,8 @@ interface Props {
   stylePreference: StylePreference;
   activeColorHex?: string;
   lookTitle?: string;
+  garmentHint?: string;
+  fabricHint?: string;
 }
 
 export const ThreeFashionRunwayModal: React.FC<Props> = ({
@@ -18,6 +20,8 @@ export const ThreeFashionRunwayModal: React.FC<Props> = ({
   stylePreference,
   activeColorHex,
   lookTitle,
+  garmentHint,
+  fabricHint,
 }) => {
   if (!isOpen) return null;
 
@@ -27,6 +31,8 @@ export const ThreeFashionRunwayModal: React.FC<Props> = ({
       stylePreference={stylePreference}
       activeColorHex={activeColorHex}
       lookTitle={lookTitle}
+      garmentHint={garmentHint}
+      fabricHint={fabricHint}
       onClose={onClose}
     />
   );

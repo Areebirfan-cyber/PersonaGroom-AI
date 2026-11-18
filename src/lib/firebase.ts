@@ -20,6 +20,7 @@ import {
   getDocs,
   deleteDoc,
   query,
+  where,
   orderBy,
   onSnapshot,
 } from 'firebase/firestore';
@@ -112,6 +113,7 @@ export {
   getDocs,
   deleteDoc,
   query,
+  where,
   orderBy,
   onSnapshot,
 };

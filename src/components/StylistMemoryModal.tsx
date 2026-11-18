@@ -1,6 +1,7 @@
 import React from 'react';
 import { AdviceRating, UserLearningProfile, Language } from '../types';
 import { UI_TRANSLATIONS, FEEDBACK_TAGS } from '../data/fashionKnowledge';
+import { StudioIcon } from './StudioIcon';
 import { X, Brain, Sparkles, ThumbsUp, ThumbsDown, Star, Trash2, Award, CheckCircle2 } from 'lucide-react';
 
 interface StylistMemoryModalProps {
@@ -183,9 +184,9 @@ export const StylistMemoryModal: React.FC<StylistMemoryModalProps> = ({
                       return (
                         <span
                           key={tag}
-                          className="inline-flex items-center gap-1 rounded-md bg-secondary border border-border px-2 py-0.5 text-xs text-foreground font-medium"
+                          className="inline-flex items-center gap-1.5 rounded-full bg-secondary border border-border px-2.5 py-0.5 text-xs text-foreground font-medium"
                         >
-                          <span>{config?.emoji || '✨'}</span>
+                          <StudioIcon name={config?.iconKey || 'sparkles'} size={12} className="text-primary" />
                           <span>{config?.label[language] || config?.label.en || tag}</span>
                           <span className="text-[10px] text-primary font-bold">×{count}</span>
                         </span>
@@ -257,9 +258,10 @@ export const StylistMemoryModal: React.FC<StylistMemoryModalProps> = ({
                         return (
                           <span
                             key={tId}
-                            className="rounded bg-secondary px-1.5 py-0.5 text-[10px] text-muted-foreground"
+                            className="inline-flex items-center gap-1 rounded-full bg-secondary px-2 py-0.5 text-[10px] text-muted-foreground"
                           >
-                            {conf?.emoji} {conf?.label[language] || tId}
+                            <StudioIcon name={conf?.iconKey || 'sparkles'} size={10} className="text-primary" />
+                            <span>{conf?.label[language] || tId}</span>
                           </span>
                         );
                       })}

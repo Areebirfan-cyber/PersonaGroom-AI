@@ -10,6 +10,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { Gender, Language } from '../types';
+import { triggerHaptic } from '../lib/haptics';
 
 interface Props {
   isOpen: boolean;
@@ -82,7 +83,7 @@ export const LiveVoiceModal: React.FC<Props> = ({
       }
 
       const recognition = new SpeechRecognition();
-      recognition.lang = language === 'ur' ? 'ur-PK' : 'en-US';
+      recognition.lang = language === 'ur' ? 'ur-PK' : language === 'hi' ? 'hi-IN' : 'en-US';
       recognition.continuous = false;
       recognition.interimResults = false;
 
@@ -156,6 +157,7 @@ export const LiveVoiceModal: React.FC<Props> = ({
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       };
       setDialogue((prev) => [...prev, stylistTurn]);
+      triggerHaptic('responseComplete');
 
       if (data.audioUrl) {
         if (audioRef.current) {

@@ -44,7 +44,113 @@ interface FashionStudioProps {
   stylePreference: StylePreference;
   activeColorHex?: string;
   lookTitle?: string;
+  garmentHint?: string;
+  fabricHint?: string;
   onClose: () => void;
+}
+
+function matchFabricFromHint(hintText: string | undefined, fallback: FabricType): FabricType {
+  const txt = (hintText || '').toLowerCase();
+  if (!txt) return fallback;
+  if (/\bvelvet|makhmal\b/.test(txt)) return 'velvet';
+  if (/\bboski|raw\s*silk|banarsi|jamawar|silk|chiffon|organza|tissue\b/.test(txt)) return 'silk';
+  if (/\bsatin|duchess\b/.test(txt)) return 'satin';
+  if (/\blinen|flax\b/.test(txt)) return 'linen';
+  if (/\bdenim|jeans|chambray\b/.test(txt)) return 'denim';
+  if (/\bleather|suede\b/.test(txt)) return 'leather';
+  if (/\bwool|tweed|karandi|pashmina|cashmere|marina|shawl\b/.test(txt)) return 'wool';
+  if (/\bwash\s*&?\s*wear|poly|rayon\b/.test(txt)) return 'polyester';
+  if (/\bcotton|lawn|latha|cambric|khaddar|mulmul\b/.test(txt)) return 'cotton';
+  return fallback;
+}
+
+function matchGarmentFromLookContext(
+  targetGender: AvatarGender,
+  stylePreference: StylePreference,
+  lookTitle?: string,
+  garmentHint?: string,
+  fabricHint?: string
+): { garmentId: string; bottomId: string; fabric?: FabricType } {
+  const combined = `${lookTitle || ''} ${garmentHint || ''} ${fabricHint || ''}`.toLowerCase();
+
+  let garmentId: string;
+  if (targetGender === 'female') {
+    if (/\banarkali|pishwas|lehenga|lehnga|sharara|gharara|angrakha|bridal|couture|mehndi|barat|nikkah\b/.test(combined)) {
+      garmentId = 'female-pakistani-anarkali';
+    } else if (/\babaya|kaftan|modest\b/.test(combined)) {
+      garmentId = 'female-abaya';
+    } else if (/\bgown|walima|reception|red\s*carpet|maxi\b/.test(combined)) {
+      garmentId = /\bmaxi|long\s*dress\b/.test(combined) ? 'female-long-dress' : 'female-evening-gown';
+    } else if (/\bshalwar\s*kameez|kameez\b/.test(combined)) {
+      garmentId = 'female-shalwar-kameez';
+    } else if (/\bblazer|prince\s*coat|jacket\b/.test(combined)) {
+      garmentId = /\bblazer|prince\b/.test(combined) ? 'female-blazer' : 'female-jacket';
+    } else if (/\bsuit|tuxedo|tailored\s*suit\b/.test(combined)) {
+      garmentId = 'female-formal-suit';
+    } else if (/\btunic\b/.test(combined)) {
+      garmentId = 'female-tunic';
+    } else if (/\bsweater|knit|cardigan\b/.test(combined)) {
+      garmentId = 'female-sweater';
+    } else if (/\bkurta|kurti|lawn|cotton\b/.test(combined)) {
+      garmentId = 'female-kurta';
+    } else {
+      garmentId =
+        stylePreference === 'traditional'
+          ? 'female-pakistani-anarkali'
+          : stylePreference === 'luxury' || stylePreference === 'minimalist'
+          ? 'female-formal-suit'
+          : 'female-kurta';
+    }
+  } else {
+    if (/\bsherwani|achkan|dulha|barat\b/.test(combined)) {
+      garmentId = 'male-sherwani';
+    } else if (/\bwaistcoat|waskat|sadri|bundi|jummah\b/.test(combined)) {
+      garmentId = 'male-waistcoat';
+    } else if (/\bprince\s*coat|bandhgala|blazer\b/.test(combined)) {
+      garmentId = 'male-blazer';
+    } else if (/\bsuit|tuxedo|three[- ]piece\b/.test(combined)) {
+      garmentId = 'male-formal-suit';
+    } else if (/\bshalwar\s*kameez|pathani|kameez\b/.test(combined)) {
+      garmentId = 'male-shalwar-kameez';
+    } else if (/\bkurta|boski|latha|chinos|nikkah\b/.test(combined)) {
+      garmentId = 'male-kurta';
+    } else if (/\bhoodie\b/.test(combined)) {
+      garmentId = 'male-hoodie';
+    } else if (/\bjacket|leather|moto\b/.test(combined)) {
+      garmentId = 'male-jacket';
+    } else if (/\bsweater|knit\b/.test(combined)) {
+      garmentId = 'male-sweater';
+    } else if (/\bpolo\b/.test(combined)) {
+      garmentId = 'male-polo-shirt';
+    } else if (/\bdress\s*shirt|formal\s*shirt\b/.test(combined)) {
+      garmentId = 'male-dress-shirt';
+    } else {
+      garmentId =
+        stylePreference === 'traditional'
+          ? 'male-sherwani'
+          : stylePreference === 'luxury' || stylePreference === 'minimalist'
+          ? 'male-formal-suit'
+          : 'male-kurta';
+    }
+  }
+
+  const def = getGarmentById(garmentId);
+  const bottomId =
+    def?.defaultBottomId ||
+    (/\bdenim|jeans\b/.test(combined)
+      ? targetGender === 'female'
+        ? 'female-jeans'
+        : 'male-jeans'
+      : targetGender === 'female'
+      ? 'female-trousers'
+      : 'male-formal-trousers');
+
+  const resolvedFabric = matchFabricFromHint(
+    `${fabricHint || ''} ${garmentHint || ''} ${lookTitle || ''}`,
+    def?.recommendedFabric || 'wool'
+  );
+
+  return { garmentId, bottomId, fabric: resolvedFabric };
 }
 
 export const FashionStudio: React.FC<FashionStudioProps> = ({
@@ -52,6 +158,8 @@ export const FashionStudio: React.FC<FashionStudioProps> = ({
   stylePreference,
   activeColorHex,
   lookTitle,
+  garmentHint,
+  fabricHint,
   onClose,
 }) => {
   const { currentUser } = useAuth();
@@ -61,37 +169,33 @@ export const FashionStudio: React.FC<FashionStudioProps> = ({
   const garmentLoaderRef = useRef<GarmentLoader | null>(null);
 
   const mappedInitialGender: AvatarGender = initialGender === 'women' ? 'female' : 'male';
+  const initialMatched = useMemo(
+    () =>
+      matchGarmentFromLookContext(
+        mappedInitialGender,
+        stylePreference,
+        lookTitle,
+        garmentHint,
+        fabricHint
+      ),
+    [mappedInitialGender, stylePreference, lookTitle, garmentHint, fabricHint]
+  );
+
+  const hasValidIncomingHex = Boolean(activeColorHex) && /^#[0-9a-f]{6}$/i.test(activeColorHex!);
 
   const [avatarGender, setAvatarGender] = useState<AvatarGender>(mappedInitialGender);
-  const [selectedGarmentId, setSelectedGarmentId] = useState<string>(() => {
-    if (mappedInitialGender === 'female') {
-      return stylePreference === 'traditional'
-        ? 'female-pakistani-anarkali'
-        : stylePreference === 'luxury' || stylePreference === 'minimalist'
-        ? 'female-formal-suit'
-        : 'female-kurta';
-    }
-    return stylePreference === 'traditional'
-      ? 'male-sherwani'
-      : stylePreference === 'luxury' || stylePreference === 'minimalist'
-      ? 'male-formal-suit'
-      : 'male-kurta';
-  });
+  const [selectedGarmentId, setSelectedGarmentId] = useState<string>(initialMatched.garmentId);
+  const [selectedBottomId, setSelectedBottomId] = useState<string>(initialMatched.bottomId);
 
-  const [selectedBottomId, setSelectedBottomId] = useState<string>(() =>
-    mappedInitialGender === 'female' ? 'female-trousers' : 'male-formal-trousers'
-  );
-
-  const hasCustomSavedColor =
-    Boolean(activeColorHex) &&
-    /^#[0-9a-f]{6}$/i.test(activeColorHex!) &&
-    activeColorHex!.toLowerCase() !== '#0f766e';
-
-  const [fabric, setFabric] = useState<FabricType>('wool');
+  const [fabric, setFabric] = useState<FabricType>(initialMatched.fabric || 'wool');
   const [upperColor, setUpperColor] = useState<string>(
-    hasCustomSavedColor ? activeColorHex! : '#1e3a8a'
+    hasValidIncomingHex
+      ? activeColorHex!
+      : getGarmentById(initialMatched.garmentId)?.defaultUpperColor || '#1e3a8a'
   );
-  const [lowerColor, setLowerColor] = useState<string>('#14171f');
+  const [lowerColor, setLowerColor] = useState<string>(
+    getGarmentById(initialMatched.garmentId)?.defaultLowerColor || '#14171f'
+  );
   const [mannequinToneHex, setMannequinToneHex] = useState<string>('#d8a987');
   const [size, setSize] = useState<SizeCode>('M');
   const [fit, setFit] = useState<FitType>('regular');
@@ -134,17 +238,40 @@ export const FashionStudio: React.FC<FashionStudioProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [mobileSheet, isBottomExpanded]);
 
-  // Sync garment defaults on initial mount
+  // Sync garment, fabric, and exact incoming color hex when invoked from Lookbook / AI card
   useEffect(() => {
-    const initial = getGarmentById(selectedGarmentId);
-    if (initial) {
-      setFabric(initial.recommendedFabric);
-      if (!hasCustomSavedColor || initial.slot === 'suit') {
-        setUpperColor(initial.defaultUpperColor);
-      }
-      setLowerColor(initial.defaultLowerColor);
-      if (initial.defaultBottomId) setSelectedBottomId(initial.defaultBottomId);
+    const nextGender: AvatarGender = initialGender === 'women' ? 'female' : 'male';
+    const matched = matchGarmentFromLookContext(
+      nextGender,
+      stylePreference,
+      lookTitle,
+      garmentHint,
+      fabricHint
+    );
+    const def = getGarmentById(matched.garmentId);
+    const validHex = Boolean(activeColorHex) && /^#[0-9a-f]{6}$/i.test(activeColorHex!);
+
+    setAvatarGender(nextGender);
+    setMeasurements({ ...DEFAULT_MEASUREMENTS[nextGender] });
+    setSelectedGarmentId(matched.garmentId);
+    setSelectedBottomId(matched.bottomId);
+    if (matched.fabric) {
+      setFabric(matched.fabric);
+    } else if (def) {
+      setFabric(def.recommendedFabric);
     }
+    if (validHex) {
+      setUpperColor(activeColorHex!);
+    } else if (def) {
+      setUpperColor(def.defaultUpperColor);
+    }
+    if (def) {
+      setLowerColor(def.defaultLowerColor);
+    }
+  }, [initialGender, stylePreference, activeColorHex, lookTitle, garmentHint, fabricHint]);
+
+  // Clean up blob/GLB resources on unmount
+  useEffect(() => {
     return () => {
       if (uploadedPhotoUrl?.startsWith('blob:')) {
         URL.revokeObjectURL(uploadedPhotoUrl);

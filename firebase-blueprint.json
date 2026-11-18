@@ -9,10 +9,10 @@
         "email": { "type": "string", "maxLength": 128 },
         "displayName": { "type": "string", "maxLength": 100 },
         "photoURL": { "type": "string", "maxLength": 500 },
-        "preferredGender": { "type": "string", "enum": ["men", "women", "unisex"] },
-        "ageGroup": { "type": "string", "enum": ["teen", "uni", "pro", "mature"] },
+        "preferredGender": { "type": "string", "enum": ["auto", "men", "women", "unisex"] },
+        "ageGroup": { "type": "string", "enum": ["auto", "teen", "uni", "pro", "mature"] },
         "stylePreference": { "type": "string", "enum": ["traditional", "minimalist", "fusion", "luxury"] },
-        "language": { "type": "string", "enum": ["roman", "en", "ur"] },
+        "language": { "type": "string", "enum": ["roman", "en", "ur", "hi"] },
         "createdAt": { "type": "string" },
         "updatedAt": { "type": "string" }
       },
@@ -26,7 +26,7 @@
         "id": { "type": "string", "maxLength": 128 },
         "userId": { "type": "string", "maxLength": 128 },
         "title": { "type": "string", "maxLength": 200 },
-        "gender": { "type": "string", "enum": ["men", "women", "unisex"] },
+        "gender": { "type": "string", "enum": ["auto", "men", "women", "unisex"] },
         "ageGroup": { "type": "string", "maxLength": 50 },
         "stylePreference": { "type": "string", "maxLength": 50 },
         "advice": { "type": "object" },
@@ -83,6 +83,27 @@
         "createdAt": { "type": "string" }
       },
       "required": ["id", "userId", "prompt", "imageUrl", "createdAt"]
+    },
+    "wardrobeItem": {
+      "title": "WardrobeItem",
+      "description": "User-owned clothing or accessory snapshot stored in their Digital Wardrobe",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 120 },
+        "category": { "type": "string", "enum": ["top", "bottom", "outerwear", "footwear", "dupatta", "accessory"] },
+        "colorName": { "type": "string", "maxLength": 60 },
+        "colorHex": { "type": "string", "maxLength": 7, "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "fabric": { "type": "string", "maxLength": 80 },
+        "seasons": { "type": "array" },
+        "occasions": { "type": "array" },
+        "notes": { "type": "string", "maxLength": 400 },
+        "imageDataUrl": { "type": "string", "maxLength": 350000 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "userId", "title", "category", "colorName", "colorHex", "fabric", "imageDataUrl", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -105,6 +126,10 @@
     "/users/{userId}/images/{imageId}": {
       "schema": "generatedImage",
       "description": "User gallery of AI created and edited outfit images"
+    },
+    "/users/{userId}/wardrobe/{itemId}": {
+      "schema": "wardrobeItem",
+      "description": "User Digital Wardrobe inventory of actual clothing snapshots"
     }
   }
 }
