@@ -171,3 +171,37 @@ export async function compressWardrobeSnapshot(file: File): Promise<{ dataUrl?: 
     return { error: `Failed to process "${file.name}".` };
   }
 }
+
+/**
+ * Shrinks an existing captured/uploaded image Data URL under ~300KB JPEG
+ * for safe Firestore document storage (strictly within Firestore's 1MB cap).
+ */
+export function compressDataUrlForFirestore(rawDataUrl: string): Promise<string> {
+  if (!rawDataUrl || !rawDataUrl.startsWith('data:image/')) {
+    return Promise.resolve('');
+  }
+  if (rawDataUrl.length <= 300000 && rawDataUrl.startsWith('data:image/jpeg')) {
+    return Promise.resolve(rawDataUrl);
+  }
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const attempt = (maxDim: number, quality: number): string => {
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return '';
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        return canvas.toDataURL('image/jpeg', quality);
+      };
+      let out = attempt(520, 0.76);
+      if (out.length > 300000) out = attempt(400, 0.66);
+      if (out.length > 340000) out = attempt(320, 0.56);
+      resolve(out.length <= 345000 ? out : '');
+    };
+    img.onerror = () => resolve('');
+    img.src = rawDataUrl;
+  });
+}

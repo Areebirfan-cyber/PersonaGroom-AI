@@ -19,6 +19,8 @@ import {
   WardrobeItem,
   SeasonOccasionFilter,
   CuratedOutfitOption,
+  LiveCameraOutfitAnalysis,
+  SavedTryOnLook,
 } from './types';
 import {
   CATEGORIES,
@@ -37,6 +39,7 @@ import {
   MAX_CHAT_IMAGES,
   processImageFiles,
   normalizeDataUrlToAttachment,
+  compressDataUrlForFirestore,
 } from './lib/imageUpload';
 import { triggerHaptic, hapticsService } from './lib/haptics';
 import { LookbookModal } from './components/LookbookModal';
@@ -52,6 +55,8 @@ import { ThreeFashionRunwayModal } from './components/ThreeFashionRunwayModal';
 import { GeminiChatbotModal } from './components/GeminiChatbotModal';
 import { ImageStudioModal } from './components/ImageStudioModal';
 import { LiveVoiceModal } from './components/LiveVoiceModal';
+import { LiveCameraStylistModal } from './components/LiveCameraStylistModal';
+import { VirtualTryOnModal } from './components/VirtualTryOnModal';
 import { AuthModal } from './components/AuthModal';
 import { useAuth } from './context/AuthContext';
 import {
@@ -68,6 +73,10 @@ import {
   deleteWardrobeItemFromFirestore,
   fetchWardrobeItemsFromFirestore,
   normalizeWardrobeItemForStorage,
+  saveLiveStylistAnalysisToFirestore,
+  saveTryOnLookToFirestore,
+  fetchTryOnLooksFromFirestore,
+  deleteTryOnLookFromFirestore,
 } from './lib/firestoreData';
 import { sanitizeInput } from './lib/security';
 import {
@@ -111,6 +120,11 @@ import {
   Info,
   CheckCircle2,
   Compass,
+  Watch,
+  Layers,
+  Calendar,
+  Award,
+  Cloud,
 } from 'lucide-react';
 import { BrandMonogram } from './components/BrandMonogram';
 import { StudioIcon, StudioIconKey } from './components/StudioIcon';
@@ -759,7 +773,19 @@ export default function App() {
   const [isGeminiChatbotOpen, setIsGeminiChatbotOpen] = useState(false);
   const [isImageStudioOpen, setIsImageStudioOpen] = useState(false);
   const [isLiveVoiceOpen, setIsLiveVoiceOpen] = useState(false);
+  const [isLiveCameraOpen, setIsLiveCameraOpen] = useState(false);
+  const [isTryOnOpen, setIsTryOnOpen] = useState(false);
+  const [tryOnInitialPhoto, setTryOnInitialPhoto] = useState<string | null>(null);
+  const [tryOnInitialOutfitId, setTryOnInitialOutfitId] = useState<string | null>(null);
+  const [tryOnAiAlternatives, setTryOnAiAlternatives] = useState<LiveCameraOutfitAnalysis['alternativeOutfitIdeas']>([]);
+  const [savedTryOnLooks, setSavedTryOnLooks] = useState<SavedTryOnLook[]>([]);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [savingLiveAnalysisId, setSavingLiveAnalysisId] = useState<string | null>(null);
+  const [savedLiveAnalysisIds, setSavedLiveAnalysisIds] = useState<Record<string, boolean>>({});
+  const [consultingStatusText, setConsultingStatusText] = useState<string>(
+    'Personal Stylist is curating your Pakistani look...'
+  );
+  const liveCaptureCacheRef = useRef<Map<string, string>>(new Map());
 
   const open3dRunway = (
     colorHex?: string,
@@ -854,6 +880,21 @@ export default function App() {
         }
       })
       .catch((e) => console.warn('Could not sync digital wardrobe:', e));
+
+    // 6. Restore Virtual Try-On Saved Looks
+    fetchTryOnLooksFromFirestore(activeUserId)
+      .then((cloudTryOns) => {
+        if (cloudTryOns && cloudTryOns.length > 0) {
+          setSavedTryOnLooks((prev) => {
+            const map = new Map(prev.map((t) => [t.id, t]));
+            cloudTryOns.forEach((t) => map.set(t.id, t));
+            return Array.from(map.values()).sort(
+              (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+            );
+          });
+        }
+      })
+      .catch((e) => console.warn('Could not sync try-on looks:', e));
   }, [activeUserId]);
 
   // Persist Digital Wardrobe locally
@@ -1534,6 +1575,232 @@ export default function App() {
     }
   };
 
+  const handleRunLiveCameraAnalysis = async (
+    capturedDataUrl: string,
+    options?: { skipUserEcho?: boolean; failedErrorMsgId?: string | number }
+  ) => {
+    if (!capturedDataUrl || isConsulting) return;
+
+    const captureLabel =
+      language === 'ur'
+        ? 'لائیو کیمرہ اسٹائلسٹ کے لیے تصویر کیپچر کی گئی'
+        : language === 'hi'
+        ? 'लाइव कैमरा स्टाइलिस्ट के लिए आउटफिट फोटो कैप्चर की गई'
+        : language === 'roman'
+        ? 'Live Camera Stylist ke liye full outfit photo capture ki gayi'
+        : 'Live Camera Stylist — Full Outfit Capture for AI Analysis';
+
+    if (!options?.skipUserEcho) {
+      const userMsg: ChatMessage = {
+        id: Date.now(),
+        role: 'user',
+        text: captureLabel,
+        image: capturedDataUrl,
+        images: [capturedDataUrl],
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      };
+      setMessages((prev) => [...prev, userMsg]);
+    } else if (options.failedErrorMsgId !== undefined) {
+      setMessages((prev) => prev.filter((m) => m.id !== options.failedErrorMsgId));
+    }
+
+    setConsultingStatusText(
+      language === 'ur'
+        ? 'Gemini AI آپ کے لباس، رنگوں اور اسیسریز کا تجزیہ کر رہا ہے...'
+        : language === 'roman'
+        ? 'Gemini AI aapke outfit, colors aur accessories ka 6-point analysis kar raha hai...'
+        : 'Gemini AI is analyzing your outfit, colors, accessories & occasion fit...'
+    );
+    setIsConsulting(true);
+
+    try {
+      const compactWardrobePayload =
+        useWardrobeMode && wardrobeItems.length > 0
+          ? wardrobeItems.slice(0, 30).map((w) => ({
+              id: w.id,
+              title: w.title,
+              category: w.category,
+              colorName: w.colorName,
+              colorHex: w.colorHex,
+              fabric: w.fabric,
+            }))
+          : [];
+
+      const response = await fetch('/api/agent/live-camera-analyze', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          base64Image: capturedDataUrl,
+          gender,
+          ageGroup,
+          language,
+          season,
+          stylePreference,
+          wardrobeItems: compactWardrobePayload,
+        }),
+      });
+
+      const payload = await response.json().catch(() => ({}));
+
+      if (!response.ok) {
+        const errMsg =
+          payload?.error ||
+          (response.status === 429
+            ? 'Free-tier AI rate limit reached. Please wait a few seconds and tap Retry.'
+            : `Live AI analysis error (${response.status}). Please retry.`);
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: Date.now() + 1,
+            role: 'bot',
+            isError: true,
+            failedPrompt: '__LIVE_CAMERA_ANALYZE__',
+            image: capturedDataUrl,
+            error: errMsg,
+            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          },
+        ]);
+        triggerHaptic('error');
+        return;
+      }
+
+      const analysis = payload as LiveCameraOutfitAnalysis;
+      const analysisId = analysis.id || `live_${Date.now()}`;
+      analysis.id = analysisId;
+      liveCaptureCacheRef.current.set(analysisId, capturedDataUrl);
+
+      const detectedCat = detectCategory(
+        `${analysis.summary} ${analysis.visibleClothingItems?.map((v) => v.item).join(' ') || ''}`
+      );
+
+      const topAlt = analysis.alternativeOutfitIdeas?.[0];
+      const adviceData: StylingAdvice = {
+        responseType: 'grooming_audit',
+        intro: analysis.summary,
+        top: topAlt?.top || analysis.visibleClothingItems?.[0]?.item || '',
+        bottom: topAlt?.bottom || analysis.visibleClothingItems?.[1]?.item || '',
+        footwear: topAlt?.footwear || '',
+        accessories:
+          analysis.matchingAccessories
+            ?.slice(0, 3)
+            .map((a) => `${a.category}: ${a.item}`)
+            .join(' · ') || '',
+        color: analysis.colorAnalysis?.paletteAssessment || '',
+        colorHexes:
+          analysis.colorAnalysis?.dominantColors?.map((c) => c.hex).filter(Boolean) || ['#0f766e'],
+        estimatedBudgetPkr: topAlt?.estimatedBudgetPkr || '',
+        category: detectedCat,
+        topicLabel: 'Live Camera Stylist AI Report',
+        modelUsed: analysis.modelUsed,
+        providerUsed: analysis.providerUsed || 'gemini',
+        liveCameraAnalysis: analysis,
+        followUpSuggestions: [
+          'Compare my alternative outfit ideas side by side',
+          topAlt ? `Build a Darzi slip for "${topAlt.title}"` : 'Create a Darzi slip for my best alternative look',
+          'Suggest matching accessories & watches under PKR 10,000',
+        ],
+      };
+
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: Date.now() + 1,
+          role: 'bot',
+          advice: adviceData,
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        },
+      ]);
+      hapticsService.onAiResponse('outfit_recommendation');
+    } catch (err: any) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          id: Date.now() + 1,
+          role: 'bot',
+          isError: true,
+          failedPrompt: '__LIVE_CAMERA_ANALYZE__',
+          image: capturedDataUrl,
+          error:
+            err?.message ||
+            'Unable to reach Gemini AI vision analyzer right now. Please check connection and retry.',
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        },
+      ]);
+      triggerHaptic('error');
+    } finally {
+      setIsConsulting(false);
+      setConsultingStatusText('Personal Stylist is curating your Pakistani look...');
+    }
+  };
+
+  const handleSaveLiveAnalysisToCloud = async (analysis: LiveCameraOutfitAnalysis) => {
+    const analysisId = analysis.id || `live_${Date.now()}`;
+    if (savingLiveAnalysisId === analysisId) return;
+    setSavingLiveAnalysisId(analysisId);
+    try {
+      const rawCapture = liveCaptureCacheRef.current.get(analysisId);
+      let compressedThumb: string | undefined;
+      if (rawCapture) {
+        compressedThumb = await compressDataUrlForFirestore(rawCapture);
+      }
+      await saveLiveStylistAnalysisToFirestore(activeUserId || 'guest_local', { ...analysis, id: analysisId }, {
+        thumbnailDataUrl: compressedThumb,
+        gender,
+        season,
+        language,
+      });
+      setSavedLiveAnalysisIds((prev) => ({ ...prev, [analysisId]: true }));
+      triggerHaptic('outfitReady');
+      setToastMessage('Live Camera AI analysis saved to your cloud profile');
+      setTimeout(() => setToastMessage(null), 3200);
+    } catch (err: any) {
+      triggerHaptic('error');
+      setToastMessage(err?.message || 'Could not save live analysis to cloud');
+      setTimeout(() => setToastMessage(null), 3500);
+    } finally {
+      setSavingLiveAnalysisId(null);
+    }
+  };
+
+  const openVirtualTryOn = (
+    photoOverride?: string | null,
+    outfitIdOverride?: string | null,
+    aiAlternativesOverride?: LiveCameraOutfitAnalysis['alternativeOutfitIdeas']
+  ) => {
+    const latestAttached = attachedImages[attachedImages.length - 1]?.dataUrl;
+    const latestLiveCap = Array.from(liveCaptureCacheRef.current.values()).pop();
+    const resolvedPhoto = photoOverride || latestLiveCap || latestAttached || tryOnInitialPhoto || null;
+    if (resolvedPhoto) setTryOnInitialPhoto(resolvedPhoto);
+    if (outfitIdOverride) setTryOnInitialOutfitId(outfitIdOverride);
+    if (aiAlternativesOverride && aiAlternativesOverride.length > 0) {
+      setTryOnAiAlternatives(aiAlternativesOverride);
+    }
+    setIsTryOnOpen(true);
+    triggerHaptic('light');
+  };
+
+  const handleSaveTryOnLook = async (look: SavedTryOnLook, alsoSaveToLookbook?: SavedLook) => {
+    const uid = activeUserId || 'guest_local';
+    const saved = await saveTryOnLookToFirestore(uid, look);
+    setSavedTryOnLooks((prev) => [saved, ...prev.filter((item) => item.id !== saved.id)]);
+    if (alsoSaveToLookbook) {
+      setSavedLooks((prev) => [alsoSaveToLookbook, ...prev.filter((l) => l.id !== alsoSaveToLookbook.id)]);
+      if (activeUserId) {
+        await saveLookToFirestore(activeUserId, alsoSaveToLookbook);
+      }
+    }
+    setToastMessage('Virtual Try-On look saved to Lookbook & Gallery');
+    setTimeout(() => setToastMessage(null), 3200);
+  };
+
+  const handleDeleteTryOnLook = async (tryOnId: string) => {
+    setSavedTryOnLooks((prev) => prev.filter((item) => item.id !== tryOnId));
+    if (activeUserId) {
+      await deleteTryOnLookFromFirestore(activeUserId, tryOnId);
+    }
+    triggerHaptic('light');
+  };
+
   const handleVoiceInput = () => {
     const SpeechRecognition =
       (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
@@ -1913,8 +2180,49 @@ export default function App() {
             </button>
           </div>
 
-          {/* 9 Specialized Pakistani Modules + Lookbook & Digital Wardrobe */}
+          {/* Specialized Pakistani Modules + Live Camera Stylist + Lookbook & Digital Wardrobe */}
           <div className="grid grid-cols-2 gap-2 pt-1">
+            {/* Live Camera Stylist */}
+            <button
+              type="button"
+              onClick={() => {
+                setIsMobileSidebarOpen(false);
+                setIsLiveCameraOpen(true);
+                triggerHaptic('light');
+              }}
+              className="liquid-glass-tool-btn col-span-2 flex items-center justify-between gap-2 rounded-2xl border-primary/35 bg-primary/10 p-2 text-left text-xs font-semibold text-foreground cursor-pointer"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-9 h-9 rounded-xl border border-primary/35 bg-primary/15 flex items-center justify-center text-primary shrink-0">
+                  <Camera size={16} strokeWidth={1.75} />
+                </span>
+                <span className="leading-tight truncate">Live Camera Stylist</span>
+              </div>
+              <span className="rounded-full bg-primary/18 border border-primary/30 text-primary px-2 py-0.5 text-[10px] font-bold shrink-0">
+                Live
+              </span>
+            </button>
+
+            {/* 0b. Virtual Outfit Try-On Studio */}
+            <button
+              type="button"
+              onClick={() => {
+                setIsMobileSidebarOpen(false);
+                openVirtualTryOn();
+              }}
+              className="liquid-glass-tool-btn col-span-2 flex items-center justify-between gap-2 rounded-2xl border-primary/30 bg-primary/8 p-2 text-left text-xs font-semibold text-foreground cursor-pointer"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-9 h-9 rounded-xl border border-primary/30 bg-primary/12 flex items-center justify-center text-primary shrink-0">
+                  <Shirt size={16} strokeWidth={1.75} />
+                </span>
+                <span className="leading-tight truncate">Virtual Outfit Try-On</span>
+              </div>
+              <span className="rounded-full bg-primary/18 border border-primary/30 text-primary px-2 py-0.5 text-[10px] font-bold shrink-0">
+                Try On
+              </span>
+            </button>
+
             {/* 1. 3D Runway Studio */}
             <button
               type="button"
@@ -2695,6 +3003,66 @@ export default function App() {
                 );
               }
 
+              // Retryable Error Bubble (e.g., Live Camera Gemini Rate Limit / Network)
+              if (msg.isError) {
+                return (
+                  <div
+                    key={msg.id}
+                    className="liquid-glass-card animate-fade-in-up motion-reduce:animate-none rounded-3xl rounded-tl-md border border-amber-500/40 bg-amber-500/5 p-5 space-y-3"
+                  >
+                    <div className="flex items-start gap-3">
+                      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-500">
+                        <AlertTriangle size={16} />
+                      </div>
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <p className="text-xs font-bold uppercase tracking-wider text-amber-500">
+                          Live Stylist Analysis Notice
+                        </p>
+                        <p className="text-sm text-foreground leading-relaxed">
+                          {msg.error || 'Temporary AI service interruption. Please try again.'}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {msg.failedPrompt === '__LIVE_CAMERA_ANALYZE__' && msg.image ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleRunLiveCameraAnalysis(msg.image!, {
+                              skipUserEcho: true,
+                              failedErrorMsgId: msg.id,
+                            })
+                          }
+                          disabled={isConsulting}
+                          className="inline-flex items-center gap-1.5 rounded-full bg-primary px-4 py-1.5 text-xs font-semibold text-primary-foreground shadow-sm hover:opacity-90 disabled:opacity-50 transition cursor-pointer"
+                        >
+                          <RefreshCw size={13} />
+                          <span>Retry AI Analysis</span>
+                        </button>
+                      ) : msg.failedPrompt ? (
+                        <button
+                          type="button"
+                          onClick={() => handleSend(msg.failedPrompt)}
+                          disabled={isConsulting}
+                          className="inline-flex items-center gap-1.5 rounded-full bg-primary px-4 py-1.5 text-xs font-semibold text-primary-foreground shadow-sm hover:opacity-90 disabled:opacity-50 transition cursor-pointer"
+                        >
+                          <RefreshCw size={13} />
+                          <span>Retry Request</span>
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        onClick={() => setIsLiveCameraOpen(true)}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary/75 px-3.5 py-1.5 text-xs font-semibold text-foreground hover:border-primary/45 transition cursor-pointer"
+                      >
+                        <Camera size={13} className="text-primary" />
+                        <span>Retake Photo</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              }
+
               // Dynamic Intent-Based Bot Response Rendering
               const advice = msg.advice;
               if (!advice) return null;
@@ -3454,6 +3822,461 @@ export default function App() {
               };
 
               // -----------------------------------------------------------
+              // MODE 0: Live Camera Stylist 6-Pillar Gemini AI Report
+              // -----------------------------------------------------------
+              if (advice.liveCameraAnalysis) {
+                const live = advice.liveCameraAnalysis;
+                const liveId = live.id || String(msg.id);
+                const isLiveSaved = Boolean(savedLiveAnalysisIds[liveId]);
+                const isLiveSaving = savingLiveAnalysisId === liveId;
+                const effGender = resolveAdviceGender(advice);
+
+                const suitabilityStyle = (suitability: string) => {
+                  if (suitability === 'Ideal Match') {
+                    return 'border-emerald-500/40 bg-emerald-500/15 text-emerald-400';
+                  }
+                  if (suitability === 'Good with Tweaks') {
+                    return 'border-amber-500/40 bg-amber-500/15 text-amber-400';
+                  }
+                  return 'border-rose-500/40 bg-rose-500/15 text-rose-400';
+                };
+
+                return (
+                  <div
+                    key={msg.id}
+                    className={`liquid-glass-card animate-fade-in-up motion-reduce:animate-none rounded-3xl rounded-tl-md border border-primary/30 p-5 sm:p-6 transition space-y-5 ${
+                      isUrdu ? 'font-urdu text-right leading-loose' : ''
+                    }`}
+                    dir={isUrdu ? 'rtl' : 'ltr'}
+                  >
+                    {/* Report Header + Score & Cloud Save */}
+                    <div className="flex flex-wrap items-start justify-between gap-3 pb-3.5 border-b border-border/60">
+                      <div className="flex items-start gap-3 min-w-0 flex-1">
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-primary/15 border border-primary/30 text-primary">
+                          <Camera size={18} strokeWidth={1.75} />
+                        </div>
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-[11px] font-bold uppercase tracking-wider text-primary">
+                              Live Camera Stylist AI Report
+                            </span>
+                            {live.overallScoreLabel && (
+                              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/35 bg-emerald-500/12 px-2.5 py-0.5 text-[10px] font-bold text-emerald-400">
+                                <Award size={11} />
+                                <span>{live.overallScoreLabel}</span>
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-sm text-foreground leading-relaxed">{live.summary}</p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleSaveLiveAnalysisToCloud(live)}
+                          disabled={isLiveSaving || isLiveSaved}
+                          className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                            isLiveSaved
+                              ? 'border border-emerald-500/40 bg-emerald-500/15 text-emerald-400'
+                              : 'border border-border bg-secondary/75 text-foreground hover:border-primary/50 hover:text-primary'
+                          } disabled:opacity-75`}
+                        >
+                          {isLiveSaved ? <Check size={13} /> : <Cloud size={13} className="text-primary" />}
+                          <span>{isLiveSaved ? 'Saved' : isLiveSaving ? 'Saving...' : 'Save Analysis'}</span>
+                        </button>
+
+                        {!ttsUnavailable && (
+                          <button
+                            type="button"
+                            onClick={() => handlePlayNaturalVoice(advice, msg.id)}
+                            disabled={isGeneratingTts && playingAudioMsgId === msg.id}
+                            className={`flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[11px] font-semibold transition cursor-pointer ${
+                              playingAudioMsgId === msg.id
+                                ? 'bg-primary text-primary-foreground animate-pulse'
+                                : 'bg-secondary/70 text-foreground hover:bg-secondary border border-border'
+                            }`}
+                            title="Listen to AI analysis"
+                          >
+                            <Volume2 size={13} />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* 1. Visible Clothing Items */}
+                    {live.visibleClothingItems && live.visibleClothingItems.length > 0 && (
+                      <section className="space-y-2.5">
+                        <div className="flex items-center gap-2">
+                          <Shirt size={15} className="text-primary" strokeWidth={1.75} />
+                          <h4 className="text-xs font-bold uppercase tracking-wider text-foreground">
+                            1. Visible Clothing Items
+                          </h4>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          {live.visibleClothingItems.map((piece, idx) => (
+                            <div
+                              key={idx}
+                              className="liquid-glass-subcard rounded-2xl border border-border/75 p-3.5 space-y-1.5"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-sm font-semibold text-foreground">{piece.item}</span>
+                                <span className="shrink-0 rounded-full border border-primary/30 bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">
+                                  {piece.category}
+                                </span>
+                              </div>
+                              {piece.fabricGuess && (
+                                <p className="text-xs text-muted-foreground">
+                                  <span className="font-semibold text-foreground/85">Fabric & Texture: </span>
+                                  {piece.fabricGuess}
+                                </p>
+                              )}
+                              {piece.fitNote && (
+                                <p className="text-xs text-muted-foreground leading-relaxed">
+                                  <span className="font-semibold text-foreground/85">Silhouette Note: </span>
+                                  {piece.fitNote}
+                                </p>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </section>
+                    )}
+
+                    {/* 2. Outfit Colors & Combinations */}
+                    {live.colorAnalysis && (
+                      <section className="liquid-glass-subcard rounded-2xl border border-border/75 p-4 space-y-3">
+                        <div className="flex items-center gap-2">
+                          <Palette size={15} className="text-primary" strokeWidth={1.75} />
+                          <h4 className="text-xs font-bold uppercase tracking-wider text-foreground">
+                            2. Outfit Colors &amp; Combinations
+                          </h4>
+                        </div>
+
+                        {live.colorAnalysis.dominantColors && live.colorAnalysis.dominantColors.length > 0 && (
+                          <div className="flex flex-wrap gap-2">
+                            {live.colorAnalysis.dominantColors.map((col, cIdx) => (
+                              <span
+                                key={cIdx}
+                                className="inline-flex items-center gap-2 rounded-full border border-border bg-card/85 px-3 py-1 text-xs font-medium text-foreground"
+                              >
+                                <span
+                                  className="h-3.5 w-3.5 rounded-full border border-white/30 shadow-xs shrink-0"
+                                  style={{ backgroundColor: col.hex || '#0f766e' }}
+                                />
+                                <span>{col.name}</span>
+                                <span className="text-[10px] font-mono text-muted-foreground">{col.hex}</span>
+                              </span>
+                            ))}
+                          </div>
+                        )}
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                          <div className="rounded-xl bg-secondary/40 border border-border/50 p-3 space-y-1">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-primary block">
+                              Palette Harmony
+                            </span>
+                            <p className="text-foreground/90 leading-relaxed">
+                              {live.colorAnalysis.paletteAssessment}
+                            </p>
+                          </div>
+                          <div className="rounded-xl bg-secondary/40 border border-border/50 p-3 space-y-1">
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-primary block">
+                              Contrast &amp; Pairing
+                            </span>
+                            <p className="text-foreground/90 leading-relaxed">
+                              {live.colorAnalysis.contrastHarmony}
+                            </p>
+                          </div>
+                        </div>
+
+                        {live.colorAnalysis.colorUpgradeTip && (
+                          <p className="text-xs text-foreground/90 leading-relaxed border-l-2 border-primary/60 pl-3">
+                            <span className="font-semibold text-primary">Color Upgrade: </span>
+                            {live.colorAnalysis.colorUpgradeTip}
+                          </p>
+                        )}
+                      </section>
+                    )}
+
+                    {/* 3. Matching Accessories */}
+                    {live.matchingAccessories && live.matchingAccessories.length > 0 && (
+                      <section className="space-y-2.5">
+                        <div className="flex items-center gap-2">
+                          <Watch size={15} className="text-primary" strokeWidth={1.75} />
+                          <h4 className="text-xs font-bold uppercase tracking-wider text-foreground">
+                            3. Matching Accessories
+                          </h4>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          {live.matchingAccessories.map((acc, aIdx) => (
+                            <div
+                              key={aIdx}
+                              className="liquid-glass-subcard rounded-2xl border border-border/75 p-3.5 space-y-1.5"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-[10px] font-bold uppercase tracking-wider text-primary">
+                                  {acc.category}
+                                </span>
+                                {acc.estimatedPkr && (
+                                  <span className="text-[10px] font-semibold text-emerald-400">
+                                    {acc.estimatedPkr}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-sm font-semibold text-foreground">{acc.item}</p>
+                              <p className="text-xs text-muted-foreground leading-relaxed">{acc.reason}</p>
+                            </div>
+                          ))}
+                        </div>
+                      </section>
+                    )}
+
+                    {/* 4. Fashion Styling Suggestions */}
+                    {live.stylingSuggestions && live.stylingSuggestions.length > 0 && (
+                      <section className="space-y-2.5">
+                        <div className="flex items-center gap-2">
+                          <Sparkles size={15} className="text-primary" strokeWidth={1.75} />
+                          <h4 className="text-xs font-bold uppercase tracking-wider text-foreground">
+                            4. Fashion Styling Suggestions
+                          </h4>
+                        </div>
+                        <div className="space-y-2">
+                          {live.stylingSuggestions.map((sug, sIdx) => (
+                            <div
+                              key={sIdx}
+                              className="liquid-glass-subcard rounded-2xl border border-border/75 p-3.5 flex items-start gap-3"
+                            >
+                              <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary/15 border border-primary/30 text-[11px] font-bold text-primary mt-0.5">
+                                {sIdx + 1}
+                              </span>
+                              <div className="min-w-0 flex-1 space-y-1">
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                  <p className="text-sm font-semibold text-foreground">{sug.title}</p>
+                                  {sug.impact && (
+                                    <span className="rounded-full border border-primary/25 bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary">
+                                      {sug.impact}
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="text-xs text-muted-foreground leading-relaxed">{sug.detail}</p>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </section>
+                    )}
+
+                    {/* 5. Occasion-Based Outfit Recommendations */}
+                    {live.occasionRecommendations && live.occasionRecommendations.length > 0 && (
+                      <section className="space-y-2.5">
+                        <div className="flex items-center gap-2">
+                          <Calendar size={15} className="text-primary" strokeWidth={1.75} />
+                          <h4 className="text-xs font-bold uppercase tracking-wider text-foreground">
+                            5. Occasion-Based Suitability
+                          </h4>
+                        </div>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          {live.occasionRecommendations.map((occ, oIdx) => (
+                            <div
+                              key={oIdx}
+                              className="liquid-glass-subcard rounded-2xl border border-border/75 p-3.5 space-y-1.5"
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <p className="text-sm font-semibold text-foreground">{occ.occasion}</p>
+                                <span
+                                  className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-bold ${suitabilityStyle(
+                                    occ.suitability
+                                  )}`}
+                                >
+                                  {occ.suitability}
+                                </span>
+                              </div>
+                              <p className="text-xs text-foreground/90 leading-relaxed">{occ.verdict}</p>
+                              {occ.adjustmentNeeded && (
+                                <p className="text-[11px] text-muted-foreground leading-relaxed">
+                                  <span className="font-semibold text-primary">Tweak: </span>
+                                  {occ.adjustmentNeeded}
+                                </p>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </section>
+                    )}
+
+                    {/* 6. Alternative Outfit Ideas (Actionable Cards) */}
+                    {live.alternativeOutfitIdeas && live.alternativeOutfitIdeas.length > 0 && (
+                      <section className="space-y-2.5">
+                        <div className="flex items-center gap-2">
+                          <Layers size={15} className="text-primary" strokeWidth={1.75} />
+                          <h4 className="text-xs font-bold uppercase tracking-wider text-foreground">
+                            6. Alternative Outfit Ideas
+                          </h4>
+                        </div>
+                        <div className="space-y-3">
+                          {live.alternativeOutfitIdeas.map((alt, idx) => {
+                            const altAdvice: StylingAdvice = {
+                              responseType: 'outfit_recommendation',
+                              intro: alt.whyItWorks,
+                              top: alt.top,
+                              bottom: alt.bottom,
+                              footwear: alt.footwear,
+                              accessories: [alt.outerwearOrDupatta, alt.accessories].filter(Boolean).join(' · '),
+                              colorHexes: alt.colorHexes || ['#0f766e'],
+                              estimatedBudgetPkr: alt.estimatedBudgetPkr,
+                              category: advice.category || 'festive',
+                              specificTopic: alt.title,
+                            };
+                            const altSaved = isLookSaved(altAdvice);
+
+                            return (
+                              <div
+                                key={idx}
+                                className="liquid-glass-subcard rounded-2xl border border-primary/25 p-4 space-y-3"
+                              >
+                                <div className="flex flex-wrap items-start justify-between gap-2">
+                                  <div className="space-y-1">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      <span className="rounded-full bg-primary/15 border border-primary/30 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-primary">
+                                        {alt.styleTag || `Alternative ${idx + 1}`}
+                                      </span>
+                                      <span className="text-xs font-semibold text-emerald-400">
+                                        {alt.estimatedBudgetPkr}
+                                      </span>
+                                    </div>
+                                    <h5 className="text-sm font-bold text-foreground">{alt.title}</h5>
+                                  </div>
+
+                                  {alt.colorHexes && alt.colorHexes.length > 0 && (
+                                    <div className="flex items-center gap-1.5">
+                                      {alt.colorHexes.slice(0, 4).map((hex, hIdx) => (
+                                        <span
+                                          key={hIdx}
+                                          className="h-4 w-4 rounded-full border border-white/30 shadow-xs"
+                                          style={{ backgroundColor: hex }}
+                                          title={hex}
+                                        />
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-foreground/90">
+                                  <p>
+                                    <span className="font-semibold text-primary">Top: </span>
+                                    {alt.top}
+                                  </p>
+                                  <p>
+                                    <span className="font-semibold text-primary">Bottom: </span>
+                                    {alt.bottom}
+                                  </p>
+                                  {alt.outerwearOrDupatta && (
+                                    <p>
+                                      <span className="font-semibold text-primary">Layer / Dupatta: </span>
+                                      {alt.outerwearOrDupatta}
+                                    </p>
+                                  )}
+                                  <p>
+                                    <span className="font-semibold text-primary">Footwear: </span>
+                                    {alt.footwear}
+                                  </p>
+                                  <p className="sm:col-span-2">
+                                    <span className="font-semibold text-primary">Accessories: </span>
+                                    {alt.accessories}
+                                  </p>
+                                </div>
+
+                                <p className="text-xs text-muted-foreground leading-relaxed">{alt.whyItWorks}</p>
+
+                                <div className="flex flex-wrap items-center gap-2 pt-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => handleOpenDarziFromAdvice(altAdvice)}
+                                    className="inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary/75 px-3 py-1 text-[11px] font-semibold text-foreground hover:border-primary/50 hover:text-primary transition cursor-pointer"
+                                  >
+                                    <Scissors size={12} className="text-primary" />
+                                    <span>Send to Darzi Slip</span>
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      open3dRunway(
+                                        alt.colorHexes?.[0],
+                                        alt.title,
+                                        effGender,
+                                        [alt.top, alt.bottom, alt.outerwearOrDupatta].filter(Boolean).join(' '),
+                                        alt.whyItWorks
+                                      )
+                                    }
+                                    className="inline-flex items-center gap-1.5 rounded-full border border-primary/35 bg-primary/12 px-3 py-1 text-[11px] font-semibold text-primary hover:bg-primary/20 transition cursor-pointer"
+                                  >
+                                    <Box size={12} className="text-primary" />
+                                    <span>Visualize in 3D</span>
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      openVirtualTryOn(
+                                        liveCaptureCacheRef.current.get(liveId) || null,
+                                        `ai_alt_${idx}_${alt.title.toLowerCase().replace(/[^a-z0-9]/g, '_').slice(0, 24)}`,
+                                        live.alternativeOutfitIdeas
+                                      )
+                                    }
+                                    className="inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/15 px-3 py-1 text-[11px] font-semibold text-primary hover:bg-primary/25 transition cursor-pointer"
+                                  >
+                                    <Shirt size={12} className="text-primary" />
+                                    <span>Try On Photo</span>
+                                  </button>
+
+                                  <button
+                                    type="button"
+                                    onClick={() => toggleSaveLook(altAdvice)}
+                                    className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                                      altSaved
+                                        ? 'bg-primary text-primary-foreground shadow-sm'
+                                        : 'border border-border bg-secondary/75 text-foreground hover:border-primary/45'
+                                    }`}
+                                  >
+                                    {altSaved ? <BookmarkCheck size={12} /> : <Bookmark size={12} />}
+                                    <span>{altSaved ? 'Saved' : 'Save Look'}</span>
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </section>
+                    )}
+
+                    {/* Disclaimer / Privacy Reminder */}
+                    <p className="text-[11px] text-muted-foreground leading-relaxed border-t border-border/50 pt-3">
+                      Focused strictly on visible attire, color harmony, fit, and accessory styling—never evaluating facial traits or health.
+                    </p>
+
+                    <QuickFeedbackBar
+                      messageId={msg.id}
+                      advice={advice}
+                      language={language}
+                      initialSentiment={
+                        ratings.find((r) => String(r.messageId) === String(msg.id))?.sentiment === 'positive'
+                          ? 'up'
+                          : ratings.find((r) => String(r.messageId) === String(msg.id))?.sentiment === 'negative'
+                          ? 'down'
+                          : null
+                      }
+                      initialCorrection={ratings.find((r) => String(r.messageId) === String(msg.id))?.comment || ''}
+                      onSubmitFeedback={handleQuickFeedback}
+                    />
+
+                    {renderNextStepSuggestionsBlock()}
+                  </div>
+                );
+              }
+
+              // -----------------------------------------------------------
               // MODE 1: Natural Conversation / Follow-up (responseType === 'chat')
               // -----------------------------------------------------------
               if (effectiveResponseType === 'chat') {
@@ -4103,7 +4926,7 @@ export default function App() {
             {isConsulting && (
               <div className="liquid-glass-card animate-fade-in-up motion-reduce:animate-none flex items-center gap-2.5 rounded-3xl rounded-tl-md border border-border px-5 py-4 text-sm text-muted-foreground">
                 <RefreshCw className="h-4 w-4 animate-spin text-primary" />
-                <span>Personal Stylist is curating your Pakistani look...</span>
+                <span>{consultingStatusText}</span>
               </div>
             )}
 
@@ -4177,6 +5000,29 @@ export default function App() {
             {/* Row 1: Unified Digital Wardrobe & Closet Match Horizontal Pill Strip */}
             <div className="flex flex-wrap items-center justify-between gap-2 px-1">
               <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsLiveCameraOpen(true);
+                    triggerHaptic('light');
+                  }}
+                  className="liquid-glass-pill inline-flex items-center gap-1.5 rounded-full border border-primary/35 bg-primary/10 px-3 py-1 text-[11px] font-semibold text-primary hover:bg-primary/20 cursor-pointer"
+                  title="Open Live Camera Stylist to capture and analyze your full outfit"
+                >
+                  <Camera size={12} />
+                  <span>Live Camera Stylist</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => openVirtualTryOn()}
+                  className="liquid-glass-pill inline-flex items-center gap-1.5 rounded-full border border-primary/35 bg-primary/10 px-3 py-1 text-[11px] font-semibold text-primary hover:bg-primary/20 cursor-pointer"
+                  title="Try on Pakistani outfits over your photo"
+                >
+                  <Shirt size={12} />
+                  <span>Virtual Try-On</span>
+                </button>
+
                 <button
                   type="button"
                   onClick={() => setIsWardrobeOpen(true)}
@@ -4341,7 +5187,12 @@ export default function App() {
         isOpen={isLookbookOpen}
         onClose={() => setIsLookbookOpen(false)}
         savedLooks={savedLooks}
-        onRemoveLook={(id) => setSavedLooks((prev) => prev.filter((l) => l.id !== id))}
+        onRemoveLook={(id) => {
+          setSavedLooks((prev) => prev.filter((l) => l.id !== id));
+          if (activeUserId) {
+            deleteLookFromFirestore(activeUserId, id);
+          }
+        }}
         language={language}
         onOpenDarziSlip={(look) => {
           setActiveDarziLook(look);
@@ -4468,6 +5319,52 @@ export default function App() {
         onClose={() => setIsLiveVoiceOpen(false)}
         gender={gender}
         language={language}
+      />
+
+      {/* 4b. Live Camera Stylist (Browser MediaDevices API) */}
+      <LiveCameraStylistModal
+        isOpen={isLiveCameraOpen}
+        onClose={() => setIsLiveCameraOpen(false)}
+        language={language}
+        onAttachPhoto={(dataUrl) => {
+          const attachment = normalizeDataUrlToAttachment(dataUrl, 'live-camera-outfit.jpg');
+          setAttachedImages((prev) => [...prev, attachment].slice(0, MAX_CHAT_IMAGES));
+          setToastMessage('Captured photo attached — tap Consult when ready');
+          setTimeout(() => setToastMessage(null), 3500);
+        }}
+        onAnalyzePhoto={(dataUrl) => {
+          handleRunLiveCameraAnalysis(dataUrl);
+        }}
+        onTryOnPhoto={(dataUrl) => {
+          openVirtualTryOn(dataUrl);
+        }}
+      />
+
+      {/* 4c. HTML5 Canvas Virtual Outfit Try-On Studio */}
+      <VirtualTryOnModal
+        isOpen={isTryOnOpen}
+        onClose={() => setIsTryOnOpen(false)}
+        language={language}
+        gender={gender}
+        initialPhotoDataUrl={tryOnInitialPhoto}
+        initialOutfitId={tryOnInitialOutfitId}
+        wardrobeItems={wardrobeItems}
+        liveAiAlternatives={tryOnAiAlternatives}
+        savedTryOnLooks={savedTryOnLooks}
+        onSaveTryOnLook={handleSaveTryOnLook}
+        onDeleteTryOnLook={handleDeleteTryOnLook}
+        onOpenCameraForPhoto={() => setIsLiveCameraOpen(true)}
+        onOpenDarziFromOutfit={(outfitAdvice, outfitTitle, outfitGender) => {
+          setActiveDarziLook({
+            title: `${outfitTitle} · Tailor Specification`,
+            advice: outfitAdvice,
+            gender: outfitGender,
+          });
+          setIsDarziOpen(true);
+        }}
+        onOpen3dFromOutfit={(colorHex, title, outfitGender, garmentHint, fabricHint) => {
+          open3dRunway(colorHex, title, outfitGender, garmentHint, fabricHint);
+        }}
       />
 
       {/* 5. Firebase Auth & Firestore Persistence Modal (Compulsory Auth Gate) */}

@@ -1,5 +1,7 @@
 import express from 'express';
 import { createServer as createViteServer } from 'vite';
+import fs from 'fs';
+import crypto from 'crypto';
 import path from 'path';
 import dotenv from 'dotenv';
 import { GoogleGenAI, Type } from '@google/genai';
@@ -14,6 +16,7 @@ import {
   getLastSuccessfulModel,
   setLastSuccessfulModel,
   isModelRateLimited,
+  isQuotaOrRateLimitError,
   handleModelError,
   getOrderedModels,
   getActiveCooldowns,
@@ -2633,6 +2636,385 @@ app.post('/api/agent/analyze-outfit-photo', async (req, res) => {
   }
 });
 
+// In-memory 10-minute deduplication cache for Live Camera Stylist Vision to conserve free-tier quota
+const liveCameraAnalysisCache = new Map<string, { timestamp: number; data: any }>();
+const inFlightLiveCameraAnalyses = new Map<string, Promise<any>>();
+const LIVE_CAMERA_CACHE_TTL_MS = 10 * 60 * 1000;
+
+// -------------------------------------------------------------
+// Vision Model: Live Camera Stylist Structured 6-Pillar Outfit Analysis
+// -------------------------------------------------------------
+app.post('/api/agent/live-camera-analyze', async (req, res) => {
+  try {
+    const {
+      base64Image,
+      gender = 'auto',
+      ageGroup = 'auto',
+      language = 'roman',
+      season = 'festive',
+      stylePreference = 'traditional',
+      wardrobeItems = [],
+    } = req.body || {};
+
+    const imgCheck = validateAndNormalizeImages(base64Image);
+    if (imgCheck.error || imgCheck.images.length === 0) {
+      return res.status(400).json({ error: imgCheck.error || 'A valid captured outfit photo is required.' });
+    }
+    const img = imgCheck.images[0];
+
+    const hasGemini = Boolean(process.env.GEMINI_API_KEY && process.env.GEMINI_API_KEY.trim().length > 5);
+    const hasGroq = Boolean(process.env.GROQ_API_KEY && process.env.GROQ_API_KEY.trim().length > 5);
+
+    if (!hasGemini && !hasGroq) {
+      return res.status(503).json({
+        error: 'Gemini API key is not configured on the server. Add GEMINI_API_KEY to analyze live outfit photos.',
+        missingConfig: true,
+      });
+    }
+
+    const cacheKey = crypto
+      .createHash('sha256')
+      .update(`${img.base64Data.slice(0, 24000)}|${img.base64Data.length}|${gender}|${ageGroup}|${language}|${season}|${stylePreference}`)
+      .digest('hex');
+
+    const cached = liveCameraAnalysisCache.get(cacheKey);
+    if (cached && Date.now() - cached.timestamp < LIVE_CAMERA_CACHE_TTL_MS) {
+      return res.json({ ...cached.data, cached: true, success: true });
+    }
+
+    const existingFlight = inFlightLiveCameraAnalyses.get(cacheKey);
+    if (existingFlight) {
+      const flightResult = await existingFlight;
+      return res.json({ ...flightResult, cached: true, success: true });
+    }
+
+    const runAnalysisPromise = (async () => {
+      const langDesc = LANG_DESCRIPTIONS[language as SupportedLanguage] || LANG_DESCRIPTIONS.roman;
+      const ageLabel = AGE_LABELS[ageGroup] || AGE_LABELS.auto;
+      const seasonGuide = SEASON_FABRIC_GUIDES[season] || SEASON_FABRIC_GUIDES.festive;
+      const styleDesc = STYLE_DESCRIPTIONS[stylePreference] || STYLE_DESCRIPTIONS.traditional;
+
+      const compactCloset = Array.isArray(wardrobeItems) && wardrobeItems.length > 0
+        ? wardrobeItems
+            .slice(0, 12)
+            .map((w: any) => `${w.title} (${w.category}, ${w.colorName}, ${w.fabric})`)
+            .join('; ')
+        : '';
+
+      const systemPrompt = `You are PersonaGroomAI Live Camera Stylist, an elite Pakistani & contemporary fashion and personal grooming consultant.
+Analyze ONLY the visible clothing, styling, tailoring fit, colors, footwear, and accessories in this captured photo.
+
+STRICT SAFETY & PRIVACY RULES (MANDATORY):
+- Focus 100% on garments, drape, proportions, fabric texture, color combinations, footwear, accessories, and styling coordination.
+- NEVER make any medical, dermatological, health, weight, personality, psychological, emotional state, attractiveness, or character judgments based on the person's facial appearance or body.
+- Do NOT speculate about mood, age, or personal traits from facial expressions. Keep every remark respectful, constructive, and strictly about fashion styling.
+
+USER CONTEXT:
+- Target Gender Context: ${gender === 'auto' ? 'Infer respectfully from the visible outfit silhouette (do not guess personality)' : gender}
+- Target Age Bracket: ${ageLabel}
+- Active Season & Fabric Climate: ${season} (${seasonGuide})
+- Style Direction: ${stylePreference} (${styleDesc})
+- Response Language Style: ${langDesc}
+${compactCloset ? `- User's Existing Digital Wardrobe Pieces (suggest pairing if helpful): ${compactCloset}` : ''}
+
+Analyze the photo thoroughly across all 6 required dimensions and return ONLY valid JSON matching the schema:
+1. visibleClothingItems: Every visible garment/layer/footwear item with category, fitNote (proportion/drape observation), and fabricGuess.
+2. colorAnalysis: Exact dominantColors (name + valid 6-char hex), paletteAssessment, contrastHarmony, and colorUpgradeTip.
+3. matchingAccessories: 3-4 specific complementary accessories (watch, footwear upgrade, belt/bag, brooch/pocket square, or dupatta/shawl/jewelry) with reason and realistic PKR estimate.
+4. stylingSuggestions: 3-4 immediate actionable tailoring or wearing tweaks (sleeve roll, collar crispness, hem length, layering, tucking/drape).
+5. occasionRecommendations: 3-4 real occasions (e.g. Executive Office, Shaadi/Walima, University/Casual, Jummah/Festive) with suitability ("Ideal Match" | "Good with Tweaks" | "Needs Change"), adjustmentNeeded, and verdict.
+6. alternativeOutfitIdeas: 3 distinct head-to-toe alternative outfit combinations inspired by or upgrading this look, each with title, styleTag, top, bottom, outerwearOrDupatta, footwear, accessories, colorHexes (3 hex strings), estimatedBudgetPkr, and whyItWorks.`;
+
+      let hitQuota = false;
+      let lastErrorMsg = '';
+
+      if (hasGemini) {
+        const visionModels = getOrderedModels([MODELS_CONFIG.vision, ...MODELS_CONFIG.visionFallback]);
+        for (const modelName of visionModels) {
+          if (isModelRateLimited(modelName)) {
+            hitQuota = true;
+            continue;
+          }
+          try {
+            const response = await generateGeminiWithRetry(
+              ai,
+              {
+                model: modelName,
+                contents: [
+                  {
+                    role: 'user',
+                    parts: [
+                      { inlineData: { mimeType: img.mimeType, data: img.base64Data } },
+                      { text: systemPrompt },
+                    ],
+                  },
+                ],
+                config: {
+                  responseMimeType: 'application/json',
+                  responseSchema: {
+                    type: Type.OBJECT,
+                    properties: {
+                      summary: { type: Type.STRING },
+                      overallScoreLabel: { type: Type.STRING },
+                      visibleClothingItems: {
+                        type: Type.ARRAY,
+                        items: {
+                          type: Type.OBJECT,
+                          properties: {
+                            item: { type: Type.STRING },
+                            category: { type: Type.STRING },
+                            fitNote: { type: Type.STRING },
+                            fabricGuess: { type: Type.STRING },
+                          },
+                          required: ['item', 'category', 'fitNote', 'fabricGuess'],
+                        },
+                      },
+                      colorAnalysis: {
+                        type: Type.OBJECT,
+                        properties: {
+                          dominantColors: {
+                            type: Type.ARRAY,
+                            items: {
+                              type: Type.OBJECT,
+                              properties: {
+                                name: { type: Type.STRING },
+                                hex: { type: Type.STRING },
+                              },
+                              required: ['name', 'hex'],
+                            },
+                          },
+                          paletteAssessment: { type: Type.STRING },
+                          contrastHarmony: { type: Type.STRING },
+                          colorUpgradeTip: { type: Type.STRING },
+                        },
+                        required: ['dominantColors', 'paletteAssessment', 'contrastHarmony', 'colorUpgradeTip'],
+                      },
+                      matchingAccessories: {
+                        type: Type.ARRAY,
+                        items: {
+                          type: Type.OBJECT,
+                          properties: {
+                            category: { type: Type.STRING },
+                            item: { type: Type.STRING },
+                            reason: { type: Type.STRING },
+                            estimatedPkr: { type: Type.STRING },
+                          },
+                          required: ['category', 'item', 'reason'],
+                        },
+                      },
+                      stylingSuggestions: {
+                        type: Type.ARRAY,
+                        items: {
+                          type: Type.OBJECT,
+                          properties: {
+                            title: { type: Type.STRING },
+                            detail: { type: Type.STRING },
+                            impact: { type: Type.STRING },
+                          },
+                          required: ['title', 'detail', 'impact'],
+                        },
+                      },
+                      occasionRecommendations: {
+                        type: Type.ARRAY,
+                        items: {
+                          type: Type.OBJECT,
+                          properties: {
+                            occasion: { type: Type.STRING },
+                            suitability: { type: Type.STRING },
+                            adjustmentNeeded: { type: Type.STRING },
+                            verdict: { type: Type.STRING },
+                          },
+                          required: ['occasion', 'suitability', 'adjustmentNeeded', 'verdict'],
+                        },
+                      },
+                      alternativeOutfitIdeas: {
+                        type: Type.ARRAY,
+                        items: {
+                          type: Type.OBJECT,
+                          properties: {
+                            title: { type: Type.STRING },
+                            styleTag: { type: Type.STRING },
+                            top: { type: Type.STRING },
+                            bottom: { type: Type.STRING },
+                            outerwearOrDupatta: { type: Type.STRING },
+                            footwear: { type: Type.STRING },
+                            accessories: { type: Type.STRING },
+                            colorHexes: { type: Type.ARRAY, items: { type: Type.STRING } },
+                            estimatedBudgetPkr: { type: Type.STRING },
+                            whyItWorks: { type: Type.STRING },
+                          },
+                          required: [
+                            'title',
+                            'styleTag',
+                            'top',
+                            'bottom',
+                            'footwear',
+                            'accessories',
+                            'colorHexes',
+                            'estimatedBudgetPkr',
+                            'whyItWorks',
+                          ],
+                        },
+                      },
+                    },
+                    required: [
+                      'summary',
+                      'overallScoreLabel',
+                      'visibleClothingItems',
+                      'colorAnalysis',
+                      'matchingAccessories',
+                      'stylingSuggestions',
+                      'occasionRecommendations',
+                      'alternativeOutfitIdeas',
+                    ],
+                  },
+                },
+              },
+              26000,
+              1
+            );
+
+            const parsed = extractJsonFromText(response.text || '');
+            if (parsed && Array.isArray(parsed.visibleClothingItems) && parsed.colorAnalysis) {
+              const normalized = {
+                id: `live_${Date.now()}`,
+                summary: String(parsed.summary || '').slice(0, 1500),
+                overallScoreLabel: String(parsed.overallScoreLabel || 'Styled & Audited').slice(0, 100),
+                visibleClothingItems: parsed.visibleClothingItems.slice(0, 10),
+                colorAnalysis: {
+                  dominantColors: Array.isArray(parsed.colorAnalysis?.dominantColors)
+                    ? parsed.colorAnalysis.dominantColors.slice(0, 6).map((c: any) => ({
+                        name: String(c?.name || 'Tone'),
+                        hex: /^#[0-9A-Fa-f]{6}$/.test(String(c?.hex || '')) ? String(c.hex) : '#334155',
+                      }))
+                    : [],
+                  paletteAssessment: String(parsed.colorAnalysis?.paletteAssessment || ''),
+                  contrastHarmony: String(parsed.colorAnalysis?.contrastHarmony || ''),
+                  colorUpgradeTip: String(parsed.colorAnalysis?.colorUpgradeTip || ''),
+                },
+                matchingAccessories: Array.isArray(parsed.matchingAccessories)
+                  ? parsed.matchingAccessories.slice(0, 6)
+                  : [],
+                stylingSuggestions: Array.isArray(parsed.stylingSuggestions)
+                  ? parsed.stylingSuggestions.slice(0, 6)
+                  : [],
+                occasionRecommendations: Array.isArray(parsed.occasionRecommendations)
+                  ? parsed.occasionRecommendations.slice(0, 6).map((o: any) => ({
+                      occasion: String(o?.occasion || ''),
+                      suitability:
+                        o?.suitability === 'Ideal Match' || o?.suitability === 'Needs Change'
+                          ? o.suitability
+                          : 'Good with Tweaks',
+                      adjustmentNeeded: String(o?.adjustmentNeeded || ''),
+                      verdict: String(o?.verdict || ''),
+                    }))
+                  : [],
+                alternativeOutfitIdeas: Array.isArray(parsed.alternativeOutfitIdeas)
+                  ? parsed.alternativeOutfitIdeas.slice(0, 4).map((alt: any) => ({
+                      title: String(alt?.title || 'Curated Alternative'),
+                      styleTag: String(alt?.styleTag || 'Refined Look'),
+                      top: String(alt?.top || ''),
+                      bottom: String(alt?.bottom || ''),
+                      outerwearOrDupatta: String(alt?.outerwearOrDupatta || ''),
+                      footwear: String(alt?.footwear || ''),
+                      accessories: String(alt?.accessories || ''),
+                      colorHexes: Array.isArray(alt?.colorHexes)
+                        ? alt.colorHexes.filter((h: any) => /^#[0-9A-Fa-f]{6}$/.test(String(h))).slice(0, 4)
+                        : ['#0F766E', '#D4AF37', '#F8FAFC'],
+                      estimatedBudgetPkr: String(alt?.estimatedBudgetPkr || 'PKR 8,000 – 15,000'),
+                      whyItWorks: String(alt?.whyItWorks || ''),
+                    }))
+                  : [],
+                modelUsed: modelName,
+                providerUsed: 'gemini' as const,
+                createdAt: new Date().toISOString(),
+              };
+
+              liveCameraAnalysisCache.set(cacheKey, { timestamp: Date.now(), data: normalized });
+              return normalized;
+            }
+          } catch (gemErr: any) {
+            if (isQuotaOrRateLimitError(gemErr)) {
+              hitQuota = true;
+            }
+            lastErrorMsg = gemErr?.message || 'Gemini vision call failed';
+            handleModelError('Live Camera Analyze Gemini', modelName, gemErr);
+          }
+        }
+      }
+
+      if (hasGroq && !isModelRateLimited(PROVIDERS_CONFIG.groq.vision)) {
+        try {
+          const groqRaw = await callGroqChatCompletion({
+            model: PROVIDERS_CONFIG.groq.vision,
+            messages: [
+              {
+                role: 'user',
+                content: [
+                  { type: 'text', text: systemPrompt },
+                  { type: 'image_url', image_url: { url: img.dataUrl } },
+                ],
+              },
+            ],
+            temperature: 0.25,
+          });
+          const parsed = extractJsonFromText(groqRaw);
+          if (parsed && Array.isArray(parsed.visibleClothingItems) && parsed.colorAnalysis) {
+            const normalized = {
+              id: `live_${Date.now()}`,
+              summary: String(parsed.summary || '').slice(0, 1500),
+              overallScoreLabel: String(parsed.overallScoreLabel || 'Styled & Audited').slice(0, 100),
+              visibleClothingItems: parsed.visibleClothingItems.slice(0, 10),
+              colorAnalysis: parsed.colorAnalysis,
+              matchingAccessories: Array.isArray(parsed.matchingAccessories) ? parsed.matchingAccessories.slice(0, 6) : [],
+              stylingSuggestions: Array.isArray(parsed.stylingSuggestions) ? parsed.stylingSuggestions.slice(0, 6) : [],
+              occasionRecommendations: Array.isArray(parsed.occasionRecommendations)
+                ? parsed.occasionRecommendations.slice(0, 6)
+                : [],
+              alternativeOutfitIdeas: Array.isArray(parsed.alternativeOutfitIdeas)
+                ? parsed.alternativeOutfitIdeas.slice(0, 4)
+                : [],
+              modelUsed: PROVIDERS_CONFIG.groq.vision,
+              providerUsed: 'groq' as const,
+              createdAt: new Date().toISOString(),
+            };
+            liveCameraAnalysisCache.set(cacheKey, { timestamp: Date.now(), data: normalized });
+            return normalized;
+          }
+        } catch (groqErr: any) {
+          if (isQuotaOrRateLimitError(groqErr)) hitQuota = true;
+          lastErrorMsg = groqErr?.message || lastErrorMsg;
+          handleModelError('Live Camera Analyze Groq', PROVIDERS_CONFIG.groq.vision, groqErr);
+        }
+      }
+
+      const errorObj: any = new Error(
+        hitQuota
+          ? 'Free-tier Gemini Vision daily or per-minute limit reached. Please wait a minute and tap Retry.'
+          : lastErrorMsg || 'Gemini AI image analysis is temporarily unavailable. Please retry.'
+      );
+      errorObj.quotaExhausted = hitQuota;
+      throw errorObj;
+    })();
+
+    inFlightLiveCameraAnalyses.set(cacheKey, runAnalysisPromise);
+    try {
+      const result = await runAnalysisPromise;
+      return res.json({ ...result, success: true });
+    } finally {
+      inFlightLiveCameraAnalyses.delete(cacheKey);
+    }
+  } catch (err: any) {
+    const quota = Boolean(err?.quotaExhausted || isQuotaOrRateLimitError(err));
+    const status = quota ? 429 : 502;
+    return res.status(status).json({
+      error: err?.message || 'Unable to analyze live camera photo right now.',
+      quotaExhausted: quota,
+      cooldowns: getActiveCooldowns(),
+    });
+  }
+});
+
 // -------------------------------------------------------------
 // Vision Model: 3D Runway Smart Image-to-Outfit Classifier
 // -------------------------------------------------------------
@@ -2969,6 +3351,30 @@ Target audience gender: "${gender}". Reply fluently in: ${LANG_DESCRIPTIONS[dete
 
 async function startServer() {
   const isProd = process.env.NODE_ENV === 'production';
+
+  app.get('/sitemap.xml', async (_req, res) => {
+    try {
+      const distPath = path.resolve(process.cwd(), 'dist', 'sitemap.xml');
+      const publicPath = path.resolve(process.cwd(), 'public', 'sitemap.xml');
+      const targetPath = isProd && fs.existsSync(distPath) ? distPath : publicPath;
+      const xml = await fs.promises.readFile(targetPath, 'utf-8');
+      res.status(200).type('application/xml').send(xml);
+    } catch {
+      res.status(404).type('text/plain').send('Sitemap not found');
+    }
+  });
+
+  app.get('/robots.txt', async (_req, res) => {
+    try {
+      const distPath = path.resolve(process.cwd(), 'dist', 'robots.txt');
+      const publicPath = path.resolve(process.cwd(), 'public', 'robots.txt');
+      const targetPath = isProd && fs.existsSync(distPath) ? distPath : publicPath;
+      const txt = await fs.promises.readFile(targetPath, 'utf-8');
+      res.status(200).type('text/plain').send(txt);
+    } catch {
+      res.status(404).type('text/plain').send('robots.txt not found');
+    }
+  });
 
   if (!isProd) {
     const vite = await createViteServer({

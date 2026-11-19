@@ -31,7 +31,8 @@
         "stylePreference": { "type": "string", "maxLength": 50 },
         "advice": { "type": "object" },
         "customAiImageUrl": { "type": "string", "maxLength": 1000 },
-        "savedAt": { "type": "string" }
+        "notes": { "type": "string", "maxLength": 500 },
+        "savedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "userId", "title", "advice", "savedAt"]
     },
@@ -49,9 +50,36 @@
         "comment": { "type": "string", "maxLength": 1000 },
         "category": { "type": "string", "maxLength": 50 },
         "stylePreference": { "type": "string", "maxLength": 50 },
-        "createdAt": { "type": "string" }
+        "adviceHighlights": { "type": "object" },
+        "createdAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "userId", "score", "sentiment", "createdAt"]
+    },
+    "chatSession": {
+      "title": "ChatSession",
+      "description": "Synchronized active conversation thread per user",
+      "type": "object",
+      "properties": {
+        "sessionId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "messages": { "type": "array" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["sessionId", "userId", "messages", "updatedAt"]
+    },
+    "studioItem": {
+      "title": "StudioItem",
+      "description": "Saved studio creation (3D Runway look, Darzi tailoring slip, or lookbook snapshot)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "type": { "type": "string", "enum": ["runway_look", "darzi_slip", "lookbook"] },
+        "title": { "type": "string", "maxLength": 200 },
+        "data": { "type": "object" },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "userId", "type", "title", "data", "createdAt"]
     },
     "chatMessage": {
       "title": "ChatMessage",
@@ -104,12 +132,67 @@
         "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "userId", "title", "category", "colorName", "colorHex", "fabric", "imageDataUrl", "createdAt", "updatedAt"]
+    },
+    "liveStylistAnalysis": {
+      "title": "LiveStylistAnalysis",
+      "description": "Structured Gemini Vision outfit analysis saved from Live Camera Stylist",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "maxLength": 1500 },
+        "overallScoreLabel": { "type": "string", "maxLength": 120 },
+        "visibleClothingItems": { "type": "array" },
+        "colorAnalysis": { "type": "object" },
+        "matchingAccessories": { "type": "array" },
+        "stylingSuggestions": { "type": "array" },
+        "occasionRecommendations": { "type": "array" },
+        "alternativeOutfitIdeas": { "type": "array" },
+        "thumbnailDataUrl": { "type": "string", "maxLength": 350000 },
+        "gender": { "type": "string", "maxLength": 32 },
+        "season": { "type": "string", "maxLength": 32 },
+        "language": { "type": "string", "maxLength": 16 },
+        "modelUsed": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "userId", "summary", "visibleClothingItems", "colorAnalysis", "matchingAccessories", "stylingSuggestions", "occasionRecommendations", "alternativeOutfitIdeas", "createdAt"]
+    },
+    "tryOnLook": {
+      "title": "TryOnLook",
+      "description": "Saved Virtual Outfit Try-On composite and overlay transform state",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 140 },
+        "catalogOutfitId": { "type": "string", "maxLength": 128 },
+        "silhouette": { "type": "string", "maxLength": 40 },
+        "gender": { "type": "string", "enum": ["men", "women", "unisex"] },
+        "primaryHex": { "type": "string", "maxLength": 7, "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "secondaryHex": { "type": "string", "maxLength": 7, "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "trimHex": { "type": "string", "maxLength": 7, "pattern": "^#[0-9A-Fa-f]{6}$" },
+        "fabric": { "type": "string", "maxLength": 120 },
+        "estimatedBudgetPkr": { "type": "string", "maxLength": 80 },
+        "transform": { "type": "object" },
+        "afterThumbnailDataUrl": { "type": "string", "maxLength": 350000 },
+        "notes": { "type": "string", "maxLength": 400 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "userId", "title", "catalogOutfitId", "silhouette", "gender", "primaryHex", "secondaryHex", "trimHex", "transform", "afterThumbnailDataUrl", "createdAt"]
     }
   },
   "firestore": {
     "/users/{userId}": {
       "schema": "userProfile",
       "description": "User profile document storing styling preferences"
+    },
+    "/users/{userId}/chat_sessions/{sessionId}": {
+      "schema": "chatSession",
+      "description": "User real-time synchronized conversation thread"
+    },
+    "/users/{userId}/saved_studio/{itemId}": {
+      "schema": "studioItem",
+      "description": "Saved 3D Runway and Darzi studio artifacts"
     },
     "/users/{userId}/saved_looks/{lookId}": {
       "schema": "savedLook",
@@ -130,6 +213,14 @@
     "/users/{userId}/wardrobe/{itemId}": {
       "schema": "wardrobeItem",
       "description": "User Digital Wardrobe inventory of actual clothing snapshots"
+    },
+    "/users/{userId}/live_stylist_analyses/{analysisId}": {
+      "schema": "liveStylistAnalysis",
+      "description": "Saved Live Camera Stylist AI outfit analyses and alternative suggestions"
+    },
+    "/users/{userId}/tryon_looks/{tryOnId}": {
+      "schema": "tryOnLook",
+      "description": "Saved Virtual Outfit Try-On composite thumbnails and overlay placement adjustments"
     }
   }
 }

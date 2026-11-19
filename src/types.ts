@@ -146,6 +146,58 @@ export interface StylingAdvice {
     headers: string[];
     rows: string[][];
   };
+  liveCameraAnalysis?: LiveCameraOutfitAnalysis;
+}
+
+export interface LiveCameraOutfitAnalysis {
+  id?: string;
+  summary: string;
+  overallScoreLabel?: string;
+  visibleClothingItems: Array<{
+    item: string;
+    category: string;
+    fitNote: string;
+    fabricGuess: string;
+  }>;
+  colorAnalysis: {
+    dominantColors: Array<{ name: string; hex: string }>;
+    paletteAssessment: string;
+    contrastHarmony: string;
+    colorUpgradeTip: string;
+  };
+  matchingAccessories: Array<{
+    category: string;
+    item: string;
+    reason: string;
+    estimatedPkr?: string;
+  }>;
+  stylingSuggestions: Array<{
+    title: string;
+    detail: string;
+    impact: string;
+  }>;
+  occasionRecommendations: Array<{
+    occasion: string;
+    suitability: 'Ideal Match' | 'Good with Tweaks' | 'Needs Change';
+    adjustmentNeeded: string;
+    verdict: string;
+  }>;
+  alternativeOutfitIdeas: Array<{
+    title: string;
+    styleTag: string;
+    top: string;
+    bottom: string;
+    outerwearOrDupatta?: string;
+    footwear: string;
+    accessories: string;
+    colorHexes: string[];
+    estimatedBudgetPkr: string;
+    whyItWorks: string;
+  }>;
+  modelUsed?: string;
+  providerUsed?: AIProviderId;
+  cached?: boolean;
+  createdAt?: string;
 }
 
 export interface CuratedOutfitOption {
@@ -257,3 +309,67 @@ export interface ColorSeasonResult {
   culturalInsight: string;
   summary: string;
 }
+
+export type TryOnSilhouette =
+  | 'sherwani'
+  | 'prince_coat'
+  | 'waistcoat_kurta'
+  | 'kurta_shalwar'
+  | 'anarkali_frock'
+  | 'kurti_trouser'
+  | 'sharara_set'
+  | 'lehenga_choli'
+  | 'saree_drape'
+  | 'dupatta_shawl';
+
+export interface TryOnOverlayTransform {
+  offsetX: number; // Normalized 0..1 center X on photo
+  offsetY: number; // Normalized 0..1 anchor Y on photo
+  scale: number; // 0.35..2.0
+  widthScale: number; // 0.6..1.5
+  heightScale: number; // 0.6..1.5
+  rotationDeg: number; // -25..25
+  opacity: number; // 0.35..1.0
+  layerMode: 'full' | 'top_only';
+}
+
+export interface TryOnCatalogOutfit {
+  id: string;
+  title: string;
+  subtitle: string;
+  category: CategoryId;
+  gender: 'men' | 'women' | 'unisex';
+  silhouette: TryOnSilhouette;
+  primaryHex: string;
+  secondaryHex: string;
+  trimHex: string;
+  fabric: string;
+  estimatedBudgetPkr: string;
+  topDesc: string;
+  bottomDesc: string;
+  footwearDesc: string;
+  accessoriesDesc: string;
+  darziTip: string;
+  hasGoldTrim?: boolean;
+  source: 'catalog' | 'wardrobe' | 'ai_alternative';
+  wardrobeImageUrl?: string;
+}
+
+export interface SavedTryOnLook {
+  id: string;
+  userId?: string;
+  title: string;
+  catalogOutfitId: string;
+  silhouette: TryOnSilhouette;
+  gender: 'men' | 'women' | 'unisex';
+  primaryHex: string;
+  secondaryHex: string;
+  trimHex: string;
+  fabric?: string;
+  estimatedBudgetPkr?: string;
+  transform: TryOnOverlayTransform;
+  afterThumbnailDataUrl: string;
+  notes?: string;
+  createdAt: string;
+}
+

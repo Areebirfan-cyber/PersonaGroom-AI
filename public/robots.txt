@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://personagroom-ai-577567243007.asia-southeast1.run.app/sitemap.xml

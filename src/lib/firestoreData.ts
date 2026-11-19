@@ -11,7 +11,7 @@ import {
   handleFirestoreError,
   OperationType,
 } from './firebase';
-import { SavedLook, AdviceRating, ChatMessage, Gender, AgeGroup, Language, Theme, StylePreference, WardrobeItem, WardrobeCategory, Season } from '../types';
+import { SavedLook, AdviceRating, ChatMessage, Gender, AgeGroup, Language, Theme, StylePreference, WardrobeItem, WardrobeCategory, Season, LiveCameraOutfitAnalysis, SavedTryOnLook } from '../types';
 
 export interface UserProfileRecord {
   uid: string;
@@ -495,6 +495,100 @@ export async function fetchGeneratedImagesFromFirestore(userId: string): Promise
 }
 
 // ==========================================
+// 8. Live Camera Stylist AI Analyses
+// ==========================================
+export interface LiveStylistAnalysisRecord extends LiveCameraOutfitAnalysis {
+  id: string;
+  userId: string;
+  thumbnailDataUrl?: string;
+  gender?: string;
+  season?: string;
+  language?: string;
+  createdAt: string;
+}
+
+export async function saveLiveStylistAnalysisToFirestore(
+  userId: string,
+  analysis: LiveCameraOutfitAnalysis,
+  meta?: { thumbnailDataUrl?: string; gender?: string; season?: string; language?: string }
+): Promise<LiveStylistAnalysisRecord> {
+  const safeId =
+    String(analysis.id || `live_${Date.now()}`)
+      .replace(/[^a-zA-Z0-9_-]/g, '_')
+      .slice(0, 120) || `live_${Date.now()}`;
+  const createdAt = String(analysis.createdAt || new Date().toISOString()).slice(0, 64);
+
+  const boundedRecord: LiveStylistAnalysisRecord = {
+    id: safeId,
+    userId,
+    summary: String(analysis.summary || 'Live Camera outfit styling analysis').slice(0, 1500),
+    overallScoreLabel: analysis.overallScoreLabel ? String(analysis.overallScoreLabel).slice(0, 120) : 'Style Audited',
+    visibleClothingItems: Array.isArray(analysis.visibleClothingItems) ? analysis.visibleClothingItems.slice(0, 15) : [],
+    colorAnalysis: analysis.colorAnalysis || {
+      dominantColors: [],
+      paletteAssessment: '',
+      contrastHarmony: '',
+      colorUpgradeTip: '',
+    },
+    matchingAccessories: Array.isArray(analysis.matchingAccessories) ? analysis.matchingAccessories.slice(0, 15) : [],
+    stylingSuggestions: Array.isArray(analysis.stylingSuggestions) ? analysis.stylingSuggestions.slice(0, 15) : [],
+    occasionRecommendations: Array.isArray(analysis.occasionRecommendations) ? analysis.occasionRecommendations.slice(0, 12) : [],
+    alternativeOutfitIdeas: Array.isArray(analysis.alternativeOutfitIdeas) ? analysis.alternativeOutfitIdeas.slice(0, 8) : [],
+    ...(meta?.thumbnailDataUrl && meta.thumbnailDataUrl.length <= 345000
+      ? { thumbnailDataUrl: meta.thumbnailDataUrl }
+      : {}),
+    ...(meta?.gender ? { gender: String(meta.gender).slice(0, 32) } : {}),
+    ...(meta?.season ? { season: String(meta.season).slice(0, 32) } : {}),
+    ...(meta?.language ? { language: String(meta.language).slice(0, 16) } : {}),
+    ...(analysis.modelUsed ? { modelUsed: String(analysis.modelUsed).slice(0, 80) } : {}),
+    createdAt,
+  };
+
+  try {
+    const key = `pg_live_analyses_${userId}`;
+    const existing: LiveStylistAnalysisRecord[] = JSON.parse(localStorage.getItem(key) || '[]');
+    const filtered = existing.filter((item) => item.id !== safeId);
+    localStorage.setItem(key, JSON.stringify([boundedRecord, ...filtered].slice(0, 20)));
+  } catch {
+    // ignore storage quota errors
+  }
+
+  if (userId.startsWith('guest_')) return boundedRecord;
+
+  const path = `users/${userId}/live_stylist_analyses/${safeId}`;
+  try {
+    const payload = sanitizeForFirestore(boundedRecord);
+    await setDoc(doc(db, 'users', userId, 'live_stylist_analyses', safeId), payload);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+  return boundedRecord;
+}
+
+export async function fetchLiveStylistAnalysesFromFirestore(userId: string): Promise<LiveStylistAnalysisRecord[]> {
+  try {
+    const local: LiveStylistAnalysisRecord[] = JSON.parse(localStorage.getItem(`pg_live_analyses_${userId}`) || '[]');
+    if (userId.startsWith('guest_')) return local;
+  } catch {
+    // ignore
+  }
+
+  if (userId.startsWith('guest_')) return [];
+
+  const path = `users/${userId}/live_stylist_analyses`;
+  try {
+    const q = query(collection(db, 'users', userId, 'live_stylist_analyses'), where('userId', '==', userId));
+    const snap = await getDocs(q);
+    const items = snap.docs.map((d) => d.data() as LiveStylistAnalysisRecord);
+    items.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    return items;
+  } catch (err) {
+    console.warn(`Could not fetch live analyses from Firestore (${path}):`, err);
+    return [];
+  }
+}
+
+// ==========================================
 // 7. Digital Wardrobe Snapshots Persistence
 // ==========================================
 const VALID_WARDROBE_CATEGORIES = new Set<WardrobeCategory>([
@@ -619,3 +713,119 @@ export async function fetchWardrobeItemsFromFirestore(userId: string): Promise<W
   }
 }
 
+// ==========================================
+// 9. Virtual Outfit Try-On Saved Looks
+// ==========================================
+function sanitizeHex(raw: string | undefined, fallback: string): string {
+  const clean = String(raw || '').trim();
+  return /^#[0-9A-Fa-f]{6}$/.test(clean) ? clean.toUpperCase() : fallback;
+}
+
+export async function saveTryOnLookToFirestore(
+  userId: string,
+  look: SavedTryOnLook
+): Promise<SavedTryOnLook> {
+  const safeId =
+    String(look.id || `tryon_${Date.now()}`)
+      .replace(/[^a-zA-Z0-9_-]/g, '_')
+      .slice(0, 120) || `tryon_${Date.now()}`;
+  const createdAt = String(look.createdAt || new Date().toISOString()).slice(0, 64);
+
+  const boundedLook: SavedTryOnLook = {
+    id: safeId,
+    userId,
+    title: (String(look.title || 'Virtual Try-On Look').trim() || 'Virtual Try-On Look').slice(0, 140),
+    catalogOutfitId: String(look.catalogOutfitId || 'custom_look').slice(0, 120),
+    silhouette: look.silhouette || 'kurta_shalwar',
+    gender: look.gender === 'men' || look.gender === 'women' ? look.gender : 'unisex',
+    primaryHex: sanitizeHex(look.primaryHex, '#0F766E'),
+    secondaryHex: sanitizeHex(look.secondaryHex, '#F8FAFC'),
+    trimHex: sanitizeHex(look.trimHex, '#D4AF37'),
+    ...(look.fabric ? { fabric: String(look.fabric).slice(0, 120) } : {}),
+    ...(look.estimatedBudgetPkr ? { estimatedBudgetPkr: String(look.estimatedBudgetPkr).slice(0, 80) } : {}),
+    transform: {
+      offsetX: Number(look.transform?.offsetX ?? 0.5),
+      offsetY: Number(look.transform?.offsetY ?? 0.56),
+      scale: Number(look.transform?.scale ?? 1),
+      widthScale: Number(look.transform?.widthScale ?? 1),
+      heightScale: Number(look.transform?.heightScale ?? 1),
+      rotationDeg: Number(look.transform?.rotationDeg ?? 0),
+      opacity: Number(look.transform?.opacity ?? 0.9),
+      layerMode: look.transform?.layerMode === 'top_only' ? 'top_only' : 'full',
+    },
+    afterThumbnailDataUrl: String(look.afterThumbnailDataUrl || '').slice(0, 348000),
+    ...(look.notes ? { notes: String(look.notes).slice(0, 400) } : {}),
+    createdAt,
+  };
+
+  try {
+    const key = `pg_tryon_looks_${userId}`;
+    const existing: SavedTryOnLook[] = JSON.parse(localStorage.getItem(key) || '[]');
+    const filtered = existing.filter((item) => item.id !== safeId);
+    localStorage.setItem(key, JSON.stringify([boundedLook, ...filtered].slice(0, 20)));
+  } catch {
+    // ignore storage quota errors
+  }
+
+  if (userId.startsWith('guest_')) return boundedLook;
+
+  const path = `users/${userId}/tryon_looks/${safeId}`;
+  try {
+    const payload = sanitizeForFirestore(boundedLook);
+    await setDoc(doc(db, 'users', userId, 'tryon_looks', safeId), payload);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, path);
+  }
+  return boundedLook;
+}
+
+export async function fetchTryOnLooksFromFirestore(userId: string): Promise<SavedTryOnLook[]> {
+  try {
+    const local: SavedTryOnLook[] = JSON.parse(localStorage.getItem(`pg_tryon_looks_${userId}`) || '[]');
+    if (userId.startsWith('guest_')) return local;
+  } catch {
+    // ignore
+  }
+
+  if (userId.startsWith('guest_')) return [];
+
+  const path = `users/${userId}/tryon_looks`;
+  try {
+    const q = query(collection(db, 'users', userId, 'tryon_looks'), where('userId', '==', userId));
+    const snap = await getDocs(q);
+    const items = snap.docs.map((d) => d.data() as SavedTryOnLook);
+    items.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+    try {
+      localStorage.setItem(`pg_tryon_looks_${userId}`, JSON.stringify(items.slice(0, 20)));
+    } catch {
+      // ignore
+    }
+    return items;
+  } catch (err) {
+    console.warn(`Could not fetch try-on looks from Firestore (${path}), using local cache:`, err);
+    try {
+      return JSON.parse(localStorage.getItem(`pg_tryon_looks_${userId}`) || '[]');
+    } catch {
+      return [];
+    }
+  }
+}
+
+export async function deleteTryOnLookFromFirestore(userId: string, tryOnId: string) {
+  try {
+    const key = `pg_tryon_looks_${userId}`;
+    const existing: SavedTryOnLook[] = JSON.parse(localStorage.getItem(key) || '[]');
+    localStorage.setItem(key, JSON.stringify(existing.filter((item) => item.id !== tryOnId)));
+  } catch {
+    // ignore
+  }
+
+  if (userId.startsWith('guest_')) return;
+
+  const path = `users/${userId}/tryon_looks/${tryOnId}`;
+  try {
+    await deleteDoc(doc(db, 'users', userId, 'tryon_looks', tryOnId));
+  } catch (err) {
+    handleFirestoreError(err, OperationType.DELETE, path);
+  }
+}
