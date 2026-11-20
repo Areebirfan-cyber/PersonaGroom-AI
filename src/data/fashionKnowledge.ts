@@ -63,31 +63,31 @@ export const STYLE_PREFERENCES: Array<{
 }> = [
   {
     id: 'traditional',
-    label: 'Traditional',
+    label: 'Traditional Eastern',
     sub: 'Heritage Cuts',
     iconKey: 'landmark',
     vibe: 'Authentic cultural cuts, classical embroideries, timeless Pakistani silhouettes',
   },
   {
-    id: 'minimalist',
-    label: 'Minimalist',
-    sub: 'Clean & Subtle',
-    iconKey: 'leaf',
-    vibe: 'Clean geometric lines, unembellished solids, serene monotone palettes, quiet luxury',
-  },
-  {
     id: 'fusion',
-    label: 'Modern Fusion',
+    label: 'Fusion / Modern',
     sub: 'Contemporary Mix',
     iconKey: 'zap',
     vibe: 'Kurta with straight denim or chinos, minimalist sneakers, relaxed tailored overshirts',
   },
   {
     id: 'luxury',
-    label: 'Luxury Formal',
-    sub: 'Regal Couture',
+    label: 'Formal / Executive',
+    sub: 'Regal & Tailored',
     iconKey: 'crown',
-    vibe: 'Bespoke raw silk, Banarsi brocade, statement waistcoats, high-impact jewel tones',
+    vibe: 'Bespoke raw silk, Banarsi brocade, tailored suiting, statement waistcoats, jewel tones',
+  },
+  {
+    id: 'minimalist',
+    label: 'Casual Daily',
+    sub: 'Clean & Everyday',
+    iconKey: 'leaf',
+    vibe: 'Clean everyday cuts, breathable solids, serene monotone palettes, effortless comfort',
   },
 ];
 

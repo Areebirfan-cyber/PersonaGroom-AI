@@ -18,6 +18,7 @@ import { useAuth } from '../context/AuthContext';
 import { saveChatMessageToFirestore } from '../lib/firestoreData';
 import { MAX_CHAT_IMAGES, processImageFiles } from '../lib/imageUpload';
 import { triggerHaptic } from '../lib/haptics';
+import { executeChatWithFailover } from '../services/chatFailover';
 
 interface Props {
   isOpen: boolean;
@@ -64,12 +65,10 @@ export const GeminiChatbotModal: React.FC<Props> = ({
       role: 'assistant',
       text:
         language === 'hi'
-          ? 'नमस्ते! मैं आपका PersonaGroom Multi-AI फ़ैशन व ट्रेंड स्टाइलिस्ट हूँ। आप किसी भी इवेंट, आउटफिट, बाज़ार या 1–4 फोटो अपलोड करके सलाह ले सकते हैं!'
+          ? 'नमस्ते! मैं आपका PersonaGroom फ़ैशन व ट्रेंड स्टाइलिस्ट हूँ। आप किसी भी इवेंट, आउटफिट, बाज़ार या 1–4 फोटो अपलोड करके सलाह ले सकते हैं!'
           : language === 'ur'
           ? 'السلام علیکم! میں آپ کا پرسونا گروم اسٹائلسٹ ہوں۔ کسی بھی تقریب، لباس یا خریداری کے بارے میں پوچھیں یا 1 سے 4 تصاویر اپ لوڈ کریں!'
-          : 'Assalam-o-Alaikum! Main aap ka dedicated PersonaGroom Multi-AI Stylist hoon. Kis event, outfit, bazaar ya uploaded photo ke bare mein mashwara chahte hain?',
-      modelUsed: 'PersonaGroom Multi-AI',
-      providerUsed: 'gemini',
+          : 'Assalam-o-Alaikum! Main aap ka dedicated PersonaGroom Stylist hoon. Kis event, outfit, bazaar ya uploaded photo ke bare mein mashwara chahte hain?',
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     },
   ]);
@@ -158,33 +157,21 @@ export const GeminiChatbotModal: React.FC<Props> = ({
         }
       }
 
-      const res = await fetch('/api/agent/chat', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          messages: nextMessages.map((m) => ({ role: m.role, text: m.text })),
-          images: imagePayload,
-          role,
-          gender,
-          ageGroup,
-          stylePreference,
-          language,
-          userLocation,
-        }),
+      const data = await executeChatWithFailover({
+        messages: nextMessages.map((m) => ({ role: m.role, text: m.text })),
+        images: imagePayload,
+        role,
+        gender,
+        ageGroup,
+        stylePreference,
+        language,
+        userLocation,
       });
-
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || `Chat error (${res.status})`);
-      }
 
       const botMsg: ChatMessageItem = {
         id: 'msg_bot_' + Date.now(),
         role: 'assistant',
         text: data.reply || 'Aap ke outfit ke liye classic kurta aur Peshawari chappal behtareen rahay ga.',
-        modelUsed: data.modelUsed || 'gemini-3.1-flash-lite',
-        providerUsed: data.providerUsed || 'gemini',
-        fallbackUsed: Boolean(data.fallbackUsed),
         disclaimer: data.disclaimer,
         groundingSources: data.groundingSources || [],
         mapsSources: data.mapsSources || [],
@@ -196,22 +183,16 @@ export const GeminiChatbotModal: React.FC<Props> = ({
       triggerHaptic('responseComplete');
 
       if (user) {
-        saveChatMessageToFirestore(user.uid, botMsg as any, botMsg.modelUsed, botMsg.groundingSources);
+        saveChatMessageToFirestore(user.uid, botMsg as any, undefined, botMsg.groundingSources);
       }
-    } catch (err: any) {
-      console.error('Chat error:', err);
-      const fallbackMsg: ChatMessageItem = {
+    } catch {
+      const retryMsg: ChatMessageItem = {
         id: 'msg_err_' + Date.now(),
         role: 'assistant',
-        text:
-          err?.message ||
-          'Maaf kijiye ga, connection mein thori rukawat ayi hai. Phir se koshish karein ya ek chota sa styling sawal poochein.',
-        modelUsed: 'local-fallback',
-        providerUsed: 'local-fallback',
-        fallbackUsed: true,
+        text: 'Maaf kijiye ga, hamara styling studio is waqt masroof hai. Barah-e-karam dobara koshish karein.',
         timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
       };
-      setMessages((prev) => [...prev, fallbackMsg]);
+      setMessages((prev) => [...prev, retryMsg]);
       triggerHaptic('error');
     } finally {
       setLoading(false);
@@ -230,10 +211,6 @@ export const GeminiChatbotModal: React.FC<Props> = ({
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="font-display text-base font-bold text-white">Trends &amp; Vision Stylist</h3>
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-semibold text-emerald-300 border border-emerald-500/30">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                  Personal Stylist Online
-                </span>
               </div>
               <p className="text-[11px] text-slate-400">
                 Live Couture Intelligence, Search, Google Maps &amp; Up to 4 Photo Uploads
@@ -409,11 +386,7 @@ export const GeminiChatbotModal: React.FC<Props> = ({
           {loading && (
             <div className="flex items-center gap-2 rounded-xl bg-slate-800/70 border border-slate-700 p-3 max-w-[70%] text-slate-300 text-xs">
               <RefreshCw size={13} className="animate-spin text-purple-400" />
-              <span>
-                {role === 'places'
-                  ? 'Finding verified boutiques & tailors on Google Maps...'
-                  : 'PersonaGroom Multi-AI is analyzing...'}
-              </span>
+              <span>Crafting your look...</span>
             </div>
           )}
 

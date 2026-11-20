@@ -31,7 +31,11 @@ import {
   callGroqChatCompletion,
   verifyAndRefineWithGroq,
   runGroqConsultFallback,
+  callOpenRouterChatCompletion,
+  runOpenRouterConsultFallback,
   generateImageWithHuggingFace,
+  generateImageWithCloudflare,
+  generateImageWithGemini,
   generateGeminiWithRetry,
   getConsultResponseSchema,
 } from './server/multiAiOrchestrator';
@@ -503,6 +507,8 @@ app.post('/api/agent/consult', async (req, res) => {
     category = 'festive',
     stylePreference = 'traditional',
     season = 'festive',
+    skinTone = 'auto',
+    budgetTier = 'auto',
     image,
     images,
     history = [],
@@ -604,11 +610,12 @@ app.post('/api/agent/consult', async (req, res) => {
   const executeConsultation = async () => {
     const hasGemini = Boolean(process.env.GEMINI_API_KEY?.trim());
     const hasGroq = Boolean(process.env.GROQ_API_KEY?.trim());
+    const hasOpenRouter = Boolean(process.env.OPENROUTER_API_KEY?.trim());
 
-    if (!hasGemini && !hasGroq) {
+    if (!hasGemini && !hasGroq && !hasOpenRouter) {
       return {
         __status: 503,
-        error: 'No AI provider keys configured on server. Falling back to built-in fashion intelligence.',
+        error: 'Unable to craft your look right now. Please try again shortly.',
         useFallback: true,
       };
     }
@@ -709,6 +716,8 @@ When images are uploaded, populate BOTH:
 USER PROFILE DEFAULTS:
 - Requested Gender Button: "${gender}" (Resolved: "${autoContext.resolvedGender}")
 - Requested Age Button: "${ageGroup}" (Resolved: "${autoContext.resolvedAge}")
+- Selected / Detected Skin Tone: "${skinTone}"
+- Selected / Detected PKR Budget Tier: "${budgetTier}"
 - Style Mood: ${STYLE_DESCRIPTIONS[stylePreference] || stylePreference}
 - Season: ${season.toUpperCase()} (${SEASON_FABRIC_GUIDES[season] || SEASON_FABRIC_GUIDES.festive})
 ${wardrobeInventoryBlock}
@@ -752,9 +761,9 @@ IMAGE SEARCH VS IMAGE GENERATION:
     const userMessageContent = hasImage
       ? `User Message: "${safePrompt || 'Please inspect my attached photos and give me honest styling & grooming feedback with 3-4 upgrade paths.'}"
 [MULTIMODAL CONTEXT: ${validatedImages.length} image(s) attached. Inspect every attached image carefully for colors, undertone, fabric texture/drape, fit, collar/hair/grooming, and unstitched suit cut if applicable.]
-Smart Context -> Intent: ${analysis.intent} | Format: ${analysis.requestedFormatMode} | Language: ${analysis.detectedLanguage} | Gender: ${autoContext.resolvedGender} | Age: ${autoContext.resolvedAge} | Occasion: ${autoContext.occasion} | Climate: ${autoContext.climate} | Budget: ${autoContext.budget} | Style: ${stylePreference}${detailHint}${formatRequirementHint}`
+Smart Context -> Intent: ${analysis.intent} | Format: ${analysis.requestedFormatMode} | Language: ${analysis.detectedLanguage} | Gender: ${autoContext.resolvedGender} | Age: ${autoContext.resolvedAge} | SkinTone: ${skinTone} | BudgetTier: ${budgetTier} | Occasion: ${autoContext.occasion} | Climate: ${autoContext.climate} | Budget: ${autoContext.budget} | Style: ${stylePreference}${detailHint}${formatRequirementHint}`
       : `User Message: "${safePrompt}"
-Smart Context -> Intent: ${analysis.intent} | Format: ${analysis.requestedFormatMode} | Language: ${analysis.detectedLanguage} | Gender: ${autoContext.resolvedGender} | Age: ${autoContext.resolvedAge} | Occasion: ${autoContext.occasion} | Climate: ${autoContext.climate} | Budget: ${autoContext.budget} | Style: ${stylePreference}${detailHint}${formatRequirementHint}${noPhotoAuditNote}`;
+Smart Context -> Intent: ${analysis.intent} | Format: ${analysis.requestedFormatMode} | Language: ${analysis.detectedLanguage} | Gender: ${autoContext.resolvedGender} | Age: ${autoContext.resolvedAge} | SkinTone: ${skinTone} | BudgetTier: ${budgetTier} | Occasion: ${autoContext.occasion} | Climate: ${autoContext.climate} | Budget: ${autoContext.budget} | Style: ${stylePreference}${detailHint}${formatRequirementHint}${noPhotoAuditNote}`;
 
     const currentParts: any[] = [];
     for (const img of validatedImages) {
@@ -783,7 +792,7 @@ Smart Context -> Intent: ${analysis.intent} | Format: ${analysis.requestedFormat
     let parsed: any = null;
     let lastError: any = null;
     let groundingSources: Array<{ title: string; url: string }> = [];
-    let providerUsed: 'gemini' | 'groq' = 'gemini';
+    let providerUsed: 'gemini' | 'groq' | 'huggingface' | 'local-fallback' = 'gemini';
     let modelUsed: string = hasImage ? MODELS_CONFIG.vision : MODELS_CONFIG.text;
     let fallbackUsed = false;
 
@@ -851,15 +860,21 @@ Smart Context -> Intent: ${analysis.intent} | Format: ${analysis.requestedFormat
       return false;
     };
 
-    // 1. Primary Execution on Gemini (Free Tier)
-    if (hasGemini) {
+    const requestedTier = String(req.body?.attemptTier || 'primary');
+
+    // 1. Primary Execution on Gemini (skip if client already hit backup tier after Gemini failure)
+    if (hasGemini && requestedTier !== 'secondary_provider') {
       const primaryModel = hasImage ? MODELS_CONFIG.vision : MODELS_CONFIG.text;
       const fallbackModels = hasImage ? MODELS_CONFIG.visionFallback : MODELS_CONFIG.textFallback;
-      const modelsToTry = getOrderedModels([
-        primaryModel,
-        ...(isModelRateLimited(getLastSuccessfulModel()) ? [] : [getLastSuccessfulModel()]),
-        ...fallbackModels,
-      ]);
+      const orderedPool =
+        requestedTier === 'backup_gemini'
+          ? [...fallbackModels, primaryModel]
+          : [
+              primaryModel,
+              ...(isModelRateLimited(getLastSuccessfulModel()) ? [] : [getLastSuccessfulModel()]),
+              ...fallbackModels,
+            ];
+      const modelsToTry = getOrderedModels(orderedPool);
 
       for (let i = 0; i < modelsToTry.length; i++) {
         const m = modelsToTry[i];
@@ -870,7 +885,7 @@ Smart Context -> Intent: ${analysis.intent} | Format: ${analysis.requestedFormat
       }
     }
 
-    // 2. Automatic Cross-Provider Fallback to Groq (Llama 3.3 70B / Llama 3.1 8B / Llama 4 Scout Vision)
+    // 2. Silent Cross-Provider Fallback to Groq (Llama 3.3 70B / Llama 3.1 8B / Llama 4 Scout Vision)
     if (!parsed && hasGroq) {
       const groqRes = await runGroqConsultFallback({
         systemInstruction,
@@ -887,8 +902,24 @@ Smart Context -> Intent: ${analysis.intent} | Format: ${analysis.requestedFormat
       }
     }
 
+    // 3. Silent Cross-Provider Fallback to OpenRouter Free Tier (if configured)
+    if (!parsed && hasOpenRouter) {
+      const orRes = await runOpenRouterConsultFallback({
+        systemInstruction,
+        userMessageContent,
+        history,
+        images: validatedImages,
+      });
+      if (orRes) {
+        parsed = orRes.parsed;
+        providerUsed = 'local-fallback';
+        modelUsed = orRes.modelUsed;
+        fallbackUsed = true;
+      }
+    }
+
     if (!parsed) {
-      throw lastError || new Error('All configured AI models temporarily unavailable');
+      throw lastError || new Error('Styling studio temporarily busy. Please try again in a moment.');
     }
 
     // Normalize responseType cleanly (preserve curatedOptions if returned, keep pure grooming routines clean)
@@ -1331,8 +1362,8 @@ Smart Context -> Intent: ${analysis.intent} | Format: ${analysis.requestedFormat
     return res.json(result);
   } catch (error: any) {
     console.error('Multi-AI Consult Error:', error?.message || error);
-    return res.status(500).json({
-      error: error?.message || 'Error generating AI styling consultation',
+    return res.status(503).json({
+      error: 'Unable to craft your styling consultation right now. Please try again.',
       useFallback: true,
     });
   }
@@ -1963,7 +1994,99 @@ app.post('/api/agent/tts', async (req, res) => {
   }
 });
 
-// Token-Gated AI Outfit Image Generation (Requires HF_API_TOKEN; never fakes raster AI or uses paid Gemini)
+// Free-Tier Multi-Provider Image Generation & Editing
+// Tier 1 ('gemini'): gemini-2.5-flash-image via server-side GEMINI_API_KEY
+// Tier 2 ('optional_keys'): HF_API_TOKEN (FLUX.1-schnell) -> Cloudflare Workers AI
+app.post('/api/agent/free-image', async (req, res) => {
+  try {
+    const {
+      tier = 'all',
+      prompt,
+      baseImage,
+      editInstruction,
+      advice,
+      gender = 'men',
+      stylePreference = 'traditional',
+    } = req.body || {};
+
+    let validatedBaseImage: ValidatedImageInput | undefined;
+    if (baseImage) {
+      const validation = validateAndNormalizeImages(baseImage);
+      if (validation.error) {
+        return res.status(400).json({ success: false, error: validation.error });
+      }
+      validatedBaseImage = validation.images[0];
+    }
+
+    const combinedPrompt = sanitizeFashionImagePrompt(
+      `${prompt || ''} ${advice?.top || ''} ${advice?.bottom || ''} ${stylePreference}`,
+      gender,
+      advice?.category
+    );
+
+    // Priority 1: Gemini Free-Tier Image Generation & Editing (Create + Edit)
+    if (tier === 'gemini' || tier === 'all') {
+      const geminiResult = await generateImageWithGemini({
+        prompt: combinedPrompt,
+        baseImage: validatedBaseImage,
+        editInstruction: typeof editInstruction === 'string' ? editInstruction : undefined,
+      });
+      if (geminiResult.generated && geminiResult.imageUrl) {
+        return res.json({
+          imageUrl: geminiResult.imageUrl,
+          fallbackUrl: geminiResult.imageUrl,
+          prompt: combinedPrompt,
+          caption: validatedBaseImage ? 'Edited Studio Look' : 'Bespoke Studio Look',
+          isAiGenerated: true,
+          status: 'generated',
+          success: true,
+        });
+      }
+    }
+
+    // Priority 2: Optional Free Keys (Hugging Face FLUX.1-schnell -> Cloudflare Workers AI)
+    if (!validatedBaseImage && (tier === 'optional_keys' || tier === 'all')) {
+      const hfResult = await generateImageWithHuggingFace(combinedPrompt);
+      if (hfResult.generated && hfResult.imageUrl) {
+        return res.json({
+          imageUrl: hfResult.imageUrl,
+          fallbackUrl: hfResult.imageUrl,
+          prompt: combinedPrompt,
+          caption: 'Bespoke Studio Look',
+          isAiGenerated: true,
+          status: 'generated',
+          success: true,
+        });
+      }
+
+      const cfResult = await generateImageWithCloudflare(combinedPrompt);
+      if (cfResult.generated && cfResult.imageUrl) {
+        return res.json({
+          imageUrl: cfResult.imageUrl,
+          fallbackUrl: cfResult.imageUrl,
+          prompt: combinedPrompt,
+          caption: 'Bespoke Studio Look',
+          isAiGenerated: true,
+          status: 'generated',
+          success: true,
+        });
+      }
+    }
+
+    return res.status(503).json({
+      success: false,
+      isAiGenerated: false,
+      error: 'Atelier studio is busy for a moment—please tap Generate again in a few seconds',
+    });
+  } catch {
+    return res.status(500).json({
+      error: 'Atelier studio is busy for a moment—please tap Generate again in a few seconds',
+      success: false,
+    });
+  }
+});
+
+// Outfit Image Generation (Priority 1 Gemini -> Optional HF / Cloudflare free keys)
 app.post('/api/agent/generate-outfit-image', async (req, res) => {
   try {
     const { prompt, advice, gender = 'men', stylePreference = 'traditional' } = req.body || {};
@@ -1973,32 +2096,55 @@ app.post('/api/agent/generate-outfit-image', async (req, res) => {
       advice?.category
     );
 
-    const hfResult = await generateImageWithHuggingFace(combinedPrompt);
-    if (hfResult.generated && hfResult.imageUrl) {
+    const geminiResult = await generateImageWithGemini({ prompt: combinedPrompt });
+    if (geminiResult.generated && geminiResult.imageUrl) {
       return res.json({
-        imageUrl: hfResult.imageUrl,
-        fallbackUrl: hfResult.imageUrl,
+        imageUrl: geminiResult.imageUrl,
+        fallbackUrl: geminiResult.imageUrl,
         prompt: combinedPrompt,
-        caption: `HF Free AI Render (${hfResult.modelUsed})`,
-        modelUsed: hfResult.modelUsed,
-        providerUsed: 'huggingface',
+        caption: 'Bespoke Studio Look',
         isAiGenerated: true,
         status: 'generated',
         success: true,
       });
     }
 
-    return res.status(hfResult.status === 'token_required' ? 422 : 503).json({
+    const hfResult = await generateImageWithHuggingFace(combinedPrompt);
+    if (hfResult.generated && hfResult.imageUrl) {
+      return res.json({
+        imageUrl: hfResult.imageUrl,
+        fallbackUrl: hfResult.imageUrl,
+        prompt: combinedPrompt,
+        caption: 'Bespoke Studio Look',
+        isAiGenerated: true,
+        status: 'generated',
+        success: true,
+      });
+    }
+
+    const cfResult = await generateImageWithCloudflare(combinedPrompt);
+    if (cfResult.generated && cfResult.imageUrl) {
+      return res.json({
+        imageUrl: cfResult.imageUrl,
+        fallbackUrl: cfResult.imageUrl,
+        prompt: combinedPrompt,
+        caption: 'Bespoke Studio Look',
+        isAiGenerated: true,
+        status: 'generated',
+        success: true,
+      });
+    }
+
+    return res.status(503).json({
       success: false,
       isAiGenerated: false,
-      status: hfResult.status,
-      error: hfResult.note,
+      error: 'Atelier studio is busy for a moment—please tap Generate again in a few seconds',
       prompt: combinedPrompt,
     });
   } catch (error: any) {
     console.error('Outfit image generation error:', error?.message?.slice(0, 120) || error);
     return res.status(500).json({
-      error: 'Unable to generate outfit image right now.',
+      error: 'Atelier studio is busy for a moment—please tap Generate again in a few seconds',
       success: false,
     });
   }
@@ -2127,13 +2273,11 @@ app.post('/api/agent/chat', async (req, res) => {
 
     const hasGemini = Boolean(process.env.GEMINI_API_KEY?.trim());
     const hasGroq = Boolean(process.env.GROQ_API_KEY?.trim());
+    const hasOpenRouter = Boolean(process.env.OPENROUTER_API_KEY?.trim());
 
-    if (!hasGemini && !hasGroq) {
+    if (!hasGemini && !hasGroq && !hasOpenRouter) {
       return res.status(503).json({
-        error: 'No AI provider key configured on server.',
-        reply: 'PersonaGroom local standby: Please configure GEMINI_API_KEY or GROQ_API_KEY.',
-        modelUsed: 'local-fallback',
-        providerUsed: 'local-fallback',
+        error: 'Unable to craft a styling response right now. Please try again.',
       });
     }
 
@@ -2205,17 +2349,25 @@ User defaults: gender "${gender}", age "${AGE_LABELS[ageGroup] || ageGroup}", st
 
     let response: any = null;
     let actualModel = chosenModel;
-    let providerUsed: 'gemini' | 'groq' = 'gemini';
+    let providerUsed: 'gemini' | 'groq' | 'local-fallback' = 'gemini';
     let fallbackUsed = false;
     let reply = '';
     let verifiedBy: string | null = null;
+    const requestedTier = String(req.body?.attemptTier || 'primary');
 
-    if (hasGemini) {
-      const fallbackList = getOrderedModels([
-        chosenModel,
-        hasImages ? MODELS_CONFIG.vision : MODELS_CONFIG.text,
-        ...MODELS_CONFIG.textFallback,
-      ]);
+    if (hasGemini && requestedTier !== 'secondary_provider') {
+      const orderedPool =
+        requestedTier === 'backup_gemini'
+          ? [
+              ...MODELS_CONFIG.textFallback,
+              hasImages ? MODELS_CONFIG.vision : MODELS_CONFIG.text,
+            ]
+          : [
+              chosenModel,
+              hasImages ? MODELS_CONFIG.vision : MODELS_CONFIG.text,
+              ...MODELS_CONFIG.textFallback,
+            ];
+      const fallbackList = getOrderedModels(orderedPool);
 
       for (let i = 0; i < fallbackList.length; i++) {
         const modelToTry = fallbackList[i];
@@ -2244,33 +2396,33 @@ User defaults: gender "${gender}", age "${AGE_LABELS[ageGroup] || ageGroup}", st
       }
     }
 
-    // Automatic Groq Fallback for Trends Chat (supports text & multi-image vision!)
+    const externalMessages: Array<{ role: 'system' | 'user' | 'assistant'; content: any }> = [
+      { role: 'system', content: roleSystemInstruction },
+      ...messages.slice(-10).map((m: any, idx: number, arr: any[]) => {
+        const msgRole: 'user' | 'assistant' = m.role === 'assistant' || m.role === 'model' ? 'assistant' : 'user';
+        const txt = m.text || m.content || '';
+        if (idx === arr.length - 1 && hasImages && msgRole === 'user') {
+          return {
+            role: msgRole,
+            content: [
+              { type: 'text', text: txt || 'Please inspect my attached outfit photos.' },
+              ...validatedImages.map((im) => ({ type: 'image_url', image_url: { url: im.dataUrl } })),
+            ],
+          };
+        }
+        return { role: msgRole, content: txt };
+      }),
+    ];
+
+    // Automatic Groq Fallback
     if (!reply && hasGroq) {
       const groqModels = hasImages
         ? getOrderedModels([PROVIDERS_CONFIG.groq.vision])
         : getOrderedModels([PROVIDERS_CONFIG.groq.primaryText, PROVIDERS_CONFIG.groq.fastText]);
 
-      const groqMessages: Array<{ role: 'system' | 'user' | 'assistant'; content: any }> = [
-        { role: 'system', content: roleSystemInstruction },
-        ...messages.slice(-10).map((m: any, idx: number, arr: any[]) => {
-          const msgRole: 'user' | 'assistant' = m.role === 'assistant' || m.role === 'model' ? 'assistant' : 'user';
-          const txt = m.text || m.content || '';
-          if (idx === arr.length - 1 && hasImages && msgRole === 'user') {
-            return {
-              role: msgRole,
-              content: [
-                { type: 'text', text: txt || 'Please inspect my attached outfit photos.' },
-                ...validatedImages.map((im) => ({ type: 'image_url', image_url: { url: im.dataUrl } })),
-              ],
-            };
-          }
-          return { role: msgRole, content: txt };
-        }),
-      ];
-
       for (const gm of groqModels) {
         try {
-          reply = await callGroqChatCompletion({ model: gm, messages: groqMessages, temperature: 0.45 });
+          reply = await callGroqChatCompletion({ model: gm, messages: externalMessages, temperature: 0.45 });
           actualModel = gm;
           providerUsed = 'groq';
           fallbackUsed = hasGemini;
@@ -2281,8 +2433,28 @@ User defaults: gender "${gender}", age "${AGE_LABELS[ageGroup] || ageGroup}", st
       }
     }
 
+    // Automatic OpenRouter Free Fallback
+    if (!reply && hasOpenRouter) {
+      const orModels = getOrderedModels([...PROVIDERS_CONFIG.openrouter.models]);
+      for (const orm of orModels) {
+        try {
+          reply = await callOpenRouterChatCompletion({
+            model: orm,
+            messages: externalMessages,
+            temperature: 0.45,
+          });
+          actualModel = orm;
+          providerUsed = 'local-fallback';
+          fallbackUsed = true;
+          break;
+        } catch (orErr: any) {
+          handleModelError('Chat OpenRouter Fallback', orm, orErr);
+        }
+      }
+    }
+
     if (!reply) {
-      throw new Error('All chat models failed to produce response');
+      throw new Error('All chat models temporarily unavailable');
     }
 
     const candidate = response?.candidates?.[0];
@@ -2329,8 +2501,8 @@ User defaults: gender "${gender}", age "${AGE_LABELS[ageGroup] || ageGroup}", st
     });
   } catch (error: any) {
     console.error('Multi-AI Chat error:', error?.message || error);
-    return res.status(500).json({
-      error: error?.message || 'Unable to generate chat response right now. Please try again.',
+    return res.status(503).json({
+      error: 'Unable to craft a styling reply right now. Please try again.',
     });
   }
 });
@@ -2434,6 +2606,333 @@ app.post('/api/agent/places', async (req, res) => {
       searchUrl,
       fallbackUsed: true,
     });
+  }
+});
+
+// -------------------------------------------------------------
+// 1c. Weekly Pakistani Wedding & Seasonal Fashion Trends (Google Search Grounded)
+// -------------------------------------------------------------
+const weeklyTrendsCache = new Map<string, { timestamp: number; data: any }>();
+const WEEKLY_TRENDS_CACHE_TTL_MS = 20 * 60 * 1000;
+
+function buildCuratedPakistaniTrends(season: string, dateLabel: string) {
+  return {
+    weekLabel: `${dateLabel} Couture Edit`,
+    headline: 'Pakistani couture pairs jewel heritage shades with crisp luminous neutrals.',
+    weddingColors: [
+      {
+        name: 'Deep Maroon & Antique Gold',
+        hex: '#7A1C24',
+        occasion: 'Barat',
+        fabric: 'Raw Silk / Velvet',
+        pairing: 'Antique zardozi accents, tan leather khussa & oud fragrance',
+      },
+      {
+        name: 'Royal Emerald & Champagne',
+        hex: '#064E3B',
+        occasion: 'Walima / Nikkah',
+        fabric: 'Jamawar / Organza',
+        pairing: 'Champagne tissue accents, brushed brass hardware & suede loafers',
+      },
+      {
+        name: 'Burnt Terracotta & Rust',
+        hex: '#B45309',
+        occasion: 'Mehndi / Dholki',
+        fabric: 'Cotton Karandi / Raw Silk',
+        pairing: 'Handwoven shawl, earthy leather Peshawari chappal & saffron amber',
+      },
+      {
+        name: 'Plum & Silver Zari',
+        hex: '#581C87',
+        occasion: 'Evening Reception',
+        fabric: 'Velvet / Katan Silk',
+        pairing: 'Silver tilla trim, pearl studs & dark espresso dress shoes',
+      },
+      {
+        name: 'Ivory Pearl & Rose Gold',
+        hex: '#F5F0E6',
+        occasion: 'Daytime Nikkah',
+        fabric: 'Boski / Tissue Silk',
+        pairing: 'Rose-gold watch, ivory churidar & white musk attar',
+      },
+    ],
+    seasonalColors: [
+      {
+        name: 'Powder Blue & Crisp White',
+        hex: '#93C5FD',
+        occasion: 'Daytime Smart',
+        fabric: 'Swiss Lawn / Giza Cotton',
+        pairing: 'Tan suede loafers, silver dial watch & bergamot mist',
+      },
+      {
+        name: 'Olive Sage & Sand',
+        hex: '#4D7C0F',
+        occasion: 'Uni & Smart Casual',
+        fabric: 'Wash & Wear / Linen',
+        pairing: 'Sandstone chinos or shalwar with matte brown moccasins',
+      },
+      {
+        name: 'Charcoal Slate & Espresso',
+        hex: '#334155',
+        occasion: 'Corporate / Evening',
+        fabric: 'Karandi / Tropical Wool',
+        pairing: 'Espresso Chelsea boots, leather belt & cedarwood scent',
+      },
+      {
+        name: 'Mustard Ochre & Cream',
+        hex: '#D97706',
+        occasion: 'Daytime Festive',
+        fabric: 'Textured Cotton / Khaddar',
+        pairing: 'Cream straight trouser, handcrafted khussa & warm spices',
+      },
+      {
+        name: 'Classic Midnight Navy',
+        hex: '#1E3A8A',
+        occasion: 'Formal & Jummah',
+        fabric: 'Boski / Fine Suiting',
+        pairing: 'Crisp pocket square, cognac oxfords & clean taper fit',
+      },
+    ],
+    editorialInsights: [
+      'Clean matte textures with tonal resham and restrained antique gold borders define current Lahore & Karachi runways.',
+      'Tailored mandarin ban collars paired with crisp ankle-length trousers keep both festive and seasonal looks sharp.',
+    ],
+    sources: [],
+    searchQueries: [],
+    season,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function parseTrendJsonSafely(rawText: string): any {
+  const direct = extractJsonFromText(rawText);
+  if (direct && (Array.isArray(direct.weddingColors) || Array.isArray(direct.seasonalColors))) {
+    return direct;
+  }
+  const regexMatch = (rawText || '').match(/\{[\s\S]*\}|\[[\s\S]*\]/);
+  if (regexMatch) {
+    try {
+      const candidate = JSON.parse(regexMatch[0]);
+      if (Array.isArray(candidate)) {
+        return { weddingColors: candidate.slice(0, 5), seasonalColors: [] };
+      }
+      return candidate;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+app.post('/api/agent/weekly-trends', async (req, res) => {
+  const now = new Date();
+  const currentDateLabel = now.toLocaleDateString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+  const { season = 'festive', gender = 'auto', forceRefresh = false } = req.body || {};
+  const safeSeason = ['summer', 'winter', 'monsoon', 'festive'].includes(String(season))
+    ? String(season)
+    : 'festive';
+  const safeGender = ['auto', 'men', 'women', 'unisex'].includes(String(gender))
+    ? String(gender)
+    : 'auto';
+
+  const weekKey = `${now.getUTCFullYear()}-W${Math.ceil(
+    ((now.getTime() - Date.UTC(now.getUTCFullYear(), 0, 1)) / 86400000 + 1) / 7
+  )}|${safeSeason}|${safeGender}`;
+
+  try {
+    if (!forceRefresh) {
+      const cached = weeklyTrendsCache.get(weekKey);
+      if (cached && Date.now() - cached.timestamp < WEEKLY_TRENDS_CACHE_TTL_MS) {
+        return res.json({ ...cached.data, fromCache: true });
+      }
+    }
+
+    const apiKey = process.env.GEMINI_API_KEY?.trim();
+    if (!apiKey || apiKey.length < 6) {
+      const fallback = buildCuratedPakistaniTrends(safeSeason, currentDateLabel);
+      return res.json(fallback);
+    }
+
+    const seasonContext =
+      safeSeason === 'winter'
+        ? 'Winter Festive, Khaddar, Karandi, Shawl & Velvet season'
+        : safeSeason === 'summer'
+        ? 'Summer Lawn, Linen, Boski & Cotton season'
+        : safeSeason === 'monsoon'
+        ? 'Monsoon Wash & Wear, Crinkle & Light Breeze season'
+        : 'Festive Couture, Raw Silk, Organza & Banarsi wedding season';
+
+    const genderFocus =
+      safeGender === 'men'
+        ? 'menswear (sherwanis, prince coats, waistcoats, kurtas, shawls)'
+        : safeGender === 'women'
+        ? 'womenswear (bridal lehengas, anarkalis, ghararas, festive pret, sarees)'
+        : 'both Pakistani menswear & womenswear high fashion';
+
+    const promptText = `Search the latest high-fashion Pakistani bridal, wedding, and seasonal couture trend coverage for ${currentDateLabel}.
+Focus on:
+1) Trending Pakistani Wedding Colors right now (Barat, Walima, Mehndi, Nikkah runways, Lahore & Karachi couture houses).
+2) Trending Seasonal Colors right now for ${seasonContext} tailored to ${genderFocus}.
+
+Respond ONLY with strict valid JSON matching this exact structure (no markdown code fences or extra chatter):
+{
+  "weekLabel": "Short week/month edit title e.g. Mid-Nov Bridal & Winter Edit",
+  "headline": "One sharp 12-18 word high-fashion editorial summary of this week's direction",
+  "weddingColors": [
+    {
+      "name": "Refined Fashion Shade Name",
+      "hex": "#RRGGBB",
+      "occasion": "Barat | Walima | Mehndi | Nikkah",
+      "fabric": "Key Fabric e.g. Tissue Silk / Dabka Velvet",
+      "pairing": "Concise 8-14 word styling & accessory pairing note"
+    }
+  ],
+  "seasonalColors": [
+    {
+      "name": "Refined Fashion Shade Name",
+      "hex": "#RRGGBB",
+      "occasion": "Daytime Festive | Executive | Smart Casual",
+      "fabric": "Key Fabric e.g. Karandi / Lawn / Raw Silk",
+      "pairing": "Concise 8-14 word styling & accessory pairing note"
+    }
+  ],
+  "editorialInsights": [
+    "High-fashion takeaway #1 grounded in current designer collections or color movements",
+    "High-fashion takeaway #2 grounded in current silhouettes, zardozi/embroidery, or tailoring details"
+  ]
+}
+Provide 5 items in weddingColors, 5 items in seasonalColors, and 2 items in editorialInsights.`;
+
+    const candidates = getOrderedModels(['gemini-4-hydrogen', 'gemini-3.1-flash-lite']);
+    let response: any = null;
+    let modelUsed = candidates[0] || 'gemini-4-hydrogen';
+
+    // Step 1: Try Google Search Grounding
+    for (const candidateModel of candidates) {
+      try {
+        response = await generateGeminiWithRetry(
+          ai,
+          {
+            model: candidateModel,
+            contents: promptText,
+            config: {
+              tools: [{ googleSearch: {} }],
+              systemInstruction:
+                'You are PersonaGroomAI Luxury Fashion Editor covering Lahore, Karachi & Islamabad haute couture and South Asian bridal/seasonal fashion. Always ground answers using Google Search and return pure JSON.',
+            },
+          },
+          22000,
+          0
+        );
+        if (response?.text) {
+          modelUsed = candidateModel;
+          break;
+        }
+      } catch (err: any) {
+        if (candidateModel === 'gemini-4-hydrogen' || !isQuotaOrRateLimitError(err)) {
+          handleModelError('Weekly Trends Search Grounding', candidateModel, err);
+        }
+      }
+    }
+
+    let parsed = parseTrendJsonSafely((response?.text || '').trim());
+
+    // Step 2: Silent Retry without Google Search Grounding if grounded search failed or returned prose
+    if (!parsed || (!Array.isArray(parsed.weddingColors) && !Array.isArray(parsed.seasonalColors))) {
+      for (const candidateModel of getOrderedModels(['gemini-3.1-flash-lite', 'gemini-4-hydrogen'])) {
+        try {
+          const directResp = await generateGeminiWithRetry(
+            ai,
+            {
+              model: candidateModel,
+              contents: promptText,
+              config: {
+                responseMimeType: 'application/json',
+                systemInstruction:
+                  'You are PersonaGroomAI Luxury Fashion Editor covering Pakistani bridal & seasonal couture. Return ONLY valid JSON matching the requested schema.',
+              },
+            },
+            18000,
+            0
+          );
+          const directParsed = parseTrendJsonSafely((directResp?.text || '').trim());
+          if (directParsed && (Array.isArray(directParsed.weddingColors) || Array.isArray(directParsed.seasonalColors))) {
+            parsed = directParsed;
+            modelUsed = candidateModel;
+            break;
+          }
+        } catch (directErr: any) {
+          handleModelError('Weekly Trends Direct Retry', candidateModel, directErr);
+        }
+      }
+    }
+
+    // Step 3: Curated Pakistani Fashion Palette Fallback if both live calls fail
+    if (!parsed || (!Array.isArray(parsed.weddingColors) && !Array.isArray(parsed.seasonalColors))) {
+      const curated = buildCuratedPakistaniTrends(safeSeason, currentDateLabel);
+      weeklyTrendsCache.set(weekKey, { timestamp: Date.now(), data: curated });
+      return res.json(curated);
+    }
+
+    const normalizeSwatchList = (list: any[], fallbackList: any[]) => {
+      const sourceArr = Array.isArray(list) && list.length > 0 ? list : fallbackList;
+      return sourceArr.slice(0, 5).map((item: any, idx: number) => {
+        const fb = fallbackList[idx % fallbackList.length];
+        const rawHex = String(item?.hex || '').trim();
+        const validHex = /^#[0-9A-Fa-f]{6}$/.test(rawHex) ? rawHex : fb.hex;
+        return {
+          name: String(item?.name || fb.name).trim(),
+          hex: validHex,
+          occasion: String(item?.occasion || fb.occasion).trim(),
+          fabric: String(item?.fabric || fb.fabric).trim(),
+          pairing: String(item?.pairing || fb.pairing).trim(),
+        };
+      });
+    };
+
+    const curatedDefaults = buildCuratedPakistaniTrends(safeSeason, currentDateLabel);
+    const groundingMetadata = response?.candidates?.[0]?.groundingMetadata;
+    const rawChunks = groundingMetadata?.groundingChunks || [];
+    const seenUrls = new Set<string>();
+    const sources: Array<{ title: string; url: string }> = [];
+    for (const chunk of rawChunks) {
+      const uri = chunk?.web?.uri;
+      if (uri && !seenUrls.has(uri)) {
+        seenUrls.add(uri);
+        sources.push({
+          title: String(chunk?.web?.title || 'Fashion Editorial Reference'),
+          url: String(uri),
+        });
+      }
+      if (sources.length >= 4) break;
+    }
+
+    const payload = {
+      weekLabel: String(parsed.weekLabel || curatedDefaults.weekLabel).trim(),
+      headline: String(parsed.headline || curatedDefaults.headline).trim(),
+      weddingColors: normalizeSwatchList(parsed.weddingColors, curatedDefaults.weddingColors),
+      seasonalColors: normalizeSwatchList(parsed.seasonalColors, curatedDefaults.seasonalColors),
+      editorialInsights:
+        Array.isArray(parsed.editorialInsights) && parsed.editorialInsights.length > 0
+          ? parsed.editorialInsights.map((s: any) => String(s || '').trim()).filter(Boolean).slice(0, 3)
+          : curatedDefaults.editorialInsights,
+      sources,
+      searchQueries: (groundingMetadata?.webSearchQueries || []).slice(0, 3),
+      season: safeSeason,
+      updatedAt: now.toISOString(),
+    };
+
+    weeklyTrendsCache.set(weekKey, { timestamp: Date.now(), data: payload });
+    setLastSuccessfulModel(modelUsed);
+    return res.json(payload);
+  } catch {
+    const curated = buildCuratedPakistaniTrends(safeSeason, currentDateLabel);
+    weeklyTrendsCache.set(weekKey, { timestamp: Date.now(), data: curated });
+    return res.json(curated);
   }
 });
 
@@ -2989,9 +3488,7 @@ Analyze the photo thoroughly across all 6 required dimensions and return ONLY va
       }
 
       const errorObj: any = new Error(
-        hitQuota
-          ? 'Free-tier Gemini Vision daily or per-minute limit reached. Please wait a minute and tap Retry.'
-          : lastErrorMsg || 'Gemini AI image analysis is temporarily unavailable. Please retry.'
+        'Unable to complete your outfit analysis right now. Please try again in a moment.'
       );
       errorObj.quotaExhausted = hitQuota;
       throw errorObj;
@@ -3008,9 +3505,8 @@ Analyze the photo thoroughly across all 6 required dimensions and return ONLY va
     const quota = Boolean(err?.quotaExhausted || isQuotaOrRateLimitError(err));
     const status = quota ? 429 : 502;
     return res.status(status).json({
-      error: err?.message || 'Unable to analyze live camera photo right now.',
+      error: 'Unable to complete your outfit analysis right now. Please try again in a moment.',
       quotaExhausted: quota,
-      cooldowns: getActiveCooldowns(),
     });
   }
 });

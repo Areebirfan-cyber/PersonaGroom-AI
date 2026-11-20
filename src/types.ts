@@ -3,6 +3,10 @@ export type Language = 'en' | 'roman' | 'ur' | 'hi';
 export type Gender = 'auto' | 'men' | 'women' | 'unisex';
 export type AgeGroup = 'auto' | 'teen' | 'uni' | 'pro' | 'mature';
 export type StylePreference = 'traditional' | 'minimalist' | 'fusion' | 'luxury';
+export type StyleSelection = 'auto' | StylePreference;
+export type SkinToneId = 'auto' | 'fair_cool' | 'wheatish_medium' | 'warm_olive' | 'deep_dusky';
+export type BudgetTierId = 'auto' | 'under_5k' | '5k_15k' | '15k_35k' | 'luxury_35k';
+export type AdaptiveProfileField = 'gender' | 'skinTone' | 'budgetTier' | 'styleSelection';
 export type Season = 'summer' | 'winter' | 'monsoon' | 'festive';
 export type SeasonOccasionFilter = 'all' | 'summer_humid' | 'winter_festive' | 'wedding_season' | 'uni_daily';
 export type FormatMode =
@@ -147,6 +151,17 @@ export interface StylingAdvice {
     rows: string[][];
   };
   liveCameraAnalysis?: LiveCameraOutfitAnalysis;
+  adaptiveIntake?: AdaptiveIntakePrompt;
+}
+
+export interface AdaptiveIntakePrompt {
+  originalPrompt: string;
+  missingFields: AdaptiveProfileField[];
+  selectedGender?: 'men' | 'women';
+  selectedSkinTone?: Exclude<SkinToneId, 'auto'>;
+  selectedBudgetTier?: Exclude<BudgetTierId, 'auto'>;
+  selectedStyleSelection?: StylePreference;
+  completed?: boolean;
 }
 
 export interface LiveCameraOutfitAnalysis {

@@ -359,7 +359,7 @@ export function buildTryOnCatalogWithUserData(
     return {
       id: `ai_alt_${idx}_${alt.title.toLowerCase().replace(/[^a-z0-9]/g, '_').slice(0, 24)}`,
       title: alt.title,
-      subtitle: alt.styleTag || 'Gemini Live Stylist Recommendation',
+      subtitle: alt.styleTag || 'Live Stylist Recommendation',
       category: 'festive',
       gender: inferredGender,
       silhouette: inferSilhouetteFromText(`${alt.title} ${alt.top} ${alt.bottom}`, inferredGender),

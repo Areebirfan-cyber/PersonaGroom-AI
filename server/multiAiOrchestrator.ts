@@ -45,6 +45,7 @@ export const PROVIDERS_CONFIG = {
     visionFallback: ['gemini-4-hydrogen'],
     tts: 'gemini-3.8-flash-tts',
     ttsFallback: ['gemini-3.8-flash-lite-tts'],
+    image: 'gemini-2.5-flash-image',
   },
   groq: {
     endpoint: 'https://api.groq.com/openai/v1/chat/completions',
@@ -55,6 +56,17 @@ export const PROVIDERS_CONFIG = {
   huggingface: {
     routerImageUrl: 'https://router.huggingface.co/hf-inference/models/black-forest-labs/FLUX.1-schnell',
     imageModel: 'black-forest-labs/FLUX.1-schnell',
+  },
+  openrouter: {
+    endpoint: 'https://openrouter.ai/api/v1/chat/completions',
+    models: [
+      'meta-llama/llama-3.3-70b-instruct:free',
+      'google/gemma-3-27b-it:free',
+      'openrouter/free',
+    ],
+  },
+  cloudflare: {
+    imageModel: '@cf/black-forest-labs/flux-1-schnell',
   },
 } as const;
 
@@ -965,8 +977,273 @@ export async function generateImageWithHuggingFace(prompt: string): Promise<{
     return {
       generated: false,
       status: 'failed',
-      note: 'Unable to reach Hugging Face image router cleanly right now.',
+      note: 'Unable to reach image provider right now.',
     };
+  }
+}
+
+// =========================================================
+// Server-Side OpenRouter Free-Tier Silent Failover
+// =========================================================
+export async function callOpenRouterChatCompletion(params: {
+  model: string;
+  messages: Array<{ role: 'system' | 'user' | 'assistant'; content: any }>;
+  temperature?: number;
+  maxTokens?: number;
+  jsonMode?: boolean;
+  timeoutMs?: number;
+}): Promise<string> {
+  const apiKey = process.env.OPENROUTER_API_KEY?.trim();
+  if (!apiKey) throw new Error('OPENROUTER_API_KEY missing');
+
+  const body: any = {
+    model: params.model,
+    messages: params.messages,
+    temperature: params.temperature ?? 0.4,
+    max_tokens: params.maxTokens ?? 2200,
+  };
+  if (params.jsonMode) {
+    body.response_format = { type: 'json_object' };
+  }
+
+  const resp = await fetch(PROVIDERS_CONFIG.openrouter.endpoint, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+      'HTTP-Referer': process.env.APP_URL || 'https://personagroom.ai',
+      'X-Title': 'PersonaGroom AI',
+    },
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(params.timeoutMs ?? 20000),
+  });
+
+  if (!resp.ok) {
+    const errText = await resp.text().catch(() => '');
+    const err: any = new Error(`OpenRouter HTTP ${resp.status}: ${errText.slice(0, 180)}`);
+    err.status = resp.status;
+    throw err;
+  }
+
+  const data: any = await resp.json();
+  const content = data?.choices?.[0]?.message?.content;
+  if (!content || typeof content !== 'string') {
+    throw new Error('OpenRouter returned empty content');
+  }
+  return content;
+}
+
+export async function runOpenRouterConsultFallback(params: {
+  systemInstruction: string;
+  userMessageContent: string;
+  history: any[];
+  images: ValidatedImageInput[];
+}): Promise<{ parsed: any; modelUsed: string } | null> {
+  const apiKey = process.env.OPENROUTER_API_KEY?.trim();
+  if (!apiKey) return null;
+
+  const hasImages = params.images.length > 0;
+  const openRouterMessages: Array<{ role: 'system' | 'user' | 'assistant'; content: any }> = [
+    { role: 'system', content: `${params.systemInstruction}\n\nSTRICT OUTPUT: Return ONLY valid JSON matching the requested schema.` },
+  ];
+
+  for (const h of params.history.slice(-6)) {
+    const txt = String(h?.text || '').trim();
+    if (!txt) continue;
+    openRouterMessages.push({
+      role: h.role === 'user' ? 'user' : 'assistant',
+      content: txt,
+    });
+  }
+
+  if (hasImages) {
+    openRouterMessages.push({
+      role: 'user',
+      content: [
+        { type: 'text', text: params.userMessageContent },
+        ...params.images.map((im) => ({
+          type: 'image_url',
+          image_url: { url: im.dataUrl },
+        })),
+      ],
+    });
+  } else {
+    openRouterMessages.push({ role: 'user', content: params.userMessageContent });
+  }
+
+  const candidates = getOrderedModels([...PROVIDERS_CONFIG.openrouter.models]);
+  for (const modelName of candidates) {
+    if (isModelRateLimited(modelName)) continue;
+    try {
+      const raw = await callOpenRouterChatCompletion({
+        model: modelName,
+        messages: openRouterMessages,
+        jsonMode: !hasImages,
+        temperature: 0.4,
+        maxTokens: 2500,
+        timeoutMs: 22000,
+      });
+      const extracted = extractJsonFromText(raw);
+      if (extracted && extracted.intro) {
+        return { parsed: extracted, modelUsed: modelName };
+      }
+    } catch (err: any) {
+      handleModelError('OpenRouter Consult Fallback', modelName, err);
+    }
+  }
+  return null;
+}
+
+// =========================================================
+// Server-Side Cloudflare Workers AI Free-Tier Image Gen
+// =========================================================
+export async function generateImageWithCloudflare(prompt: string): Promise<{
+  generated: boolean;
+  imageUrl?: string;
+  modelUsed?: string;
+}> {
+  const accountId = process.env.CLOUDFLARE_ACCOUNT_ID?.trim();
+  const apiToken = process.env.CLOUDFLARE_API_TOKEN?.trim();
+  if (!accountId || !apiToken) {
+    return { generated: false };
+  }
+
+  const cleanPrompt = (prompt || 'Pakistani couture fashion studio editorial photography')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 450);
+
+  try {
+    const resp = await fetch(
+      `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(accountId)}/ai/run/${PROVIDERS_CONFIG.cloudflare.imageModel}`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          prompt: cleanPrompt,
+          steps: 4,
+        }),
+        signal: AbortSignal.timeout(25000),
+      }
+    );
+
+    if (!resp.ok) {
+      return { generated: false };
+    }
+
+    const contentType = (resp.headers.get('content-type') || '').toLowerCase();
+    if (contentType.includes('application/json')) {
+      const data: any = await resp.json().catch(() => null);
+      const b64Img = data?.result?.image;
+      if (b64Img && typeof b64Img === 'string') {
+        return {
+          generated: true,
+          imageUrl: b64Img.startsWith('data:') ? b64Img : `data:image/png;base64,${b64Img}`,
+          modelUsed: PROVIDERS_CONFIG.cloudflare.imageModel,
+        };
+      }
+      return { generated: false };
+    }
+
+    if (contentType.startsWith('image/')) {
+      const arrBuf = await resp.arrayBuffer();
+      const b64 = Buffer.from(arrBuf).toString('base64');
+      return {
+        generated: true,
+        imageUrl: `data:${contentType.split(';')[0]};base64,${b64}`,
+        modelUsed: PROVIDERS_CONFIG.cloudflare.imageModel,
+      };
+    }
+
+    return { generated: false };
+  } catch {
+    return { generated: false };
+  }
+}
+
+// =========================================================
+// Server-Side Priority 1: Gemini Free-Tier Image Generation & Editing
+// =========================================================
+export async function generateImageWithGemini(params: {
+  prompt: string;
+  baseImage?: ValidatedImageInput;
+  editInstruction?: string;
+}): Promise<{
+  generated: boolean;
+  imageUrl?: string;
+  modelUsed?: string;
+}> {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  const modelName = PROVIDERS_CONFIG.gemini.image;
+  if (!apiKey || isModelRateLimited(modelName)) {
+    return { generated: false };
+  }
+
+  const ai = new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+
+  const parts: any[] = [];
+  if (params.baseImage) {
+    parts.push({
+      inlineData: {
+        mimeType: params.baseImage.mimeType,
+        data: params.baseImage.base64Data,
+      },
+    });
+    const safeInstr = (params.editInstruction || params.prompt || 'Enhance garment color and embroidery details cleanly')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 600);
+    parts.push({
+      text: `Edit this Pakistani fashion outfit photo carefully: ${safeInstr}. Preserve original person/face identity, pose, lighting, and natural fabric realism. Return only the edited fashion photograph.`,
+    });
+  } else {
+    const cleanPrompt = (params.prompt || 'Pakistani luxury couture editorial outfit studio photography')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 600);
+    parts.push({
+      text: `${cleanPrompt}. Realistic luxury fashion studio photograph, crisp fabric texture, authentic South Asian craftsmanship, clean editorial backdrop, no watermarks or text overlays.`,
+    });
+  }
+
+  try {
+    const response = await withTimeout(
+      ai.models.generateContent({
+        model: modelName,
+        contents: { parts },
+        config: {
+          responseModalities: ['IMAGE'],
+        },
+      }),
+      28000,
+      'Gemini Image API'
+    );
+
+    for (const part of response.candidates?.[0]?.content?.parts ?? []) {
+      if (part.inlineData?.data) {
+        const mime = part.inlineData.mimeType || 'image/png';
+        return {
+          generated: true,
+          imageUrl: `data:${mime};base64,${part.inlineData.data}`,
+          modelUsed: modelName,
+        };
+      }
+    }
+
+    return { generated: false };
+  } catch (err: any) {
+    handleModelError('Gemini Image Gen', modelName, err);
+    return { generated: false };
   }
 }
 

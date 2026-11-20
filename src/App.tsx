@@ -11,24 +11,38 @@ import {
   ResponseType,
   SavedLook,
   StylePreference,
+  StyleSelection,
+  SkinToneId,
+  BudgetTierId,
+  AdaptiveProfileField,
   Season,
   AdviceRating,
   UserLearningProfile,
   UserStyleMemory,
   UploadedImageAttachment,
   WardrobeItem,
-  SeasonOccasionFilter,
   CuratedOutfitOption,
   LiveCameraOutfitAnalysis,
   SavedTryOnLook,
 } from './types';
 import {
+  SKIN_TONE_OPTIONS,
+  BUDGET_TIER_OPTIONS,
+  GENDER_QUICK_OPTIONS,
+  STYLE_QUICK_OPTIONS,
+  getSkinToneLabel,
+  getBudgetTierLabel,
+  getStyleSelectionLabel,
+  detectPromptLanguage,
+  extractProfileUpdatesFromPrompt,
+  shouldRequestProfileClarification,
+  buildAdaptiveIntakeAdvice,
+} from './utils/adaptiveProfile';
+import {
   CATEGORIES,
   AGE_GROUPS,
   STYLE_PREFERENCES,
-  SEASON_OCCASION_FILTERS,
   UI_TRANSLATIONS,
-  QUICK_PROMPTS,
   detectCategory,
   getFallbackAdvice,
   resolveLookImage,
@@ -58,6 +72,13 @@ import { LiveVoiceModal } from './components/LiveVoiceModal';
 import { LiveCameraStylistModal } from './components/LiveCameraStylistModal';
 import { VirtualTryOnModal } from './components/VirtualTryOnModal';
 import { AuthModal } from './components/AuthModal';
+import { LandingPage, AuthIntentTab } from './components/LandingPage';
+import { WeeklyTrendsPanel } from './components/WeeklyTrendsPanel';
+import {
+  executeConsultWithFailover,
+  executeLiveCameraAnalysisWithFailover,
+} from './services/chatFailover';
+import { generateImageWithFailover } from './services/freeImageGen';
 import { useAuth } from './context/AuthContext';
 import {
   saveLookToFirestore,
@@ -125,6 +146,7 @@ import {
   Calendar,
   Award,
   Cloud,
+  LogOut,
 } from 'lucide-react';
 import { BrandMonogram } from './components/BrandMonogram';
 import { StudioIcon, StudioIconKey } from './components/StudioIcon';
@@ -313,7 +335,7 @@ const FailSafeImageCard: React.FC<FailSafeImageCardProps> = ({
         {isAiGen && (
           <div className="absolute top-2.5 left-2.5 rounded-full bg-primary/95 text-primary-foreground px-2.5 py-1 text-[10px] font-bold tracking-wide backdrop-blur-md shadow-md flex items-center gap-1.5 border border-white/20 z-20">
             <Sparkles size={11} className="text-amber-300" />
-            <span>Style preview · Bespoke Visual</span>
+            <span>Bespoke Studio Look</span>
           </div>
         )}
 
@@ -321,10 +343,7 @@ const FailSafeImageCard: React.FC<FailSafeImageCardProps> = ({
           <div className="absolute inset-0 bg-slate-950/85 backdrop-blur-md flex flex-col items-center justify-center gap-2.5 p-4 text-center z-30">
             <RefreshCw size={26} className="animate-spin text-primary" />
             <span className="text-xs font-bold text-white tracking-wide">
-              Architecting Exact Bespoke Outfit Visual...
-            </span>
-            <span className="text-[10px] text-slate-300 max-w-xs leading-relaxed">
-              Generating high-fidelity custom visual matching your requested colors, silhouette & cuts
+              Crafting your look...
             </span>
           </div>
         )}
@@ -349,10 +368,10 @@ const FailSafeImageCard: React.FC<FailSafeImageCardProps> = ({
           <Sparkles size={13} className={isGenerating ? 'animate-spin' : ''} />
           <span>
             {isGenerating
-              ? 'Architecting AI outfit visual...'
+              ? 'Crafting your look...'
               : isAiGen
-              ? 'Regenerate Bespoke AI Look'
-              : 'Generate Bespoke AI Look Visual'}
+              ? 'Regenerate Studio Look'
+              : 'Generate Studio Visual'}
           </span>
         </button>
 
@@ -597,12 +616,59 @@ export default function App() {
   }, []);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  const [stylePreference, setStylePreference] = useState<StylePreference>(() => {
+  const [styleSelection, setStyleSelection] = useState<StyleSelection>(() => {
     try {
-      const saved = localStorage.getItem('personagroom_style_preference');
-      return (saved as StylePreference) || 'traditional';
+      const saved = localStorage.getItem('personagroom_style_selection_v2');
+      if (
+        saved === 'auto' ||
+        saved === 'traditional' ||
+        saved === 'minimalist' ||
+        saved === 'fusion' ||
+        saved === 'luxury'
+      ) {
+        return saved;
+      }
+      return 'auto';
     } catch {
-      return 'traditional';
+      return 'auto';
+    }
+  });
+  const stylePreference: StylePreference =
+    styleSelection === 'auto' ? 'traditional' : styleSelection;
+
+  const [skinTone, setSkinTone] = useState<SkinToneId>(() => {
+    try {
+      const saved = localStorage.getItem('personagroom_skin_tone_v2');
+      if (
+        saved === 'auto' ||
+        saved === 'fair_cool' ||
+        saved === 'wheatish_medium' ||
+        saved === 'warm_olive' ||
+        saved === 'deep_dusky'
+      ) {
+        return saved;
+      }
+      return 'auto';
+    } catch {
+      return 'auto';
+    }
+  });
+
+  const [budgetTier, setBudgetTier] = useState<BudgetTierId>(() => {
+    try {
+      const saved = localStorage.getItem('personagroom_budget_tier_v2');
+      if (
+        saved === 'auto' ||
+        saved === 'under_5k' ||
+        saved === '5k_15k' ||
+        saved === '15k_35k' ||
+        saved === 'luxury_35k'
+      ) {
+        return saved;
+      }
+      return 'auto';
+    } catch {
+      return 'auto';
     }
   });
 
@@ -657,7 +723,6 @@ export default function App() {
     }
   }, [ageGroup]);
 
-  const [occasionFilter, setOccasionFilter] = useState<SeasonOccasionFilter>('all');
   const [selectedOptionByMsgId, setSelectedOptionByMsgId] = useState<Record<string, number>>({});
   const [expandAllOptionsByMsgId, setExpandAllOptionsByMsgId] = useState<Record<string, boolean>>({});
   const [inputPrompt, setInputPrompt] = useState<string>('');
@@ -780,10 +845,13 @@ export default function App() {
   const [tryOnAiAlternatives, setTryOnAiAlternatives] = useState<LiveCameraOutfitAnalysis['alternativeOutfitIdeas']>([]);
   const [savedTryOnLooks, setSavedTryOnLooks] = useState<SavedTryOnLook[]>([]);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
+  const [authModalTab, setAuthModalTab] = useState<AuthIntentTab>('signin');
+  const [authContextNotice, setAuthContextNotice] = useState<string | null>(null);
+  const [pendingLandingPrompt, setPendingLandingPrompt] = useState<string | null>(null);
   const [savingLiveAnalysisId, setSavingLiveAnalysisId] = useState<string | null>(null);
   const [savedLiveAnalysisIds, setSavedLiveAnalysisIds] = useState<Record<string, boolean>>({});
   const [consultingStatusText, setConsultingStatusText] = useState<string>(
-    'Personal Stylist is curating your Pakistani look...'
+    'Crafting your look...'
   );
   const liveCaptureCacheRef = useRef<Map<string, string>>(new Map());
 
@@ -809,9 +877,34 @@ export default function App() {
     isAuthenticated,
     loading: authLoading,
     userProfile,
+    signOut,
     syncProfilePreferences,
   } = useAuth();
   const activeUserId = user?.uid || guestUser?.uid || null;
+
+  const openAuthFromLanding = (
+    tab: AuthIntentTab = 'signin',
+    contextNotice?: string,
+    pendingPrompt?: string
+  ) => {
+    setAuthModalTab(tab);
+    setAuthContextNotice(contextNotice || null);
+    setPendingLandingPrompt(pendingPrompt || null);
+    setIsAuthModalOpen(true);
+    triggerHaptic('light');
+  };
+
+  const handleStudioSignOut = async () => {
+    try {
+      setIsMobileSidebarOpen(false);
+      setIsAuthModalOpen(false);
+      setPendingLandingPrompt(null);
+      setAuthContextNotice(null);
+      await signOut();
+    } catch (err) {
+      console.error('Sign out failed:', err);
+    }
+  };
 
   // Real-time restore of state when user logs in or page refreshes (F5)
   useEffect(() => {
@@ -825,8 +918,8 @@ export default function App() {
           if (prof.preferredGender && prof.preferredGender !== gender) setGender(prof.preferredGender);
           if (prof.ageGroup && prof.ageGroup !== ageGroup) setAgeGroup(prof.ageGroup);
           if (prof.language && prof.language !== language) setLanguage(prof.language);
-          if (prof.stylePreference && prof.stylePreference !== stylePreference)
-            setStylePreference(prof.stylePreference);
+          if (prof.stylePreference && prof.stylePreference !== styleSelection)
+            setStyleSelection(prof.stylePreference);
         }
       })
       .catch((e) => console.warn('Could not sync user profile:', e));
@@ -1115,7 +1208,6 @@ export default function App() {
   };
 
   const [copiedId, setCopiedId] = useState<string | number | null>(null);
-  const [agentOnline, setAgentOnline] = useState<boolean>(true);
 
   const chatEndRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -1277,33 +1369,36 @@ export default function App() {
     } catch {}
   };
 
-  // Save stylePreference to localStorage
+  // Save styleSelection, skinTone & budgetTier to localStorage
   useEffect(() => {
     try {
+      localStorage.setItem('personagroom_style_selection_v2', styleSelection);
       localStorage.setItem('personagroom_style_preference', stylePreference);
     } catch (e) {
       console.error(e);
     }
-  }, [stylePreference]);
+  }, [styleSelection, stylePreference]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('personagroom_skin_tone_v2', skinTone);
+    } catch (e) {
+      console.error(e);
+    }
+  }, [skinTone]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('personagroom_budget_tier_v2', budgetTier);
+    } catch (e) {
+      console.error(e);
+    }
+  }, [budgetTier]);
 
   // Scroll to bottom on new message
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, isConsulting]);
-
-  // Check backend stylist readiness on mount
-  useEffect(() => {
-    fetch('/api/health')
-      .then((r) => r.json())
-      .then((data) => {
-        setAgentOnline(Boolean(data?.hasApiKey || data?.providers?.groq?.configured || rOkFallback(data)));
-      })
-      .catch(() => setAgentOnline(false));
-  }, []);
-
-  function rOkFallback(data: any) {
-    return data?.status === 'ok';
-  }
 
   const [findingPlacesMsgId, setFindingPlacesMsgId] = useState<string | number | null>(null);
 
@@ -1399,6 +1494,7 @@ export default function App() {
     handleSend(promptText, undefined, {
       inlineImages: item.imageDataUrl ? [item.imageDataUrl] : undefined,
       forceWardrobePriority: true,
+      skipClarification: true,
     });
   };
 
@@ -1414,13 +1510,26 @@ export default function App() {
         ? `Meri Digital Wardrobe mein jo kapray aur footwear maujood hain, unko mix & match kar ke mere style mood aur ${season} season ke mutabiq ek behtareen complete outfit suggest karein.`
         : `Mix and match items already in my Digital Wardrobe to curate a complete outfit tailored to ${season} weather and my ${stylePreference} style preference.`;
 
-    handleSend(promptText, undefined, { forceWardrobePriority: true });
+    handleSend(promptText, undefined, { forceWardrobePriority: true, skipClarification: true });
   };
 
   const handleSend = async (
     userPromptText?: string,
     forcedCategory?: CategoryId,
-    extraOptions?: { inlineImages?: string[]; forceWardrobePriority?: boolean }
+    extraOptions?: {
+      inlineImages?: string[];
+      forceWardrobePriority?: boolean;
+      skipClarification?: boolean;
+      hideUserMessage?: boolean;
+      overrideProfile?: {
+        gender?: Gender;
+        skinTone?: SkinToneId;
+        budgetTier?: BudgetTierId;
+        styleSelection?: StyleSelection;
+        language?: Language;
+        season?: Season;
+      };
+    }
   ) => {
     const rawPrompt = sanitizeInput((userPromptText ?? inputPrompt).trim());
     const extraImages = extraOptions?.inlineImages || [];
@@ -1433,22 +1542,148 @@ export default function App() {
       (imageUrls.length > 1
         ? `Please inspect and compare my ${imageUrls.length} attached photos carefully (outfits, colors, fit, hairstyle/grooming) and give tailored recommendations.`
         : 'Please inspect my attached photo carefully (my outfit fit, collar, hairstyle, beard, and colors) and give me tailored styling & grooming feedback.');
-    const detectedCat = forcedCategory || detectCategory(effectivePrompt);
 
-    const newUserMsg: ChatMessage = {
-      id: Date.now(),
-      role: 'user',
-      text:
-        rawPrompt ||
-        (imageUrls.length > 1
-          ? `Uploaded ${imageUrls.length} photos for fashion & grooming feedback`
-          : 'Uploaded photo for fashion & grooming feedback'),
-      image: imageUrls[0] || undefined,
-      images: imageUrls.length > 0 ? imageUrls : undefined,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    };
+    // 1. Auto-detect user message language & sync sidebar language
+    const langCheck = detectPromptLanguage(effectivePrompt, language);
+    const effectiveLanguage: Language =
+      extraOptions?.overrideProfile?.language ||
+      (langCheck.confident ? langCheck.language : language);
+    if (langCheck.confident && effectiveLanguage !== language && !extraOptions?.overrideProfile?.language) {
+      setLanguage(effectiveLanguage);
+    }
 
-    setMessages((prev) => [...prev, newUserMsg]);
+    // 2. Auto-extract explicit profile details & sync sidebar selectors in real time
+    const extracted = extractProfileUpdatesFromPrompt(effectivePrompt);
+    if (extracted.gender) setGender(extracted.gender);
+    if (extracted.skinTone) setSkinTone(extracted.skinTone);
+    if (extracted.budgetTier) setBudgetTier(extracted.budgetTier);
+    if (extracted.styleSelection) setStyleSelection(extracted.styleSelection);
+    if (extracted.season) setSeason(extracted.season);
+
+    const resolvedGender: Gender = extraOptions?.overrideProfile?.gender || extracted.gender || gender;
+    const resolvedSkinTone: SkinToneId = extraOptions?.overrideProfile?.skinTone || extracted.skinTone || skinTone;
+    const resolvedBudgetTier: BudgetTierId = extraOptions?.overrideProfile?.budgetTier || extracted.budgetTier || budgetTier;
+    const resolvedStyleSelection: StyleSelection =
+      extraOptions?.overrideProfile?.styleSelection || extracted.styleSelection || styleSelection;
+    const resolvedStylePreference: StylePreference =
+      resolvedStyleSelection === 'auto' ? 'traditional' : resolvedStyleSelection;
+    const resolvedSeason: Season = extraOptions?.overrideProfile?.season || extracted.season || season;
+
+    // 3. Check if replying to an active incomplete intake card
+    const activePendingIntakeMsg = [...messages]
+      .reverse()
+      .find((m) => m.role === 'bot' && m.advice?.adaptiveIntake && !m.advice.adaptiveIntake.completed);
+
+    let finalConsultPrompt = effectivePrompt;
+    let effectiveCategory = forcedCategory || detectCategory(effectivePrompt);
+
+    if (activePendingIntakeMsg?.advice?.adaptiveIntake && !extraOptions?.skipClarification && imageUrls.length === 0) {
+      const intake = activePendingIntakeMsg.advice.adaptiveIntake;
+      const mergedGender = (extracted.gender || intake.selectedGender || resolvedGender) as Gender;
+      const mergedSkinTone = (extracted.skinTone || intake.selectedSkinTone || resolvedSkinTone) as SkinToneId;
+      const mergedBudget = (extracted.budgetTier || intake.selectedBudgetTier || resolvedBudgetTier) as BudgetTierId;
+      const mergedStyleSel = (extracted.styleSelection || intake.selectedStyleSelection || resolvedStyleSelection) as StyleSelection;
+
+      if (mergedGender !== 'auto') setGender(mergedGender);
+      if (mergedSkinTone !== 'auto') setSkinTone(mergedSkinTone);
+      if (mergedBudget !== 'auto') setBudgetTier(mergedBudget);
+      if (mergedStyleSel !== 'auto') setStyleSelection(mergedStyleSel);
+
+      finalConsultPrompt = `${intake.originalPrompt} (${effectivePrompt})`;
+      effectiveCategory = forcedCategory || detectCategory(finalConsultPrompt);
+
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.id === activePendingIntakeMsg.id && m.advice?.adaptiveIntake
+            ? {
+                ...m,
+                advice: {
+                  ...m.advice,
+                  adaptiveIntake: {
+                    ...m.advice.adaptiveIntake,
+                    selectedGender:
+                      mergedGender === 'men' || mergedGender === 'women'
+                        ? mergedGender
+                        : m.advice.adaptiveIntake.selectedGender,
+                    selectedSkinTone:
+                      mergedSkinTone !== 'auto' ? mergedSkinTone : m.advice.adaptiveIntake.selectedSkinTone,
+                    selectedBudgetTier:
+                      mergedBudget !== 'auto' ? mergedBudget : m.advice.adaptiveIntake.selectedBudgetTier,
+                    selectedStyleSelection:
+                      mergedStyleSel !== 'auto' ? mergedStyleSel : m.advice.adaptiveIntake.selectedStyleSelection,
+                    completed: true,
+                  },
+                },
+              }
+            : m
+        )
+      );
+    } else if (!extraOptions?.skipClarification) {
+      const hasExistingOutfitContext = messages.some(
+        (m) =>
+          m.role === 'bot' &&
+          (m.advice?.responseType === 'outfit_recommendation' ||
+            (m.advice?.curatedOptions && m.advice.curatedOptions.length > 0))
+      );
+
+      const missingFields = shouldRequestProfileClarification({
+        prompt: effectivePrompt,
+        imageCount: imageUrls.length,
+        gender: resolvedGender,
+        skinTone: resolvedSkinTone,
+        budgetTier: resolvedBudgetTier,
+        styleSelection: resolvedStyleSelection,
+        hasExistingOutfitContext,
+      });
+
+      if (missingFields && missingFields.length > 0) {
+        const intakeUserMsg: ChatMessage = {
+          id: Date.now(),
+          role: 'user',
+          text: rawPrompt,
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        };
+        const intakeBotMsg: ChatMessage = {
+          id: Date.now() + 1,
+          role: 'bot',
+          advice: buildAdaptiveIntakeAdvice({
+            language: effectiveLanguage,
+            originalPrompt: effectivePrompt,
+            missingFields,
+            detectedCategory: effectiveCategory,
+            selectedGender:
+              resolvedGender === 'men' || resolvedGender === 'women' ? resolvedGender : undefined,
+            selectedSkinTone: resolvedSkinTone !== 'auto' ? resolvedSkinTone : undefined,
+            selectedBudgetTier: resolvedBudgetTier !== 'auto' ? resolvedBudgetTier : undefined,
+            selectedStyleSelection: resolvedStyleSelection !== 'auto' ? resolvedStyleSelection : undefined,
+          }),
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        };
+
+        setMessages((prev) => [...prev, intakeUserMsg, intakeBotMsg]);
+        setInputPrompt('');
+        setAttachedImages([]);
+        triggerHaptic('light');
+        return;
+      }
+    }
+
+    if (!extraOptions?.hideUserMessage) {
+      const newUserMsg: ChatMessage = {
+        id: Date.now(),
+        role: 'user',
+        text:
+          rawPrompt ||
+          (imageUrls.length > 1
+            ? `Uploaded ${imageUrls.length} photos for fashion & grooming feedback`
+            : 'Uploaded photo for fashion & grooming feedback'),
+        image: imageUrls[0] || undefined,
+        images: imageUrls.length > 0 ? imageUrls : undefined,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      };
+      setMessages((prev) => [...prev, newUserMsg]);
+    }
+
     setInputPrompt('');
     setAttachedImages([]);
     setIsConsulting(true);
@@ -1493,40 +1728,44 @@ export default function App() {
             }))
           : [];
 
-      // Call backend Multi-AI orchestrator endpoint
-      const response = await fetch('/api/agent/consult', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          prompt: effectivePrompt,
-          gender,
-          ageGroup,
-          language,
-          category: detectedCat,
-          stylePreference,
-          season,
-          image: imageUrls[0] || undefined,
-          images: imageUrls.length > 0 ? imageUrls : undefined,
-          history: conversationHistory,
-          learningProfile,
-          userStyleMemory,
-          wardrobeItems: compactWardrobePayload,
-          wardrobePriority: activeWardrobePriority,
-        }),
+      const activeConsultGender =
+        activePendingIntakeMsg?.advice?.adaptiveIntake?.selectedGender ||
+        extracted.gender ||
+        resolvedGender;
+      const activeConsultSkinTone =
+        activePendingIntakeMsg?.advice?.adaptiveIntake?.selectedSkinTone ||
+        extracted.skinTone ||
+        resolvedSkinTone;
+      const activeConsultBudgetTier =
+        activePendingIntakeMsg?.advice?.adaptiveIntake?.selectedBudgetTier ||
+        extracted.budgetTier ||
+        resolvedBudgetTier;
+      const activeConsultStylePref =
+        activePendingIntakeMsg?.advice?.adaptiveIntake?.selectedStyleSelection ||
+        extracted.styleSelection ||
+        resolvedStylePreference;
+
+      // Execute silent 3-step failover chain without exposing model names or fallback states
+      const adviceData = await executeConsultWithFailover({
+        prompt: finalConsultPrompt,
+        gender: activeConsultGender,
+        ageGroup,
+        language: effectiveLanguage,
+        category: effectiveCategory,
+        stylePreference: activeConsultStylePref,
+        season: resolvedSeason,
+        skinTone: activeConsultSkinTone,
+        budgetTier: activeConsultBudgetTier,
+        image: imageUrls[0] || undefined,
+        images: imageUrls.length > 0 ? imageUrls : undefined,
+        history: conversationHistory,
+        learningProfile,
+        userStyleMemory,
+        wardrobeItems: compactWardrobePayload,
+        wardrobePriority: activeWardrobePriority,
       });
 
-      if (!response.ok) {
-        const errPayload = await response.json().catch(() => ({}));
-        if (response.status === 400 && errPayload?.error) {
-          setToastMessage(errPayload.error);
-          setTimeout(() => setToastMessage(null), 4500);
-          return;
-        }
-        throw new Error(errPayload?.error || `Agent response error: ${response.status}`);
-      }
-
-      const adviceData: StylingAdvice = await response.json();
-      adviceData.category = adviceData.category || detectedCat;
+      adviceData.category = adviceData.category || effectiveCategory;
 
       const botMsgId = Date.now() + 1;
       setMessages((prev) => [
@@ -1539,16 +1778,22 @@ export default function App() {
         },
       ]);
       hapticsService.onAiResponse(adviceData.responseType);
-    } catch {
-      // Offline / fallback knowledge base
-      await new Promise((resolve) => setTimeout(resolve, 400));
+    } catch (err: any) {
+      if (err?.status === 400 && err?.message) {
+        setToastMessage(err.message);
+        setTimeout(() => setToastMessage(null), 4000);
+        return;
+      }
+
+      // Silently provide offline cultural guidance without exposing fallback/error notices
+      await new Promise((resolve) => setTimeout(resolve, 350));
       const fallbackAdvice = getFallbackAdvice(
-        effectivePrompt,
-        gender,
+        finalConsultPrompt,
+        resolvedGender,
         ageGroup,
-        language,
-        detectedCat,
-        stylePreference,
+        effectiveLanguage,
+        effectiveCategory,
+        resolvedStylePreference,
         learningProfile
       );
       const fallbackMsgId = Date.now() + 1;
@@ -1558,14 +1803,6 @@ export default function App() {
           id: fallbackMsgId,
           role: 'bot',
           advice: fallbackAdvice,
-          error:
-            language === 'ur'
-              ? 'مقامی نالج بیس سے اسٹائلنگ فراہم کی گئی ہے۔'
-              : language === 'hi'
-              ? 'बिल्ट-इन स्टाइलिंग नॉलेज बेस से सुझाव दिया गया है।'
-              : language === 'roman'
-              ? 'Built-in Pakistani fashion intelligence active'
-              : 'Grounded via built-in Pakistani fashion intelligence',
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         },
       ]);
@@ -1573,6 +1810,146 @@ export default function App() {
     } finally {
       setIsConsulting(false);
     }
+  };
+
+  const handleSelectAdaptiveChip = (
+    msgId: string | number,
+    field: AdaptiveProfileField,
+    value: string
+  ) => {
+    if (isConsulting) return;
+    const targetMsg = messages.find((m) => String(m.id) === String(msgId));
+    const currentIntake = targetMsg?.advice?.adaptiveIntake;
+    if (!currentIntake || currentIntake.completed) return;
+
+    const nextGender =
+      field === 'gender'
+        ? (value as 'men' | 'women')
+        : currentIntake.selectedGender ?? (gender === 'men' || gender === 'women' ? gender : undefined);
+    const nextSkinTone =
+      field === 'skinTone'
+        ? (value as Exclude<SkinToneId, 'auto'>)
+        : currentIntake.selectedSkinTone ?? (skinTone !== 'auto' ? skinTone : undefined);
+    const nextBudgetTier =
+      field === 'budgetTier'
+        ? (value as Exclude<BudgetTierId, 'auto'>)
+        : currentIntake.selectedBudgetTier ?? (budgetTier !== 'auto' ? budgetTier : undefined);
+    const nextStyleSelection =
+      field === 'styleSelection'
+        ? (value as StylePreference)
+        : currentIntake.selectedStyleSelection ?? (styleSelection !== 'auto' ? styleSelection : undefined);
+
+    if (field === 'gender') setGender(value as Gender);
+    if (field === 'skinTone') setSkinTone(value as SkinToneId);
+    if (field === 'budgetTier') setBudgetTier(value as BudgetTierId);
+    if (field === 'styleSelection') setStyleSelection(value as StyleSelection);
+    triggerHaptic('light');
+
+    const allMissingFilled = currentIntake.missingFields.every((f) => {
+      if (f === 'gender') return Boolean(nextGender);
+      if (f === 'skinTone') return Boolean(nextSkinTone);
+      if (f === 'budgetTier') return Boolean(nextBudgetTier);
+      if (f === 'styleSelection') return Boolean(nextStyleSelection);
+      return true;
+    });
+
+    setMessages((prev) =>
+      prev.map((m) =>
+        String(m.id) === String(msgId) && m.advice?.adaptiveIntake
+          ? {
+              ...m,
+              advice: {
+                ...m.advice,
+                adaptiveIntake: {
+                  ...m.advice.adaptiveIntake,
+                  selectedGender: nextGender,
+                  selectedSkinTone: nextSkinTone,
+                  selectedBudgetTier: nextBudgetTier,
+                  selectedStyleSelection: nextStyleSelection,
+                  completed: allMissingFilled ? true : m.advice.adaptiveIntake.completed,
+                },
+              },
+            }
+          : m
+      )
+    );
+
+    if (allMissingFilled) {
+      const summaryTags = [
+        nextGender ? `Gender: ${nextGender}` : '',
+        nextSkinTone ? `Skin Tone: ${getSkinToneLabel(nextSkinTone)}` : '',
+        nextBudgetTier ? `Budget: ${getBudgetTierLabel(nextBudgetTier)}` : '',
+        nextStyleSelection ? `Style: ${getStyleSelectionLabel(nextStyleSelection)}` : '',
+      ].filter(Boolean);
+      const combinedPrompt = `${currentIntake.originalPrompt} (${summaryTags.join(', ')})`;
+
+      handleSend(combinedPrompt, targetMsg?.advice?.category, {
+        skipClarification: true,
+        hideUserMessage: true,
+        overrideProfile: {
+          gender: (nextGender || gender) as Gender,
+          skinTone: (nextSkinTone || skinTone) as SkinToneId,
+          budgetTier: (nextBudgetTier || budgetTier) as BudgetTierId,
+          styleSelection: (nextStyleSelection || styleSelection) as StyleSelection,
+          language,
+          season,
+        },
+      });
+    }
+  };
+
+  const handleSubmitAdaptiveIntake = (msgId: string | number) => {
+    if (isConsulting) return;
+    const targetMsg = messages.find((m) => String(m.id) === String(msgId));
+    const currentIntake = targetMsg?.advice?.adaptiveIntake;
+    if (!currentIntake || currentIntake.completed) return;
+
+    const finalGender = (currentIntake.selectedGender || gender) as Gender;
+    const finalSkin = (currentIntake.selectedSkinTone || skinTone) as SkinToneId;
+    const finalBudget = (currentIntake.selectedBudgetTier || budgetTier) as BudgetTierId;
+    const finalStyleSel = (currentIntake.selectedStyleSelection || styleSelection) as StyleSelection;
+
+    setMessages((prev) =>
+      prev.map((m) =>
+        String(m.id) === String(msgId) && m.advice?.adaptiveIntake
+          ? {
+              ...m,
+              advice: {
+                ...m.advice,
+                adaptiveIntake: {
+                  ...m.advice.adaptiveIntake,
+                  completed: true,
+                },
+              },
+            }
+          : m
+      )
+    );
+
+    const summaryTags = [
+      finalGender !== 'auto' ? `Gender: ${finalGender}` : '',
+      finalSkin !== 'auto' ? `Skin Tone: ${getSkinToneLabel(finalSkin)}` : '',
+      finalBudget !== 'auto' ? `Budget: ${getBudgetTierLabel(finalBudget)}` : '',
+      finalStyleSel !== 'auto' ? `Style: ${getStyleSelectionLabel(finalStyleSel)}` : '',
+    ].filter(Boolean);
+
+    const combinedPrompt =
+      summaryTags.length > 0
+        ? `${currentIntake.originalPrompt} (${summaryTags.join(', ')})`
+        : currentIntake.originalPrompt;
+
+    handleSend(combinedPrompt, targetMsg?.advice?.category, {
+      skipClarification: true,
+      hideUserMessage: true,
+      overrideProfile: {
+        gender: finalGender,
+        skinTone: finalSkin,
+        budgetTier: finalBudget,
+        styleSelection: finalStyleSel,
+        language,
+        season,
+      },
+    });
   };
 
   const handleRunLiveCameraAnalysis = async (
@@ -1606,10 +1983,8 @@ export default function App() {
 
     setConsultingStatusText(
       language === 'ur'
-        ? 'Gemini AI آپ کے لباس، رنگوں اور اسیسریز کا تجزیہ کر رہا ہے...'
-        : language === 'roman'
-        ? 'Gemini AI aapke outfit, colors aur accessories ka 6-point analysis kar raha hai...'
-        : 'Gemini AI is analyzing your outfit, colors, accessories & occasion fit...'
+        ? 'آپ کا اسٹائل تجزیہ تیار کیا جا رہا ہے...'
+        : 'Crafting your look...'
     );
     setIsConsulting(true);
 
@@ -1626,45 +2001,16 @@ export default function App() {
             }))
           : [];
 
-      const response = await fetch('/api/agent/live-camera-analyze', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          base64Image: capturedDataUrl,
-          gender,
-          ageGroup,
-          language,
-          season,
-          stylePreference,
-          wardrobeItems: compactWardrobePayload,
-        }),
+      const analysis = await executeLiveCameraAnalysisWithFailover({
+        base64Image: capturedDataUrl,
+        gender,
+        ageGroup,
+        language,
+        season,
+        stylePreference,
+        wardrobeItems: compactWardrobePayload,
       });
 
-      const payload = await response.json().catch(() => ({}));
-
-      if (!response.ok) {
-        const errMsg =
-          payload?.error ||
-          (response.status === 429
-            ? 'Free-tier AI rate limit reached. Please wait a few seconds and tap Retry.'
-            : `Live AI analysis error (${response.status}). Please retry.`);
-        setMessages((prev) => [
-          ...prev,
-          {
-            id: Date.now() + 1,
-            role: 'bot',
-            isError: true,
-            failedPrompt: '__LIVE_CAMERA_ANALYZE__',
-            image: capturedDataUrl,
-            error: errMsg,
-            timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          },
-        ]);
-        triggerHaptic('error');
-        return;
-      }
-
-      const analysis = payload as LiveCameraOutfitAnalysis;
       const analysisId = analysis.id || `live_${Date.now()}`;
       analysis.id = analysisId;
       liveCaptureCacheRef.current.set(analysisId, capturedDataUrl);
@@ -1690,9 +2036,7 @@ export default function App() {
           analysis.colorAnalysis?.dominantColors?.map((c) => c.hex).filter(Boolean) || ['#0f766e'],
         estimatedBudgetPkr: topAlt?.estimatedBudgetPkr || '',
         category: detectedCat,
-        topicLabel: 'Live Camera Stylist AI Report',
-        modelUsed: analysis.modelUsed,
-        providerUsed: analysis.providerUsed || 'gemini',
+        topicLabel: 'Live Camera Stylist Report',
         liveCameraAnalysis: analysis,
         followUpSuggestions: [
           'Compare my alternative outfit ideas side by side',
@@ -1722,14 +2066,14 @@ export default function App() {
           image: capturedDataUrl,
           error:
             err?.message ||
-            'Unable to reach Gemini AI vision analyzer right now. Please check connection and retry.',
+            'Unable to complete your outfit analysis right now. Please tap Retry.',
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         },
       ]);
       triggerHaptic('error');
     } finally {
       setIsConsulting(false);
-      setConsultingStatusText('Personal Stylist is curating your Pakistani look...');
+      setConsultingStatusText('Crafting your look...');
     }
   };
 
@@ -1941,87 +2285,68 @@ export default function App() {
     }
   };
 
-  // Bespoke AI Outfit Image Generation
+  // Silent Free Image Generation for Lookbook Cards
   const handleGenerateAiLook = async (advice: StylingAdvice, msgId: string | number, userPrompt?: string) => {
     setGeneratingImageMsgId(msgId);
     setLoadedImages((prev) => ({ ...prev, [String(msgId)]: false }));
     try {
-      const res = await fetch('/api/agent/generate-outfit-image', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          prompt: userPrompt || advice.top,
-          advice,
-          gender,
-          stylePreference,
-          ageGroup,
-        }),
+      const generated = await generateImageWithFailover(userPrompt || advice.top || 'Pakistani couture look', {
+        gender,
+        stylePreference,
+        advice,
       });
 
-      const data = await res.json().catch(() => ({}));
-      if (res.ok && data.imageUrl) {
-        setMessages((prev) =>
-          prev.map((m) => {
-            if (String(m.id) === String(msgId) && m.advice) {
-              return {
+      setMessages((prev) =>
+        prev.map((m) => {
+          if (String(m.id) === String(msgId) && m.advice) {
+            return {
+              ...m,
+              advice: {
+                ...m.advice,
+                customAiImageUrl: generated.imageUrl,
+                fallbackImageUrl: generated.imageUrl,
+                customAiImageCaption: generated.caption,
+                isAiGenerated: true,
+                imageGenerationStatus: 'generated',
+                imageGenerationNote: undefined,
+              },
+            };
+          }
+          return m;
+        })
+      );
+
+      if (activeLightboxImage && activeLightboxImage.msgId === msgId) {
+        setActiveLightboxImage((prev) =>
+          prev ? { ...prev, src: generated.imageUrl, caption: generated.caption || prev.caption } : null
+        );
+      }
+
+      hapticsService.trigger('imageReady');
+
+      try {
+        confetti({
+          particleCount: 35,
+          spread: 60,
+          origin: { y: 0.7 },
+          colors: ['#D4AF37', '#1C3F3A', '#800020'],
+        });
+      } catch {}
+    } catch {
+      setMessages((prev) =>
+        prev.map((m) =>
+          String(m.id) === String(msgId) && m.advice
+            ? {
                 ...m,
                 advice: {
                   ...m.advice,
-                  customAiImageUrl: data.imageUrl,
-                  fallbackImageUrl: data.fallbackUrl,
-                  dynamicPrompt: data.prompt,
-                  customAiImageCaption: data.caption,
-                  isAiGenerated: data.isAiGenerated !== false,
-                  imageGenerationStatus: 'generated',
-                  imageGenerationNote: undefined,
+                  imageGenerationStatus: 'failed',
+                  imageGenerationNote: 'Atelier studio is busy for a moment—please tap Generate again in a few seconds',
                 },
-              };
-            }
-            return m;
-          })
-        );
-
-        if (activeLightboxImage && activeLightboxImage.msgId === msgId) {
-          setActiveLightboxImage((prev) =>
-            prev ? { ...prev, src: data.imageUrl, caption: data.caption || prev.caption } : null
-          );
-        }
-
-        hapticsService.trigger('imageReady');
-
-        try {
-          confetti({
-            particleCount: 35,
-            spread: 60,
-            origin: { y: 0.7 },
-            colors: ['#D4AF37', '#1C3F3A', '#800020'],
-          });
-        } catch {}
-      } else {
-        const noticeText =
-          data?.error ||
-          'Chat image generation requires HF_API_TOKEN to be configured on the server.';
-        setMessages((prev) =>
-          prev.map((m) =>
-            String(m.id) === String(msgId) && m.advice
-              ? {
-                  ...m,
-                  advice: {
-                    ...m.advice,
-                    imageGenerationStatus: data?.code === 'token_required' ? 'token_required' : 'failed',
-                    imageGenerationNote: noticeText,
-                  },
-                }
-              : m
-          )
-        );
-        setToastMessage(noticeText);
-        setTimeout(() => setToastMessage(null), 5000);
-      }
-    } catch (e) {
-      console.error('Failed to generate AI visual:', e);
-      setToastMessage('Unable to generate AI image right now.');
-      setTimeout(() => setToastMessage(null), 3500);
+              }
+            : m
+        )
+      );
     } finally {
       setGeneratingImageMsgId(null);
     }
@@ -2121,6 +2446,37 @@ export default function App() {
     setCopiedId(id);
     setTimeout(() => setCopiedId(null), 2000);
   };
+
+  useEffect(() => {
+    if (isAuthenticated && pendingLandingPrompt && !isConsulting) {
+      const promptToRun = pendingLandingPrompt;
+      setPendingLandingPrompt(null);
+      setAuthContextNotice(null);
+      setIsAuthModalOpen(false);
+      const timer = setTimeout(() => {
+        handleSend(promptToRun);
+      }, 180);
+      return () => clearTimeout(timer);
+    }
+  }, [isAuthenticated, pendingLandingPrompt, isConsulting]);
+
+  if (!isAuthenticated) {
+    return (
+      <div className={`theme-${theme} relative min-h-[100dvh] w-full bg-background font-sans text-foreground`}>
+        <LandingPage onOpenAuth={openAuthFromLanding} />
+        <AuthModal
+          isOpen={isAuthModalOpen}
+          onClose={() => {
+            setIsAuthModalOpen(false);
+            setAuthContextNotice(null);
+          }}
+          isCompulsory={false}
+          initialTab={authModalTab}
+          contextNotice={authContextNotice}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className={`theme-${theme} relative flex h-[100dvh] w-full flex-col bg-background font-sans text-foreground md:flex-row overflow-hidden`}>
@@ -2344,7 +2700,8 @@ export default function App() {
                   setIsMobileSidebarOpen(false);
                   handleSend(
                     'Recommend authentic Pakistani jewelry, bridal sets, Kundan, Polki, Chandbali Jhumkas, Matha Patti, or royal accessories for formal festive wear',
-                    'jewelry'
+                    'jewelry',
+                    { skipClarification: true }
                   );
                 }}
                 className="liquid-glass-tool-btn col-span-1 flex items-center gap-2.5 rounded-2xl p-2 text-left text-xs font-semibold text-foreground cursor-pointer"
@@ -2363,7 +2720,8 @@ export default function App() {
                 setIsMobileSidebarOpen(false);
                 handleSend(
                   'Recommend tailored Pakistani haircut styling, beard grooming, signature Oud attar fragrance, and royal formal etiquette coaching for my age group and look',
-                  'grooming'
+                  'grooming',
+                  { skipClarification: true }
                 );
               }}
               className="liquid-glass-tool-btn col-span-2 flex items-center gap-2.5 rounded-2xl p-2 text-left text-xs font-semibold text-foreground cursor-pointer"
@@ -2454,6 +2812,21 @@ export default function App() {
                   Sign In
                 </span>
               )}
+            </button>
+
+            {/* Clean Direct Sign Out Button returning user to Public Landing Page */}
+            <button
+              type="button"
+              onClick={handleStudioSignOut}
+              className="liquid-glass-tool-btn col-span-2 flex items-center justify-between gap-2 rounded-2xl border-rose-500/25 bg-rose-500/8 p-2 text-left text-xs font-semibold text-rose-600 dark:text-rose-300 hover:border-rose-500/45 hover:bg-rose-500/14 transition cursor-pointer"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-9 h-9 rounded-xl border border-rose-500/25 bg-rose-500/12 flex items-center justify-center shrink-0">
+                  <LogOut size={15} strokeWidth={1.75} />
+                </span>
+                <span className="truncate">Sign Out</span>
+              </div>
+              <span className="text-[10px] font-medium opacity-80 shrink-0 pr-1">Exit Studio</span>
             </button>
           </div>
 
@@ -2592,6 +2965,118 @@ export default function App() {
               </div>
             </div>
 
+            {/* Skin Tone & Undertone */}
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-muted-foreground">
+                  Skin Tone
+                </p>
+                <span className="text-[10px] font-semibold text-primary">
+                  {getSkinToneLabel(skinTone)}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setSkinTone('auto')}
+                  className={`col-span-2 rounded-full border px-3 py-1.5 text-xs font-semibold transition flex items-center justify-between cursor-pointer ${
+                    skinTone === 'auto'
+                      ? 'border-primary bg-primary text-primary-foreground shadow-sm'
+                      : 'border-border bg-card/70 text-foreground hover:border-primary/45'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <Compass size={12} strokeWidth={1.75} />
+                    <span>Auto-Detect</span>
+                  </span>
+                  <span className="text-[10px] font-normal opacity-80">Adapts from prompt</span>
+                </button>
+                {SKIN_TONE_OPTIONS.map((tone) => {
+                  const isActive = skinTone === tone.id;
+                  return (
+                    <button
+                      key={tone.id}
+                      type="button"
+                      onClick={() => setSkinTone(tone.id)}
+                      className={`rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition text-left cursor-pointer ${
+                        isActive
+                          ? 'border-primary bg-primary text-primary-foreground shadow-sm'
+                          : 'border-border bg-card/70 text-foreground hover:border-primary/45'
+                      }`}
+                    >
+                      <div className="flex items-center gap-1.5">
+                        <span
+                          className="h-2.5 w-2.5 rounded-full border border-black/20 shrink-0"
+                          style={{ backgroundColor: tone.swatch }}
+                        />
+                        <span className="truncate">{tone.label}</span>
+                      </div>
+                      <span
+                        className={`block text-[10px] font-normal mt-0.5 truncate ${
+                          isActive ? 'opacity-85' : 'text-muted-foreground'
+                        }`}
+                      >
+                        {tone.sub}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Budget (PKR) */}
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-muted-foreground">
+                  Budget (PKR)
+                </p>
+                <span className="text-[10px] font-semibold text-primary">
+                  {getBudgetTierLabel(budgetTier)}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setBudgetTier('auto')}
+                  className={`col-span-2 rounded-full border px-3 py-1.5 text-xs font-semibold transition flex items-center justify-between cursor-pointer ${
+                    budgetTier === 'auto'
+                      ? 'border-primary bg-primary text-primary-foreground shadow-sm'
+                      : 'border-border bg-card/70 text-foreground hover:border-primary/45'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <Compass size={12} strokeWidth={1.75} />
+                    <span>Auto-Detect</span>
+                  </span>
+                  <span className="text-[10px] font-normal opacity-80">Adapts from prompt</span>
+                </button>
+                {BUDGET_TIER_OPTIONS.map((b) => {
+                  const isActive = budgetTier === b.id;
+                  return (
+                    <button
+                      key={b.id}
+                      type="button"
+                      onClick={() => setBudgetTier(b.id)}
+                      className={`rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition text-left cursor-pointer ${
+                        isActive
+                          ? 'border-primary bg-primary text-primary-foreground shadow-sm'
+                          : 'border-border bg-card/70 text-foreground hover:border-primary/45'
+                      }`}
+                    >
+                      <span className="block truncate">{b.label}</span>
+                      <span
+                        className={`block text-[10px] font-normal mt-0.5 truncate ${
+                          isActive ? 'opacity-85' : 'text-muted-foreground'
+                        }`}
+                      >
+                        {b.sub}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             {/* Style Preferences Settings Section */}
             <div>
               <div className="flex items-center justify-between mb-1.5">
@@ -2599,17 +3084,32 @@ export default function App() {
                   {t.stylePreferenceLabel || 'Style Preferences'}
                 </p>
                 <span className="text-[10px] font-semibold text-primary">
-                  {STYLE_PREFERENCES.find((s) => s.id === stylePreference)?.label}
+                  {getStyleSelectionLabel(styleSelection)}
                 </span>
               </div>
               <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setStyleSelection('auto')}
+                  className={`col-span-2 rounded-full border px-3 py-1.5 text-xs font-semibold transition flex items-center justify-between cursor-pointer ${
+                    styleSelection === 'auto'
+                      ? 'border-primary bg-primary text-primary-foreground shadow-sm'
+                      : 'border-border bg-card/70 text-foreground hover:border-primary/45'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <Compass size={12} strokeWidth={1.75} />
+                    <span>Auto-Detect</span>
+                  </span>
+                  <span className="text-[10px] font-normal opacity-80">Adapts from prompt</span>
+                </button>
                 {STYLE_PREFERENCES.map((pref) => {
-                  const isActive = stylePreference === pref.id;
+                  const isActive = styleSelection === pref.id;
                   return (
                     <button
                       key={pref.id}
                       type="button"
-                      onClick={() => setStylePreference(pref.id)}
+                      onClick={() => setStyleSelection(pref.id)}
                       title={pref.vibe}
                       className={`rounded-xl border px-2.5 py-2 text-xs font-semibold transition text-left cursor-pointer ${
                         isActive
@@ -2699,6 +3199,22 @@ export default function App() {
               </div>
             </div>
 
+            {/* Weekly Pakistani Wedding & Seasonal Fashion Trends (Google Search Grounded) */}
+            <WeeklyTrendsPanel
+              season={season}
+              gender={gender}
+              onConsultTrend={({ category, trend }) => {
+                setIsMobileSidebarOpen(false);
+                triggerHaptic('light');
+                const trendPrompt = `Curate a complete Pakistani ${
+                  category === 'wedding' ? 'wedding couture' : `${season} seasonal`
+                } outfit centered around this week's trending shade "${trend.name}" (${trend.hex}) crafted in ${trend.fabric} for ${trend.occasion}, including matching shoes, grooming/makeup, Oud pairing (${trend.pairing}), and Darzi details.`;
+                handleSend(trendPrompt, category === 'wedding' ? 'festive' : 'color', {
+                  skipClarification: true,
+                });
+              }}
+            />
+
             {/* AI Stylist Memory & Learning Profile Card */}
             <div className="rounded-2xl border border-primary/25 bg-primary/6 p-3">
               <div className="flex items-center justify-between mb-1">
@@ -2724,43 +3240,7 @@ export default function App() {
                 <span>View Learned Taste Profile</span>
               </button>
             </div>
-
-            {/* Advanced Styling Modules */}
-            <div>
-              <p className="mb-1.5 text-[10px] font-bold uppercase tracking-[0.18em] text-muted-foreground">
-                Styling Consultations
-              </p>
-              <div className="space-y-1">
-                {CATEGORIES.filter((cat) => !cat.womenOnly || gender !== 'men').map((cat) => (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => {
-                      setIsMobileSidebarOpen(false);
-                      handleSend(cat.prompt, cat.id);
-                    }}
-                    className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-left text-xs font-medium text-foreground hover:bg-secondary/80 transition cursor-pointer"
-                  >
-                    <span className="w-7 h-7 rounded-lg border border-border/70 bg-card/70 flex items-center justify-center text-primary shrink-0">
-                      <StudioIcon name={cat.iconKey} size={14} strokeWidth={1.75} />
-                    </span>
-                    <span className="truncate">{cat.label}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
           </div>
-        </div>
-
-        {/* Sidebar Footer info */}
-        <div className="mt-6 pt-4 border-t border-border/60 text-[11px] text-muted-foreground flex items-center justify-between">
-          <span className="flex items-center gap-1.5">
-            <Bot size={13} className="text-primary" />
-            <span>Personal Stylist Studio</span>
-          </span>
-          <span className="text-[10px] text-muted-foreground/80">
-            {STYLE_PREFERENCES.find((s) => s.id === stylePreference)?.label}
-          </span>
         </div>
       </aside>
 
@@ -2810,22 +3290,16 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {/* Clean Personal Stylist Active Status Indicator */}
+            {/* Clean Style Profile Trigger (Zero status/model telemetry) */}
             <button
               type="button"
               onClick={() => setIsStylistMemoryOpen(true)}
-              className="liquid-glass-pill inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1 text-[11px] font-semibold text-foreground cursor-pointer"
+              className="liquid-glass-pill inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1 text-[11px] font-semibold text-foreground hover:border-primary/45 cursor-pointer"
               title="Open Learned Style Memory"
             >
-              <ShieldCheck
-                size={13}
-                className={agentOnline ? 'text-emerald-500' : 'text-amber-500'}
-                strokeWidth={1.75}
-              />
-              <span className="hidden sm:inline">
-                {agentOnline ? 'Personal Stylist Active' : 'Personal Stylist Standby'}
-              </span>
-              <span className="sm:hidden">{agentOnline ? 'Stylist Active' : 'Standby'}</span>
+              <Brain size={13} className="text-primary" strokeWidth={1.75} />
+              <span className="hidden sm:inline">Style Profile</span>
+              <span className="sm:hidden">Profile</span>
             </button>
 
             {messages.length > 0 && (
@@ -2850,8 +3324,8 @@ export default function App() {
           </div>
         )}
 
-        {/* Chat / Consultation Scroll Stream (Row 2 — generous bottom padding prevents clipping) */}
-        <div className="flex-1 min-h-0 overflow-y-auto px-4 pb-40 pt-5 md:px-10 md:pt-7">
+        {/* Chat / Consultation Scroll Stream */}
+        <div className="flex-1 min-h-0 overflow-y-auto px-4 pb-28 pt-5 md:px-10 md:pt-7">
           <div className="mx-auto max-w-3xl space-y-6">
             {/* Frosted Liquid Glass Welcome Studio Card */}
             <div
@@ -2884,77 +3358,6 @@ export default function App() {
                 </span>
               </div>
               <p className="text-sm text-muted-foreground leading-relaxed max-w-2xl">{t.welcomeDesc}</p>
-
-              {/* Season & Occasion Pill Bar + 2-Column Interactive Suggested Fashion Scenarios Grid */}
-              <div className="mt-5 pt-4 border-t border-border/60 space-y-3.5">
-                {/* Horizontal Season & Occasion Filter Pill Bar */}
-                <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar">
-                  {SEASON_OCCASION_FILTERS.map((filter) => {
-                    const isSelected = occasionFilter === filter.id;
-                    return (
-                      <button
-                        key={filter.id}
-                        type="button"
-                        onClick={() => {
-                          setOccasionFilter(filter.id);
-                          triggerHaptic('light');
-                        }}
-                        className={`shrink-0 inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
-                          isSelected
-                            ? 'border-primary bg-primary text-primary-foreground shadow-sm'
-                            : 'liquid-glass-pill border-border text-muted-foreground hover:border-primary/45 hover:text-foreground'
-                        }`}
-                      >
-                        <StudioIcon name={filter.iconKey} size={13} strokeWidth={1.75} />
-                        <span>{filter.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="flex items-center justify-between">
-                  <p className="text-[11px] uppercase font-bold tracking-[0.14em] text-muted-foreground">
-                    Suggested Fashion Scenarios
-                  </p>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {QUICK_PROMPTS.filter(
-                    (qp) =>
-                      qp.occasionGroups.includes(occasionFilter) &&
-                      (!qp.womenOnly || gender === 'women' || gender === 'auto' || gender === 'unisex') &&
-                      (!qp.menOnly || gender === 'men' || gender === 'auto' || gender === 'unisex')
-                  )
-                    .slice(0, 6)
-                    .map((qp, idx) => (
-                      <button
-                        key={`${occasionFilter}-${qp.title}-${idx}`}
-                        type="button"
-                        onClick={() => handleSend(qp.prompt)}
-                        className="scenario-glass-card group flex flex-col justify-between rounded-2xl border border-border p-4 text-left cursor-pointer"
-                      >
-                        <div className="flex items-start justify-between gap-2 mb-2.5">
-                          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/12 border border-primary/25 text-primary shrink-0">
-                            <StudioIcon name={qp.iconKey} size={17} strokeWidth={1.75} />
-                          </span>
-                          <ArrowUpRight
-                            size={15}
-                            strokeWidth={1.75}
-                            className="text-muted-foreground transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-primary shrink-0"
-                          />
-                        </div>
-                        <div className="min-w-0">
-                          <span className="text-[10px] font-semibold uppercase tracking-wider text-primary block mb-0.5">
-                            {qp.categoryTag}
-                          </span>
-                          <p className="text-sm font-semibold text-foreground leading-snug">{qp.title}</p>
-                          <p className="text-xs text-muted-foreground leading-relaxed mt-0.5 line-clamp-2">
-                            {qp.subtitle}
-                          </p>
-                        </div>
-                      </button>
-                    ))}
-                </div>
-              </div>
             </div>
 
             {/* Conversation Stream */}
@@ -3016,10 +3419,10 @@ export default function App() {
                       </div>
                       <div className="min-w-0 flex-1 space-y-1">
                         <p className="text-xs font-bold uppercase tracking-wider text-amber-500">
-                          Live Stylist Analysis Notice
+                          Styling Analysis
                         </p>
                         <p className="text-sm text-foreground leading-relaxed">
-                          {msg.error || 'Temporary AI service interruption. Please try again.'}
+                          {msg.error || 'Unable to complete your outfit analysis right now. Please tap Retry.'}
                         </p>
                       </div>
                     </div>
@@ -4327,6 +4730,163 @@ export default function App() {
                       )}
                     </div>
 
+                    {/* Interactive Quick-Select Chips for Missing User Preferences */}
+                    {advice.adaptiveIntake && advice.adaptiveIntake.missingFields.length > 0 && (
+                      <div
+                        className="rounded-2xl border border-primary/25 bg-secondary/45 p-3.5 space-y-3"
+                        dir="ltr"
+                      >
+                        {advice.adaptiveIntake.missingFields.includes('gender') && (
+                          <div className="space-y-1.5">
+                            <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                              Gender
+                            </p>
+                            <div className="flex flex-wrap gap-1.5">
+                              {GENDER_QUICK_OPTIONS.map((opt) => {
+                                const isChosen =
+                                  advice.adaptiveIntake?.selectedGender === opt.id ||
+                                  (!advice.adaptiveIntake?.completed && gender === opt.id);
+                                return (
+                                  <button
+                                    key={opt.id}
+                                    type="button"
+                                    disabled={Boolean(advice.adaptiveIntake?.completed) || isConsulting}
+                                    onClick={() =>
+                                      handleSelectAdaptiveChip(msg.id, 'gender', opt.id)
+                                    }
+                                    className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition cursor-pointer disabled:cursor-default ${
+                                      isChosen
+                                        ? 'border-primary bg-primary text-primary-foreground shadow-sm'
+                                        : 'border-border bg-card/85 text-foreground hover:border-primary/50 hover:text-primary'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+
+                        {advice.adaptiveIntake.missingFields.includes('skinTone') && (
+                          <div className="space-y-1.5">
+                            <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                              Skin Tone / Undertone
+                            </p>
+                            <div className="flex flex-wrap gap-1.5">
+                              {SKIN_TONE_OPTIONS.map((opt) => {
+                                const isChosen =
+                                  advice.adaptiveIntake?.selectedSkinTone === opt.id ||
+                                  (!advice.adaptiveIntake?.completed && skinTone === opt.id);
+                                return (
+                                  <button
+                                    key={opt.id}
+                                    type="button"
+                                    disabled={Boolean(advice.adaptiveIntake?.completed) || isConsulting}
+                                    onClick={() =>
+                                      handleSelectAdaptiveChip(msg.id, 'skinTone', opt.id)
+                                    }
+                                    className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition cursor-pointer disabled:cursor-default ${
+                                      isChosen
+                                        ? 'border-primary bg-primary text-primary-foreground shadow-sm'
+                                        : 'border-border bg-card/85 text-foreground hover:border-primary/50 hover:text-primary'
+                                    }`}
+                                  >
+                                    <span
+                                      className="h-2.5 w-2.5 rounded-full border border-black/20 shrink-0"
+                                      style={{ backgroundColor: opt.swatch }}
+                                    />
+                                    <span>{opt.label}</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+
+                        {advice.adaptiveIntake.missingFields.includes('budgetTier') && (
+                          <div className="space-y-1.5">
+                            <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                              Budget (PKR)
+                            </p>
+                            <div className="flex flex-wrap gap-1.5">
+                              {BUDGET_TIER_OPTIONS.map((opt) => {
+                                const isChosen =
+                                  advice.adaptiveIntake?.selectedBudgetTier === opt.id ||
+                                  (!advice.adaptiveIntake?.completed && budgetTier === opt.id);
+                                return (
+                                  <button
+                                    key={opt.id}
+                                    type="button"
+                                    disabled={Boolean(advice.adaptiveIntake?.completed) || isConsulting}
+                                    onClick={() =>
+                                      handleSelectAdaptiveChip(msg.id, 'budgetTier', opt.id)
+                                    }
+                                    className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition cursor-pointer disabled:cursor-default ${
+                                      isChosen
+                                        ? 'border-primary bg-primary text-primary-foreground shadow-sm'
+                                        : 'border-border bg-card/85 text-foreground hover:border-primary/50 hover:text-primary'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+
+                        {advice.adaptiveIntake.missingFields.includes('styleSelection') && (
+                          <div className="space-y-1.5">
+                            <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                              Style Preference
+                            </p>
+                            <div className="flex flex-wrap gap-1.5">
+                              {STYLE_QUICK_OPTIONS.map((opt) => {
+                                const isChosen =
+                                  advice.adaptiveIntake?.selectedStyleSelection === opt.id ||
+                                  (!advice.adaptiveIntake?.completed && styleSelection === opt.id);
+                                return (
+                                  <button
+                                    key={opt.id}
+                                    type="button"
+                                    disabled={Boolean(advice.adaptiveIntake?.completed) || isConsulting}
+                                    onClick={() =>
+                                      handleSelectAdaptiveChip(msg.id, 'styleSelection', opt.id)
+                                    }
+                                    className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition cursor-pointer disabled:cursor-default ${
+                                      isChosen
+                                        ? 'border-primary bg-primary text-primary-foreground shadow-sm'
+                                        : 'border-border bg-card/85 text-foreground hover:border-primary/50 hover:text-primary'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+
+                        {!advice.adaptiveIntake.completed && (
+                          <div className="pt-1 flex items-center justify-between gap-2">
+                            <span className="text-[11px] text-muted-foreground">
+                              Sidebar filters update automatically as you choose.
+                            </span>
+                            <button
+                              type="button"
+                              disabled={isConsulting}
+                              onClick={() => handleSubmitAdaptiveIntake(msg.id)}
+                              className="inline-flex items-center gap-1.5 rounded-full bg-primary px-3.5 py-1.5 text-xs font-semibold text-primary-foreground shadow-sm hover:opacity-90 disabled:opacity-50 transition cursor-pointer shrink-0"
+                            >
+                              <Sparkles size={12} />
+                              <span>Craft My 360° Look</span>
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
                     {renderComparisonTableBlock()}
 
                     {renderCurated360OptionsBlock()}
@@ -4381,22 +4941,26 @@ export default function App() {
                       </div>
                     )}
 
-                    <QuickFeedbackBar
-                      messageId={msg.id}
-                      advice={advice}
-                      language={language}
-                      initialSentiment={
-                        ratings.find((r) => String(r.messageId) === String(msg.id))?.sentiment === 'positive'
-                          ? 'up'
-                          : ratings.find((r) => String(r.messageId) === String(msg.id))?.sentiment === 'negative'
-                          ? 'down'
-                          : null
-                      }
-                      initialCorrection={ratings.find((r) => String(r.messageId) === String(msg.id))?.comment || ''}
-                      onSubmitFeedback={handleQuickFeedback}
-                    />
+                    {!advice.adaptiveIntake && (
+                      <>
+                        <QuickFeedbackBar
+                          messageId={msg.id}
+                          advice={advice}
+                          language={language}
+                          initialSentiment={
+                            ratings.find((r) => String(r.messageId) === String(msg.id))?.sentiment === 'positive'
+                              ? 'up'
+                              : ratings.find((r) => String(r.messageId) === String(msg.id))?.sentiment === 'negative'
+                              ? 'down'
+                              : null
+                          }
+                          initialCorrection={ratings.find((r) => String(r.messageId) === String(msg.id))?.comment || ''}
+                          onSubmitFeedback={handleQuickFeedback}
+                        />
 
-                    {renderNextStepSuggestionsBlock()}
+                        {renderNextStepSuggestionsBlock()}
+                      </>
+                    )}
                   </div>
                 );
               }
@@ -4997,80 +5561,8 @@ export default function App() {
               </div>
             )}
 
-            {/* Row 1: Unified Digital Wardrobe & Closet Match Horizontal Pill Strip */}
-            <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-              <div className="flex flex-wrap items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsLiveCameraOpen(true);
-                    triggerHaptic('light');
-                  }}
-                  className="liquid-glass-pill inline-flex items-center gap-1.5 rounded-full border border-primary/35 bg-primary/10 px-3 py-1 text-[11px] font-semibold text-primary hover:bg-primary/20 cursor-pointer"
-                  title="Open Live Camera Stylist to capture and analyze your full outfit"
-                >
-                  <Camera size={12} />
-                  <span>Live Camera Stylist</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => openVirtualTryOn()}
-                  className="liquid-glass-pill inline-flex items-center gap-1.5 rounded-full border border-primary/35 bg-primary/10 px-3 py-1 text-[11px] font-semibold text-primary hover:bg-primary/20 cursor-pointer"
-                  title="Try on Pakistani outfits over your photo"
-                >
-                  <Shirt size={12} />
-                  <span>Virtual Try-On</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setIsWardrobeOpen(true)}
-                  className="liquid-glass-pill inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1 text-[11px] font-semibold text-foreground hover:border-primary/50 hover:text-primary cursor-pointer"
-                >
-                  <Shirt size={12} className="text-primary" />
-                  <span>Digital Wardrobe</span>
-                  <span className="rounded-full bg-primary/18 px-1.5 py-0.2 text-[10px] font-bold text-primary tabular-nums">
-                    {wardrobeItems.length}
-                  </span>
-                </button>
-
-                {wardrobeItems.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setUseWardrobeMode((v) => !v)}
-                    className={`liquid-glass-pill inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-semibold cursor-pointer ${
-                      useWardrobeMode
-                        ? 'border-primary/45 bg-primary/15 text-primary'
-                        : 'border-border text-muted-foreground hover:text-foreground'
-                    }`}
-                    title="When active, AI Stylist prioritizes clothes you already own in your Digital Wardrobe"
-                  >
-                    <span
-                      className={`h-1.5 w-1.5 rounded-full ${
-                        useWardrobeMode ? 'bg-primary' : 'bg-muted-foreground/50'
-                      }`}
-                    />
-                    <span>Closet Match: {useWardrobeMode ? 'On' : 'Off'}</span>
-                  </button>
-                )}
-              </div>
-
-              {wardrobeItems.length > 0 && (
-                <button
-                  type="button"
-                  onClick={handleStyleFromWardrobe}
-                  disabled={isConsulting}
-                  className="liquid-glass-pill inline-flex items-center gap-1.5 rounded-full border border-primary/35 bg-primary/10 px-3 py-1 text-[11px] font-semibold text-primary hover:bg-primary/20 disabled:opacity-50 cursor-pointer"
-                >
-                  <Sparkles size={11} />
-                  <span>Outfit From My Closet</span>
-                </button>
-              )}
-            </div>
-
             {/* Floating Liquid Glass Capsule Bar */}
-            <div className="liquid-glass-capsule flex items-end gap-1.5 sm:gap-2 rounded-[28px] border border-border p-1.5 sm:p-2">
+            <div className="liquid-glass-capsule flex items-center gap-1.5 sm:gap-2 rounded-[28px] border border-border p-1.5 sm:p-2">
               {/* Hidden multi-file input (up to 4 JPG/PNG/WEBP images) */}
               <input
                 ref={fileInputRef}
@@ -5164,7 +5656,7 @@ export default function App() {
                 }}
                 rows={1}
                 placeholder={t.inputPlaceholder}
-                className="max-h-32 min-h-[40px] flex-1 resize-none bg-transparent px-2 py-2.5 text-sm outline-none placeholder:text-muted-foreground"
+                className="max-h-32 min-h-[40px] flex-1 resize-none bg-transparent px-2 py-2.5 text-sm leading-5 outline-none placeholder:text-muted-foreground"
               />
 
               {/* Primary Consult Capsule CTA */}
@@ -5367,11 +5859,16 @@ export default function App() {
         }}
       />
 
-      {/* 5. Firebase Auth & Firestore Persistence Modal (Compulsory Auth Gate) */}
+      {/* 5. Firebase Auth & Account Profile Modal */}
       <AuthModal
-        isOpen={isAuthModalOpen || (!authLoading && !isAuthenticated)}
-        onClose={() => setIsAuthModalOpen(false)}
-        isCompulsory={!isAuthenticated}
+        isOpen={isAuthModalOpen}
+        onClose={() => {
+          setIsAuthModalOpen(false);
+          setAuthContextNotice(null);
+        }}
+        isCompulsory={false}
+        initialTab={authModalTab}
+        contextNotice={authContextNotice}
       />
     </div>
   );

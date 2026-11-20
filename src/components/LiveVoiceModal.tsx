@@ -189,9 +189,6 @@ export const LiveVoiceModal: React.FC<Props> = ({
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="font-display text-base font-bold text-white">PersonaGroom Live</h3>
-                <span className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-semibold text-emerald-300 border border-emerald-500/30">
-                  gemini-3.8-live
-                </span>
               </div>
               <p className="text-[11px] text-slate-400">
                 Real-Time Voice Conversations & Live Spoken Stylist
@@ -240,7 +237,7 @@ export const LiveVoiceModal: React.FC<Props> = ({
               : isPlayingAudio
               ? 'Stylist speaking...'
               : isProcessing
-              ? 'Gemini Live processing...'
+              ? 'Crafting your look...'
               : 'Tap microphone below to talk to stylist'}
           </p>
         </div>
