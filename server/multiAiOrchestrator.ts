@@ -40,9 +40,9 @@ export const ALLOWED_IMAGE_MIMES = new Set(['image/jpeg', 'image/png', 'image/we
 export const PROVIDERS_CONFIG = {
   gemini: {
     text: 'gemini-3.1-flash-lite',
-    textFallback: ['gemini-4-hydrogen'], // Note: 20 RPD free tier
+    textFallback: ['gemini-2.5-flash-lite', 'gemini-4-hydrogen'], // Silent high-availability fallback chain
     vision: 'gemini-3.1-flash-lite',
-    visionFallback: ['gemini-4-hydrogen'],
+    visionFallback: ['gemini-2.5-flash-lite', 'gemini-4-hydrogen'],
     tts: 'gemini-3.8-flash-tts',
     ttsFallback: ['gemini-3.8-flash-lite-tts'],
     image: 'gemini-2.5-flash-image',
@@ -339,6 +339,17 @@ export function extractJsonFromText(raw: string): any {
     }
     return null;
   }
+}
+
+/**
+ * Strips control characters, caps prompt length at 1,500 chars, and neutralizes prompt-injection markers.
+ */
+export function sanitizeServerPrompt(input: unknown, maxLength = 1500): string {
+  if (typeof input !== 'string') return '';
+  return input
+    .replace(/[\u0000-\u0008\u000B-\u000C\u000E-\u001F\u007F\u202A-\u202E\u2066-\u2069]/g, '')
+    .trim()
+    .slice(0, maxLength);
 }
 
 // Validate up to MAX_CHAT_IMAGES base64 uploads cleanly
@@ -1247,7 +1258,114 @@ export async function generateImageWithGemini(params: {
   }
 }
 
-// Helper: execute Gemini generateContent with exponential backoff retry on transient errors
+export type TryOnFitOption = 'Tailored Slim' | 'Classic Regular' | 'Relaxed Festive';
+
+export async function generateVirtualTryOnWithGemini(params: {
+  personImage: ValidatedImageInput;
+  outfitImage?: ValidatedImageInput;
+  outfitDescription?: string;
+  fit?: TryOnFitOption;
+}): Promise<{
+  generated: boolean;
+  imageUrl?: string;
+  retryable?: boolean;
+}> {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  const modelName = PROVIDERS_CONFIG.gemini.image;
+  if (!apiKey) {
+    return { generated: false, retryable: false };
+  }
+
+  const ai = new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        'User-Agent': 'aistudio-build',
+      },
+    },
+  });
+
+  const cleanDesc = (params.outfitDescription || '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 700);
+
+  const fitInstruction =
+    params.fit === 'Tailored Slim'
+      ? 'crisp tailored slim fit with structured shoulders, tapered sleeves, and clean hemline'
+      : params.fit === 'Relaxed Festive'
+      ? 'graceful relaxed festive drape with flowing traditional volume and effortless elegance'
+      : 'balanced classic regular Pakistani tailoring with natural ease and authentic fall';
+
+  const outfitClause = params.outfitImage
+    ? cleanDesc
+      ? `the outfit shown in the second reference image (${cleanDesc})`
+      : 'the outfit shown in the second reference image'
+    : cleanDesc || 'an authentic tailored Pakistani festive kurta and shalwar ensemble';
+
+  const parts: any[] = [
+    {
+      inlineData: {
+        mimeType: params.personImage.mimeType,
+        data: params.personImage.base64Data,
+      },
+    },
+  ];
+
+  if (params.outfitImage) {
+    parts.push({
+      inlineData: {
+        mimeType: params.outfitImage.mimeType,
+        data: params.outfitImage.base64Data,
+      },
+    });
+  }
+
+  parts.push({
+    text: `Perform a realistic virtual clothing try-on on the person in the first image. Keep the person's exact face, facial likeness, skin tone, hair, beard/makeup, expression, body proportions, pose, and background completely unchanged. Dress them naturally in ${outfitClause} with authentic Pakistani tailoring (${fitInstruction}), realistic fabric drape, natural folds, embroidery detail, and matching lighting. Return only the photorealistic virtual try-on photograph.`,
+  });
+
+  try {
+    const response = await withTimeout(
+      ai.models.generateContent({
+        model: modelName,
+        contents: { parts },
+        config: {
+          responseModalities: ['IMAGE'],
+        },
+      }),
+      30000,
+      'Gemini Virtual Try-On'
+    );
+
+    for (const part of response.candidates?.[0]?.content?.parts ?? []) {
+      if (part.inlineData?.data) {
+        const mime = part.inlineData.mimeType || 'image/png';
+        return {
+          generated: true,
+          imageUrl: `data:${mime};base64,${part.inlineData.data}`,
+        };
+      }
+    }
+
+    return { generated: false, retryable: true };
+  } catch (err: any) {
+    const status = err?.status || err?.code;
+    const msg = String(err?.message || '').toLowerCase();
+    const retryable =
+      isQuotaOrRateLimitError(err) ||
+      status === 503 ||
+      status === 504 ||
+      status === 408 ||
+      msg.includes('timeout') ||
+      msg.includes('timed out') ||
+      msg.includes('network');
+    console.warn('[Virtual Try-On] Attempt failed cleanly:', status || 'err', msg.slice(0, 120));
+    return { generated: false, retryable };
+  }
+}
+
+// Helper: execute Gemini generateContent with randomized exponential jitter retry on transient errors
 export async function generateGeminiWithRetry(
   ai: GoogleGenAI,
   requestParams: any,
@@ -1263,7 +1381,10 @@ export async function generateGeminiWithRetry(
         throw err;
       }
       attempt++;
-      const jitterMs = 350 + Math.floor(Math.random() * 400);
+      const jitterMs =
+        attempt === 1
+          ? 650 + Math.floor(Math.random() * 300) // ~800ms
+          : 1750 + Math.floor(Math.random() * 500); // ~2000ms
       await new Promise((r) => setTimeout(r, jitterMs));
     }
   }

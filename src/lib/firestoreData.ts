@@ -13,6 +13,9 @@ import {
 } from './firebase';
 import { SavedLook, AdviceRating, ChatMessage, Gender, AgeGroup, Language, Theme, StylePreference, WardrobeItem, WardrobeCategory, Season, LiveCameraOutfitAnalysis, SavedTryOnLook } from '../types';
 
+const isLocalUserId = (userId: string): boolean =>
+  !userId || userId.startsWith('guest_') || userId.startsWith('local_');
+
 export interface UserProfileRecord {
   uid: string;
   email: string;
@@ -91,7 +94,7 @@ export async function saveUserProfileToFirestore(userId: string, profile: Partia
     // ignore
   }
 
-  if (userId.startsWith('guest_')) return;
+  if (isLocalUserId(userId)) return;
 
   const path = `users/${userId}`;
   try {
@@ -112,13 +115,13 @@ export async function fetchUserProfileFromFirestore(userId: string): Promise<Par
     const cached = localStorage.getItem(`pg_user_profile_${userId}`);
     if (cached) {
       const parsed = JSON.parse(cached);
-      if (userId.startsWith('guest_')) return parsed;
+      if (isLocalUserId(userId)) return parsed;
     }
   } catch {
     // ignore
   }
 
-  if (userId.startsWith('guest_')) return null;
+  if (isLocalUserId(userId)) return null;
 
   const path = `users/${userId}`;
   try {
@@ -150,7 +153,7 @@ export async function saveChatSessionToFirestore(userId: string, messages: ChatM
     // ignore
   }
 
-  if (userId.startsWith('guest_')) return;
+  if (isLocalUserId(userId)) return;
 
   const path = `users/${userId}/chat_sessions/${sessionId}`;
   try {
@@ -172,7 +175,7 @@ export async function saveChatMessageToFirestore(
   modelUsed?: string,
   groundingSources?: any[]
 ) {
-  if (userId.startsWith('guest_')) return;
+  if (isLocalUserId(userId)) return;
   const path = `users/${userId}/chats/${message.id}`;
   try {
     const payload = sanitizeForFirestore({
@@ -198,14 +201,14 @@ export async function fetchChatSessionFromFirestore(userId: string, sessionId: s
     if (cached) {
       const parsed = JSON.parse(cached);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        if (userId.startsWith('guest_')) return parsed;
+        if (isLocalUserId(userId)) return parsed;
       }
     }
   } catch {
     // ignore
   }
 
-  if (userId.startsWith('guest_')) return [];
+  if (isLocalUserId(userId)) return [];
 
   const path = `users/${userId}/chat_sessions/${sessionId}`;
   try {
@@ -249,7 +252,7 @@ export async function saveStudioItemToFirestore(userId: string, item: StudioItem
     // ignore
   }
 
-  if (userId.startsWith('guest_')) return;
+  if (isLocalUserId(userId)) return;
 
   const path = `users/${userId}/saved_studio/${item.id}`;
   try {
@@ -270,7 +273,7 @@ export async function deleteStudioItemFromFirestore(userId: string, itemId: stri
     // ignore
   }
 
-  if (userId.startsWith('guest_')) return;
+  if (isLocalUserId(userId)) return;
 
   const path = `users/${userId}/saved_studio/${itemId}`;
   try {
@@ -283,12 +286,12 @@ export async function deleteStudioItemFromFirestore(userId: string, itemId: stri
 export async function fetchStudioItemsFromFirestore(userId: string): Promise<StudioItemRecord[]> {
   try {
     const local = JSON.parse(localStorage.getItem(`pg_studio_${userId}`) || '[]');
-    if (userId.startsWith('guest_')) return local;
+    if (isLocalUserId(userId)) return local;
   } catch {
     // ignore
   }
 
-  if (userId.startsWith('guest_')) return [];
+  if (isLocalUserId(userId)) return [];
 
   const path = `users/${userId}/saved_studio`;
   try {
@@ -324,7 +327,7 @@ export async function saveLookToFirestore(userId: string, look: SavedLook) {
     // ignore
   }
 
-  if (userId.startsWith('guest_')) return;
+  if (isLocalUserId(userId)) return;
 
   const path = `users/${userId}/saved_looks/${look.id}`;
   try {
@@ -347,7 +350,7 @@ export async function deleteLookFromFirestore(userId: string, lookId: string) {
     // ignore
   }
 
-  if (userId.startsWith('guest_')) return;
+  if (isLocalUserId(userId)) return;
 
   const path = `users/${userId}/saved_looks/${lookId}`;
   try {
@@ -360,12 +363,12 @@ export async function deleteLookFromFirestore(userId: string, lookId: string) {
 export async function fetchSavedLooksFromFirestore(userId: string): Promise<SavedLook[]> {
   try {
     const local = JSON.parse(localStorage.getItem(`pg_saved_looks_${userId}`) || '[]');
-    if (userId.startsWith('guest_')) return local;
+    if (isLocalUserId(userId)) return local;
   } catch {
     // ignore
   }
 
-  if (userId.startsWith('guest_')) return [];
+  if (isLocalUserId(userId)) return [];
 
   const path = `users/${userId}/saved_looks`;
   try {
@@ -400,7 +403,7 @@ export async function saveRatingToFirestore(userId: string, rating: AdviceRating
     // ignore
   }
 
-  if (userId.startsWith('guest_')) return;
+  if (isLocalUserId(userId)) return;
 
   const path = `users/${userId}/ratings/${rating.id}`;
   try {
@@ -417,12 +420,12 @@ export async function saveRatingToFirestore(userId: string, rating: AdviceRating
 export async function fetchRatingsFromFirestore(userId: string): Promise<AdviceRating[]> {
   try {
     const local = JSON.parse(localStorage.getItem(`pg_ratings_${userId}`) || '[]');
-    if (userId.startsWith('guest_')) return local;
+    if (isLocalUserId(userId)) return local;
   } catch {
     // ignore
   }
 
-  if (userId.startsWith('guest_')) return [];
+  if (isLocalUserId(userId)) return [];
 
   const path = `users/${userId}/ratings`;
   try {
@@ -456,7 +459,7 @@ export async function saveGeneratedImageToFirestore(userId: string, img: Generat
     // ignore
   }
 
-  if (userId.startsWith('guest_')) return;
+  if (isLocalUserId(userId)) return;
 
   const path = `users/${userId}/images/${img.id}`;
   try {
@@ -478,12 +481,12 @@ export async function saveGeneratedImageToFirestore(userId: string, img: Generat
 export async function fetchGeneratedImagesFromFirestore(userId: string): Promise<GeneratedImageRecord[]> {
   try {
     const local = JSON.parse(localStorage.getItem(`pg_images_${userId}`) || '[]');
-    if (userId.startsWith('guest_')) return local;
+    if (isLocalUserId(userId)) return local;
   } catch {
     // ignore
   }
 
-  if (userId.startsWith('guest_')) return [];
+  if (isLocalUserId(userId)) return [];
 
   const path = `users/${userId}/images`;
   try {
@@ -553,7 +556,7 @@ export async function saveLiveStylistAnalysisToFirestore(
     // ignore storage quota errors
   }
 
-  if (userId.startsWith('guest_')) return boundedRecord;
+  if (isLocalUserId(userId)) return boundedRecord;
 
   const path = `users/${userId}/live_stylist_analyses/${safeId}`;
   try {
@@ -568,12 +571,12 @@ export async function saveLiveStylistAnalysisToFirestore(
 export async function fetchLiveStylistAnalysesFromFirestore(userId: string): Promise<LiveStylistAnalysisRecord[]> {
   try {
     const local: LiveStylistAnalysisRecord[] = JSON.parse(localStorage.getItem(`pg_live_analyses_${userId}`) || '[]');
-    if (userId.startsWith('guest_')) return local;
+    if (isLocalUserId(userId)) return local;
   } catch {
     // ignore
   }
 
-  if (userId.startsWith('guest_')) return [];
+  if (isLocalUserId(userId)) return [];
 
   const path = `users/${userId}/live_stylist_analyses`;
   try {
@@ -649,7 +652,7 @@ export async function saveWardrobeItemToFirestore(userId: string, item: Wardrobe
     // ignore storage quota errors
   }
 
-  if (userId.startsWith('guest_')) return cleanItem;
+  if (isLocalUserId(userId)) return cleanItem;
 
   const path = `users/${userId}/wardrobe/${cleanItem.id}`;
   try {
@@ -670,7 +673,7 @@ export async function deleteWardrobeItemFromFirestore(userId: string, itemId: st
     // ignore
   }
 
-  if (userId.startsWith('guest_')) return;
+  if (isLocalUserId(userId)) return;
 
   const path = `users/${userId}/wardrobe/${itemId}`;
   try {
@@ -683,12 +686,12 @@ export async function deleteWardrobeItemFromFirestore(userId: string, itemId: st
 export async function fetchWardrobeItemsFromFirestore(userId: string): Promise<WardrobeItem[]> {
   try {
     const local: WardrobeItem[] = JSON.parse(localStorage.getItem(`pg_wardrobe_${userId}`) || '[]');
-    if (userId.startsWith('guest_')) return local;
+    if (isLocalUserId(userId)) return local;
   } catch {
     // ignore
   }
 
-  if (userId.startsWith('guest_')) return [];
+  if (isLocalUserId(userId)) return [];
 
   const path = `users/${userId}/wardrobe`;
   try {
@@ -767,7 +770,7 @@ export async function saveTryOnLookToFirestore(
     // ignore storage quota errors
   }
 
-  if (userId.startsWith('guest_')) return boundedLook;
+  if (isLocalUserId(userId)) return boundedLook;
 
   const path = `users/${userId}/tryon_looks/${safeId}`;
   try {
@@ -782,12 +785,12 @@ export async function saveTryOnLookToFirestore(
 export async function fetchTryOnLooksFromFirestore(userId: string): Promise<SavedTryOnLook[]> {
   try {
     const local: SavedTryOnLook[] = JSON.parse(localStorage.getItem(`pg_tryon_looks_${userId}`) || '[]');
-    if (userId.startsWith('guest_')) return local;
+    if (isLocalUserId(userId)) return local;
   } catch {
     // ignore
   }
 
-  if (userId.startsWith('guest_')) return [];
+  if (isLocalUserId(userId)) return [];
 
   const path = `users/${userId}/tryon_looks`;
   try {
@@ -820,7 +823,7 @@ export async function deleteTryOnLookFromFirestore(userId: string, tryOnId: stri
     // ignore
   }
 
-  if (userId.startsWith('guest_')) return;
+  if (isLocalUserId(userId)) return;
 
   const path = `users/${userId}/tryon_looks/${tryOnId}`;
   try {

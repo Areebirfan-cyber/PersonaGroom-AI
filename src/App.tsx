@@ -23,7 +23,6 @@ import {
   WardrobeItem,
   CuratedOutfitOption,
   LiveCameraOutfitAnalysis,
-  SavedTryOnLook,
 } from './types';
 import {
   SKIN_TONE_OPTIONS,
@@ -67,10 +66,8 @@ import { StylistMemoryModal } from './components/StylistMemoryModal';
 import { ImageLightboxModal } from './components/ImageLightboxModal';
 import { ThreeFashionRunwayModal } from './components/ThreeFashionRunwayModal';
 import { GeminiChatbotModal } from './components/GeminiChatbotModal';
-import { ImageStudioModal } from './components/ImageStudioModal';
 import { LiveVoiceModal } from './components/LiveVoiceModal';
-import { LiveCameraStylistModal } from './components/LiveCameraStylistModal';
-import { VirtualTryOnModal } from './components/VirtualTryOnModal';
+import { UnifiedTryOnModal, TryOnOutfitPrefill } from './components/UnifiedTryOnModal';
 import { AuthModal } from './components/AuthModal';
 import { LandingPage, AuthIntentTab } from './components/LandingPage';
 import { WeeklyTrendsPanel } from './components/WeeklyTrendsPanel';
@@ -95,11 +92,8 @@ import {
   fetchWardrobeItemsFromFirestore,
   normalizeWardrobeItemForStorage,
   saveLiveStylistAnalysisToFirestore,
-  saveTryOnLookToFirestore,
-  fetchTryOnLooksFromFirestore,
-  deleteTryOnLookFromFirestore,
 } from './lib/firestoreData';
-import { sanitizeInput } from './lib/security';
+import { MAX_CHAT_MESSAGE_LENGTH, sanitizeInput } from './lib/security';
 import {
   Mic,
   MicOff,
@@ -326,14 +320,14 @@ const FailSafeImageCard: React.FC<FailSafeImageCardProps> = ({
           }`}
         />
 
-        <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition duration-200 flex items-center justify-center gap-2 z-20">
+        <div className="pointer-events-none absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition duration-200 flex items-center justify-center gap-2 z-20">
           <span className="rounded-full bg-black/75 px-3 py-1.5 text-xs font-semibold text-white backdrop-blur-md flex items-center gap-1.5 shadow-lg">
             <Maximize2 size={13} /> Click for Full View & Zoom
           </span>
         </div>
 
         {isAiGen && (
-          <div className="absolute top-2.5 left-2.5 rounded-full bg-primary/95 text-primary-foreground px-2.5 py-1 text-[10px] font-bold tracking-wide backdrop-blur-md shadow-md flex items-center gap-1.5 border border-white/20 z-20">
+          <div className="pointer-events-none absolute top-2.5 left-2.5 rounded-full bg-primary/95 text-primary-foreground px-2.5 py-1 text-[10px] font-bold tracking-wide backdrop-blur-md shadow-md flex items-center gap-1.5 border border-white/20 z-20">
             <Sparkles size={11} className="text-amber-300" />
             <span>Bespoke Studio Look</span>
           </div>
@@ -754,7 +748,11 @@ export default function App() {
 
   const handleClearChat = () => {
     setMessages([]);
-    localStorage.removeItem('persona_chat_history');
+    try {
+      localStorage.removeItem('persona_chat_history');
+    } catch {
+      // ignore storage errors
+    }
     setToastMessage('Chat history cleared.');
     setTimeout(() => setToastMessage(null), 2500);
   };
@@ -836,14 +834,9 @@ export default function App() {
     fabricHint?: string;
   } | null>(null);
   const [isGeminiChatbotOpen, setIsGeminiChatbotOpen] = useState(false);
-  const [isImageStudioOpen, setIsImageStudioOpen] = useState(false);
   const [isLiveVoiceOpen, setIsLiveVoiceOpen] = useState(false);
-  const [isLiveCameraOpen, setIsLiveCameraOpen] = useState(false);
-  const [isTryOnOpen, setIsTryOnOpen] = useState(false);
-  const [tryOnInitialPhoto, setTryOnInitialPhoto] = useState<string | null>(null);
-  const [tryOnInitialOutfitId, setTryOnInitialOutfitId] = useState<string | null>(null);
-  const [tryOnAiAlternatives, setTryOnAiAlternatives] = useState<LiveCameraOutfitAnalysis['alternativeOutfitIdeas']>([]);
-  const [savedTryOnLooks, setSavedTryOnLooks] = useState<SavedTryOnLook[]>([]);
+  const [isUnifiedTryOnOpen, setIsUnifiedTryOnOpen] = useState(false);
+  const [tryOnPrefill, setTryOnPrefill] = useState<TryOnOutfitPrefill | null>(null);
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [authModalTab, setAuthModalTab] = useState<AuthIntentTab>('signin');
   const [authContextNotice, setAuthContextNotice] = useState<string | null>(null);
@@ -853,6 +846,8 @@ export default function App() {
   const [consultingStatusText, setConsultingStatusText] = useState<string>(
     'Crafting your look...'
   );
+  const [isCooldownActive, setIsCooldownActive] = useState<boolean>(false);
+  const cooldownTimerRef = useRef<number | null>(null);
   const liveCaptureCacheRef = useRef<Map<string, string>>(new Map());
 
   const open3dRunway = (
@@ -973,21 +968,6 @@ export default function App() {
         }
       })
       .catch((e) => console.warn('Could not sync digital wardrobe:', e));
-
-    // 6. Restore Virtual Try-On Saved Looks
-    fetchTryOnLooksFromFirestore(activeUserId)
-      .then((cloudTryOns) => {
-        if (cloudTryOns && cloudTryOns.length > 0) {
-          setSavedTryOnLooks((prev) => {
-            const map = new Map(prev.map((t) => [t.id, t]));
-            cloudTryOns.forEach((t) => map.set(t.id, t));
-            return Array.from(map.values()).sort(
-              (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-            );
-          });
-        }
-      })
-      .catch((e) => console.warn('Could not sync try-on looks:', e));
   }, [activeUserId]);
 
   // Persist Digital Wardrobe locally
@@ -1362,8 +1342,12 @@ export default function App() {
   const handleResetStylistMemory = async () => {
     setRatings([]);
     setUserStyleMemory({ liked: [], disliked: [], corrections: [] });
-    localStorage.removeItem('personagroom_ratings');
-    localStorage.removeItem('userStyleMemory');
+    try {
+      localStorage.removeItem('personagroom_ratings');
+      localStorage.removeItem('userStyleMemory');
+    } catch {
+      // ignore storage errors
+    }
     try {
       await fetch('/api/agent/feedback', { method: 'DELETE' });
     } catch {}
@@ -1531,10 +1515,10 @@ export default function App() {
       };
     }
   ) => {
-    const rawPrompt = sanitizeInput((userPromptText ?? inputPrompt).trim());
+    const rawPrompt = sanitizeInput((userPromptText ?? inputPrompt).trim(), MAX_CHAT_MESSAGE_LENGTH);
     const extraImages = extraOptions?.inlineImages || [];
     if (!rawPrompt && attachedImages.length === 0 && extraImages.length === 0) return;
-    if (isConsulting) return;
+    if (isConsulting || isCooldownActive) return;
 
     const imageUrls = [...extraImages, ...attachedImages.map((item) => item.dataUrl)].slice(0, MAX_CHAT_IMAGES);
     const effectivePrompt =
@@ -1686,7 +1670,16 @@ export default function App() {
 
     setInputPrompt('');
     setAttachedImages([]);
+    setConsultingStatusText('Crafting your look...');
     setIsConsulting(true);
+    setIsCooldownActive(true);
+    if (cooldownTimerRef.current) {
+      window.clearTimeout(cooldownTimerRef.current);
+    }
+    cooldownTimerRef.current = window.setTimeout(() => {
+      setIsCooldownActive(false);
+      cooldownTimerRef.current = null;
+    }, 3000);
 
     try {
       // Build conversation history for multi-turn context
@@ -1745,25 +1738,31 @@ export default function App() {
         extracted.styleSelection ||
         resolvedStylePreference;
 
-      // Execute silent 3-step failover chain without exposing model names or fallback states
-      const adviceData = await executeConsultWithFailover({
-        prompt: finalConsultPrompt,
-        gender: activeConsultGender,
-        ageGroup,
-        language: effectiveLanguage,
-        category: effectiveCategory,
-        stylePreference: activeConsultStylePref,
-        season: resolvedSeason,
-        skinTone: activeConsultSkinTone,
-        budgetTier: activeConsultBudgetTier,
-        image: imageUrls[0] || undefined,
-        images: imageUrls.length > 0 ? imageUrls : undefined,
-        history: conversationHistory,
-        learningProfile,
-        userStyleMemory,
-        wardrobeItems: compactWardrobePayload,
-        wardrobePriority: activeWardrobePriority,
-      });
+      // Execute silent 3-step failover chain with randomized exponential jitter & 25s timeout
+      const adviceData = await executeConsultWithFailover(
+        {
+          prompt: finalConsultPrompt,
+          gender: activeConsultGender,
+          ageGroup,
+          language: effectiveLanguage,
+          category: effectiveCategory,
+          stylePreference: activeConsultStylePref,
+          season: resolvedSeason,
+          skinTone: activeConsultSkinTone,
+          budgetTier: activeConsultBudgetTier,
+          image: imageUrls[0] || undefined,
+          images: imageUrls.length > 0 ? imageUrls : undefined,
+          history: conversationHistory,
+          learningProfile,
+          userStyleMemory,
+          wardrobeItems: compactWardrobePayload,
+          wardrobePriority: activeWardrobePriority,
+        },
+        {
+          timeoutMs: 25000,
+          onStatusChange: (status) => setConsultingStatusText(status),
+        }
+      );
 
       adviceData.category = adviceData.category || effectiveCategory;
 
@@ -1809,6 +1808,7 @@ export default function App() {
       triggerHaptic('light');
     } finally {
       setIsConsulting(false);
+      setConsultingStatusText('Crafting your look...');
     }
   };
 
@@ -2106,42 +2106,25 @@ export default function App() {
     }
   };
 
-  const openVirtualTryOn = (
-    photoOverride?: string | null,
-    outfitIdOverride?: string | null,
-    aiAlternativesOverride?: LiveCameraOutfitAnalysis['alternativeOutfitIdeas']
-  ) => {
-    const latestAttached = attachedImages[attachedImages.length - 1]?.dataUrl;
-    const latestLiveCap = Array.from(liveCaptureCacheRef.current.values()).pop();
-    const resolvedPhoto = photoOverride || latestLiveCap || latestAttached || tryOnInitialPhoto || null;
-    if (resolvedPhoto) setTryOnInitialPhoto(resolvedPhoto);
-    if (outfitIdOverride) setTryOnInitialOutfitId(outfitIdOverride);
-    if (aiAlternativesOverride && aiAlternativesOverride.length > 0) {
-      setTryOnAiAlternatives(aiAlternativesOverride);
+  const openUnifiedTryOn = (prefill?: {
+    imageUrl?: string | null;
+    description?: string;
+    title?: string;
+    advice?: Partial<StylingAdvice>;
+  }) => {
+    if (prefill && (prefill.imageUrl || prefill.description)) {
+      setTryOnPrefill({
+        imageUrl: prefill.imageUrl || null,
+        description: prefill.description || '',
+        title: prefill.title || 'Selected Outfit',
+        advice: prefill.advice,
+        nonce: Date.now(),
+      });
+    } else {
+      setTryOnPrefill(null);
     }
-    setIsTryOnOpen(true);
-    triggerHaptic('light');
-  };
 
-  const handleSaveTryOnLook = async (look: SavedTryOnLook, alsoSaveToLookbook?: SavedLook) => {
-    const uid = activeUserId || 'guest_local';
-    const saved = await saveTryOnLookToFirestore(uid, look);
-    setSavedTryOnLooks((prev) => [saved, ...prev.filter((item) => item.id !== saved.id)]);
-    if (alsoSaveToLookbook) {
-      setSavedLooks((prev) => [alsoSaveToLookbook, ...prev.filter((l) => l.id !== alsoSaveToLookbook.id)]);
-      if (activeUserId) {
-        await saveLookToFirestore(activeUserId, alsoSaveToLookbook);
-      }
-    }
-    setToastMessage('Virtual Try-On look saved to Lookbook & Gallery');
-    setTimeout(() => setToastMessage(null), 3200);
-  };
-
-  const handleDeleteTryOnLook = async (tryOnId: string) => {
-    setSavedTryOnLooks((prev) => prev.filter((item) => item.id !== tryOnId));
-    if (activeUserId) {
-      await deleteTryOnLookFromFirestore(activeUserId, tryOnId);
-    }
+    setIsUnifiedTryOnOpen(true);
     triggerHaptic('light');
   };
 
@@ -2536,49 +2519,8 @@ export default function App() {
             </button>
           </div>
 
-          {/* Specialized Pakistani Modules + Live Camera Stylist + Lookbook & Digital Wardrobe */}
+          {/* Specialized Pakistani Modules + Unified Live & Photo Try-On */}
           <div className="grid grid-cols-2 gap-2 pt-1">
-            {/* Live Camera Stylist */}
-            <button
-              type="button"
-              onClick={() => {
-                setIsMobileSidebarOpen(false);
-                setIsLiveCameraOpen(true);
-                triggerHaptic('light');
-              }}
-              className="liquid-glass-tool-btn col-span-2 flex items-center justify-between gap-2 rounded-2xl border-primary/35 bg-primary/10 p-2 text-left text-xs font-semibold text-foreground cursor-pointer"
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="w-9 h-9 rounded-xl border border-primary/35 bg-primary/15 flex items-center justify-center text-primary shrink-0">
-                  <Camera size={16} strokeWidth={1.75} />
-                </span>
-                <span className="leading-tight truncate">Live Camera Stylist</span>
-              </div>
-              <span className="rounded-full bg-primary/18 border border-primary/30 text-primary px-2 py-0.5 text-[10px] font-bold shrink-0">
-                Live
-              </span>
-            </button>
-
-            {/* 0b. Virtual Outfit Try-On Studio */}
-            <button
-              type="button"
-              onClick={() => {
-                setIsMobileSidebarOpen(false);
-                openVirtualTryOn();
-              }}
-              className="liquid-glass-tool-btn col-span-2 flex items-center justify-between gap-2 rounded-2xl border-primary/30 bg-primary/8 p-2 text-left text-xs font-semibold text-foreground cursor-pointer"
-            >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span className="w-9 h-9 rounded-xl border border-primary/30 bg-primary/12 flex items-center justify-center text-primary shrink-0">
-                  <Shirt size={16} strokeWidth={1.75} />
-                </span>
-                <span className="leading-tight truncate">Virtual Outfit Try-On</span>
-              </div>
-              <span className="rounded-full bg-primary/18 border border-primary/30 text-primary px-2 py-0.5 text-[10px] font-bold shrink-0">
-                Try On
-              </span>
-            </button>
-
             {/* 1. 3D Runway Studio */}
             <button
               type="button"
@@ -2609,34 +2551,39 @@ export default function App() {
               <span className="leading-tight truncate">Trends Chat</span>
             </button>
 
-            {/* 3. Image Studio & Lookbook */}
-            <button
-              type="button"
-              onClick={() => {
-                setIsMobileSidebarOpen(false);
-                setIsImageStudioOpen(true);
-              }}
-              className="liquid-glass-tool-btn flex items-center gap-2.5 rounded-2xl p-2 text-left text-xs font-semibold text-foreground cursor-pointer"
-            >
-              <span className="w-9 h-9 rounded-xl border border-border bg-secondary/75 flex items-center justify-center text-primary shrink-0">
-                <Wand2 size={16} strokeWidth={1.75} />
-              </span>
-              <span className="leading-tight truncate">Image Studio</span>
-            </button>
-
-            {/* 4. Live Voice */}
+            {/* 3. Live Voice */}
             <button
               type="button"
               onClick={() => {
                 setIsMobileSidebarOpen(false);
                 setIsLiveVoiceOpen(true);
               }}
-              className="liquid-glass-tool-btn flex items-center gap-2.5 rounded-2xl p-2 text-left text-xs font-semibold text-foreground cursor-pointer"
+              className="liquid-glass-tool-btn col-span-2 flex items-center gap-2.5 rounded-2xl p-2 text-left text-xs font-semibold text-foreground cursor-pointer"
             >
               <span className="w-9 h-9 rounded-xl border border-border bg-secondary/75 flex items-center justify-center text-primary shrink-0">
                 <Radio size={16} strokeWidth={1.75} />
               </span>
               <span className="leading-tight truncate">Live Voice</span>
+            </button>
+
+            {/* 4. Unified Live & Photo Try-On Hub (Anywear Extension Companion) */}
+            <button
+              type="button"
+              onClick={() => {
+                setIsMobileSidebarOpen(false);
+                openUnifiedTryOn();
+              }}
+              className="liquid-glass-tool-btn col-span-2 flex items-center justify-between gap-2 rounded-2xl border-primary/35 bg-primary/10 p-2 text-left text-xs font-semibold text-foreground cursor-pointer"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span className="w-9 h-9 rounded-xl border border-primary/35 bg-primary/15 flex items-center justify-center text-primary shrink-0">
+                  <Shirt size={16} strokeWidth={1.75} />
+                </span>
+                <span className="leading-tight truncate">Live &amp; Photo Try-On</span>
+              </div>
+              <span className="rounded-full bg-primary/18 border border-primary/30 text-primary px-2 py-0.5 text-[10px] font-bold shrink-0">
+                Try On
+              </span>
             </button>
 
             {/* 5. Color Studio */}
@@ -2793,7 +2740,7 @@ export default function App() {
                 </span>
                 <span className="truncate">
                   {user
-                    ? `Cloud: ${user.displayName?.split(' ')[0] || 'Synced'}`
+                    ? `Studio: ${user.displayName?.split(' ')[0] || 'Active'}`
                     : guestUser
                     ? `Guest: ${guestUser.displayName.split(' ')[0]}`
                     : 'Studio Account'}
@@ -2801,7 +2748,7 @@ export default function App() {
               </div>
               {user ? (
                 <span className="rounded-full bg-emerald-500/18 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 px-2 py-0.5 text-[10px] font-bold shrink-0">
-                  Synced
+                  Active
                 </span>
               ) : guestUser ? (
                 <span className="rounded-full bg-amber-500/18 border border-amber-500/30 text-amber-600 dark:text-amber-300 px-2 py-0.5 text-[10px] font-bold shrink-0">
@@ -3360,8 +3307,8 @@ export default function App() {
               <p className="text-sm text-muted-foreground leading-relaxed max-w-2xl">{t.welcomeDesc}</p>
             </div>
 
-            {/* Conversation Stream */}
-            {messages.map((msg) => {
+            {/* Conversation Stream (capped to latest 40 messages in DOM for mobile RAM stability) */}
+            {messages.slice(-40).map((msg) => {
               if (msg.role === 'user') {
                 const userPhotos = msg.images && msg.images.length > 0 ? msg.images : msg.image ? [msg.image] : [];
                 return (
@@ -3455,7 +3402,7 @@ export default function App() {
                       ) : null}
                       <button
                         type="button"
-                        onClick={() => setIsLiveCameraOpen(true)}
+                        onClick={() => openUnifiedTryOn()}
                         className="inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary/75 px-3.5 py-1.5 text-xs font-semibold text-foreground hover:border-primary/45 transition cursor-pointer"
                       >
                         <Camera size={13} className="text-primary" />
@@ -3704,6 +3651,21 @@ export default function App() {
                           )}
 
                           <div className="flex flex-wrap items-center gap-2 pt-1">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openUnifiedTryOn({
+                                  description: [opt.title, opt.summary, ...opt.details].filter(Boolean).join('. '),
+                                  title: opt.title,
+                                  advice: optionAdvice,
+                                })
+                              }
+                              className="inline-flex items-center gap-1.5 rounded-full border border-primary/45 bg-primary/15 px-3.5 py-1.5 text-xs font-semibold text-primary hover:bg-primary/25 transition cursor-pointer"
+                            >
+                              <Shirt size={13} className="text-primary" />
+                              <span>Try On Me</span>
+                            </button>
+
                             <button
                               type="button"
                               onClick={() => handleOpenDarziFromAdvice(optionAdvice)}
@@ -4141,6 +4103,29 @@ export default function App() {
                           </div>
 
                           <div className="flex flex-wrap items-center gap-2 pt-1">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openUnifiedTryOn({
+                                  description: [
+                                    opt.title,
+                                    opt.outfitCutAndSilhouette,
+                                    opt.seasonAndFabric,
+                                    opt.colorAndSkinTone,
+                                    opt.footwearAndSocks,
+                                  ]
+                                    .filter(Boolean)
+                                    .join('. '),
+                                  title: opt.title,
+                                  advice: optAdvice,
+                                })
+                              }
+                              className="inline-flex items-center gap-1.5 rounded-full border border-primary/45 bg-primary/15 px-3.5 py-1.5 text-xs font-semibold text-primary hover:bg-primary/25 transition cursor-pointer"
+                            >
+                              <Shirt size={13} />
+                              <span>Try On Me</span>
+                            </button>
+
                             <button
                               type="button"
                               onClick={() => handleOpenDarziFromAdvice(optAdvice)}
@@ -4622,16 +4607,24 @@ export default function App() {
                                   <button
                                     type="button"
                                     onClick={() =>
-                                      openVirtualTryOn(
-                                        liveCaptureCacheRef.current.get(liveId) || null,
-                                        `ai_alt_${idx}_${alt.title.toLowerCase().replace(/[^a-z0-9]/g, '_').slice(0, 24)}`,
-                                        live.alternativeOutfitIdeas
-                                      )
+                                      openUnifiedTryOn({
+                                        description: [
+                                          alt.title,
+                                          alt.top,
+                                          alt.bottom,
+                                          alt.outerwearOrDupatta,
+                                          alt.footwear,
+                                        ]
+                                          .filter(Boolean)
+                                          .join('. '),
+                                        title: alt.title,
+                                        advice: altAdvice,
+                                      })
                                     }
-                                    className="inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/15 px-3 py-1 text-[11px] font-semibold text-primary hover:bg-primary/25 transition cursor-pointer"
+                                    className="inline-flex items-center gap-1.5 rounded-full border border-primary/45 bg-primary/15 px-3 py-1 text-[11px] font-semibold text-primary hover:bg-primary/25 transition cursor-pointer"
                                   >
                                     <Shirt size={12} className="text-primary" />
-                                    <span>Try On Photo</span>
+                                    <span>Try On Me</span>
                                   </button>
 
                                   <button
@@ -5362,14 +5355,41 @@ export default function App() {
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-border/60">
                     <div className="flex flex-wrap items-center gap-2">
                       {(advice.top || advice.bottom || advice.darziTip) && (
-                        <button
-                          type="button"
-                          onClick={() => handleOpenDarziFromAdvice(advice)}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-primary/35 bg-primary/12 px-3.5 py-1.5 text-xs font-semibold text-primary hover:bg-primary/20 transition cursor-pointer"
-                        >
-                          <Scissors size={14} />
-                          <span>Send to Darzi Slip</span>
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              openUnifiedTryOn({
+                                imageUrl: advice.customAiImageUrl || undefined,
+                                description: [
+                                  advice.specificTopic,
+                                  advice.top,
+                                  advice.bottom,
+                                  advice.fabricRecommendation,
+                                  advice.footwear,
+                                  advice.color,
+                                ]
+                                  .filter(Boolean)
+                                  .join('. '),
+                                title: advice.specificTopic || advice.top || 'Bespoke Pakistani Look',
+                                advice,
+                              })
+                            }
+                            className="inline-flex items-center gap-1.5 rounded-full border border-primary/45 bg-primary/15 px-3.5 py-1.5 text-xs font-semibold text-primary hover:bg-primary/25 transition cursor-pointer"
+                          >
+                            <Shirt size={14} />
+                            <span>Try On Me</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => handleOpenDarziFromAdvice(advice)}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-primary/35 bg-primary/12 px-3.5 py-1.5 text-xs font-semibold text-primary hover:bg-primary/20 transition cursor-pointer"
+                          >
+                            <Scissors size={14} />
+                            <span>Send to Darzi Slip</span>
+                          </button>
+                        </>
                       )}
 
                       <button
@@ -5644,14 +5664,17 @@ export default function App() {
                 {isListening ? <MicOff size={18} /> : <Mic size={18} />}
               </button>
 
-              {/* Expanding Text Area */}
+              {/* Expanding Text Area (capped at 1,500 chars) */}
               <textarea
                 value={inputPrompt}
-                onChange={(e) => setInputPrompt(e.target.value)}
+                onChange={(e) => setInputPrompt(e.target.value.slice(0, MAX_CHAT_MESSAGE_LENGTH))}
+                maxLength={MAX_CHAT_MESSAGE_LENGTH}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter' && !e.shiftKey) {
                     e.preventDefault();
-                    handleSend();
+                    if (!isConsulting && !isCooldownActive) {
+                      handleSend();
+                    }
                   }
                 }}
                 rows={1}
@@ -5659,11 +5682,17 @@ export default function App() {
                 className="max-h-32 min-h-[40px] flex-1 resize-none bg-transparent px-2 py-2.5 text-sm leading-5 outline-none placeholder:text-muted-foreground"
               />
 
+              {inputPrompt.length >= 1200 && (
+                <span className="text-[10px] font-medium text-muted-foreground tabular-nums shrink-0 pr-1">
+                  {inputPrompt.length}/{MAX_CHAT_MESSAGE_LENGTH}
+                </span>
+              )}
+
               {/* Primary Consult Capsule CTA */}
               <button
                 type="button"
                 onClick={() => handleSend()}
-                disabled={isConsulting || (!inputPrompt.trim() && attachedImages.length === 0)}
+                disabled={isConsulting || isCooldownActive || (!inputPrompt.trim() && attachedImages.length === 0)}
                 className="flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-gradient-brand px-4 sm:px-5 text-xs font-semibold text-primary-foreground shadow-sm transition hover:opacity-92 disabled:opacity-40 cursor-pointer"
               >
                 <Send size={14} />
@@ -5793,19 +5822,7 @@ export default function App() {
         ageGroup={ageGroup}
       />
 
-      {/* 3. Text Prompt Create & Edit Image Studio (gemini-nano-banana-2.1) */}
-      <ImageStudioModal
-        isOpen={isImageStudioOpen}
-        onClose={() => setIsImageStudioOpen(false)}
-        gender={gender}
-        stylePreference={stylePreference}
-        onApplyImageToLook={(img) => {
-          const attachment = normalizeDataUrlToAttachment(img, 'studio-concept.png');
-          setAttachedImages((prev) => [...prev, attachment].slice(0, MAX_CHAT_IMAGES));
-        }}
-      />
-
-      {/* 4. Real-Time Voice Conversation (gemini-3.8-live) */}
+      {/* 3. Real-Time Voice Conversation */}
       <LiveVoiceModal
         isOpen={isLiveVoiceOpen}
         onClose={() => setIsLiveVoiceOpen(false)}
@@ -5813,50 +5830,13 @@ export default function App() {
         language={language}
       />
 
-      {/* 4b. Live Camera Stylist (Browser MediaDevices API) */}
-      <LiveCameraStylistModal
-        isOpen={isLiveCameraOpen}
-        onClose={() => setIsLiveCameraOpen(false)}
-        language={language}
-        onAttachPhoto={(dataUrl) => {
-          const attachment = normalizeDataUrlToAttachment(dataUrl, 'live-camera-outfit.jpg');
-          setAttachedImages((prev) => [...prev, attachment].slice(0, MAX_CHAT_IMAGES));
-          setToastMessage('Captured photo attached — tap Consult when ready');
-          setTimeout(() => setToastMessage(null), 3500);
-        }}
-        onAnalyzePhoto={(dataUrl) => {
-          handleRunLiveCameraAnalysis(dataUrl);
-        }}
-        onTryOnPhoto={(dataUrl) => {
-          openVirtualTryOn(dataUrl);
-        }}
-      />
-
-      {/* 4c. HTML5 Canvas Virtual Outfit Try-On Studio */}
-      <VirtualTryOnModal
-        isOpen={isTryOnOpen}
-        onClose={() => setIsTryOnOpen(false)}
+      {/* 4. Anywear Chrome Extension Companion Setup */}
+      <UnifiedTryOnModal
+        isOpen={isUnifiedTryOnOpen}
+        onClose={() => setIsUnifiedTryOnOpen(false)}
         language={language}
         gender={gender}
-        initialPhotoDataUrl={tryOnInitialPhoto}
-        initialOutfitId={tryOnInitialOutfitId}
-        wardrobeItems={wardrobeItems}
-        liveAiAlternatives={tryOnAiAlternatives}
-        savedTryOnLooks={savedTryOnLooks}
-        onSaveTryOnLook={handleSaveTryOnLook}
-        onDeleteTryOnLook={handleDeleteTryOnLook}
-        onOpenCameraForPhoto={() => setIsLiveCameraOpen(true)}
-        onOpenDarziFromOutfit={(outfitAdvice, outfitTitle, outfitGender) => {
-          setActiveDarziLook({
-            title: `${outfitTitle} · Tailor Specification`,
-            advice: outfitAdvice,
-            gender: outfitGender,
-          });
-          setIsDarziOpen(true);
-        }}
-        onOpen3dFromOutfit={(colorHex, title, outfitGender, garmentHint, fabricHint) => {
-          open3dRunway(colorHex, title, outfitGender, garmentHint, fabricHint);
-        }}
+        prefillOutfit={tryOnPrefill}
       />
 
       {/* 5. Firebase Auth & Account Profile Modal */}

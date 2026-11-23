@@ -19,6 +19,7 @@ import { saveChatMessageToFirestore } from '../lib/firestoreData';
 import { MAX_CHAT_IMAGES, processImageFiles } from '../lib/imageUpload';
 import { triggerHaptic } from '../lib/haptics';
 import { executeChatWithFailover } from '../services/chatFailover';
+import { MAX_CHAT_MESSAGE_LENGTH, sanitizeInput } from '../lib/security';
 
 interface Props {
   isOpen: boolean;
@@ -111,7 +112,7 @@ export const GeminiChatbotModal: React.FC<Props> = ({
 
   const handleSend = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
-    const queryText = input.trim();
+    const queryText = sanitizeInput(input, MAX_CHAT_MESSAGE_LENGTH);
     if ((!queryText && attachedImages.length === 0) || loading) return;
 
     const effectiveText =
@@ -157,16 +158,19 @@ export const GeminiChatbotModal: React.FC<Props> = ({
         }
       }
 
-      const data = await executeChatWithFailover({
-        messages: nextMessages.map((m) => ({ role: m.role, text: m.text })),
-        images: imagePayload,
-        role,
-        gender,
-        ageGroup,
-        stylePreference,
-        language,
-        userLocation,
-      });
+      const data = await executeChatWithFailover(
+        {
+          messages: nextMessages.map((m) => ({ role: m.role, text: m.text })),
+          images: imagePayload,
+          role,
+          gender,
+          ageGroup,
+          stylePreference,
+          language,
+          userLocation,
+        },
+        { timeoutMs: 25000 }
+      );
 
       const botMsg: ChatMessageItem = {
         id: 'msg_bot_' + Date.now(),
@@ -281,9 +285,9 @@ export const GeminiChatbotModal: React.FC<Props> = ({
           </button>
         </div>
 
-        {/* Scrollable Message Thread */}
+        {/* Scrollable Message Thread (capped to latest 40 messages in DOM) */}
         <div className="flex-1 overflow-y-auto p-4 space-y-4">
-          {messages.map((m) => (
+          {messages.slice(-40).map((m) => (
             <div
               key={m.id}
               className={`flex flex-col ${m.role === 'user' ? 'items-end' : 'items-start'}`}
@@ -471,7 +475,8 @@ export const GeminiChatbotModal: React.FC<Props> = ({
             <input
               type="text"
               value={input}
-              onChange={(e) => setInput(e.target.value)}
+              onChange={(e) => setInput(e.target.value.slice(0, MAX_CHAT_MESSAGE_LENGTH))}
+              maxLength={MAX_CHAT_MESSAGE_LENGTH}
               placeholder={
                 role === 'trends'
                   ? 'Ask about trends, upload 1–4 photos to compare, or ask bazaar prices...'

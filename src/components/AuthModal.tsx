@@ -13,9 +13,13 @@ import {
   ArrowRight,
   ArrowLeft,
   Fingerprint,
+  KeyRound,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { BrandMonogram } from './BrandMonogram';
+import { sanitizeInput } from '../lib/security';
 
 interface Props {
   isOpen: boolean;
@@ -39,22 +43,33 @@ export const AuthModal: React.FC<Props> = ({
     signInWithGoogle,
     signInWithEmail,
     signUpWithEmail,
+    resetLocalPassword,
     signInAsGuest,
     signOut,
   } = useAuth();
 
   const [activeTab, setActiveTab] = useState<'signin' | 'signup' | 'guest'>(initialTab);
+  const [modalView, setModalView] = useState<'auth' | 'reset'>('auth');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [displayName, setDisplayName] = useState('');
   const [guestName, setGuestName] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Simple inline Forgot Password state
+  const [resetEmail, setResetEmail] = useState('');
+  const [resetNewPassword, setResetNewPassword] = useState('');
+  const [showResetPassword, setShowResetPassword] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
       setActiveTab(initialTab);
+      setModalView('auth');
       setErrorMsg(null);
+      setSuccessMsg(null);
     }
   }, [isOpen, initialTab]);
 
@@ -70,27 +85,14 @@ export const AuthModal: React.FC<Props> = ({
   if (!isOpen && (!isCompulsory || isAuthenticated)) return null;
 
   const handleGoogleSignIn = async () => {
-    setIsSubmitting(true);
     setErrorMsg(null);
+    setSuccessMsg(null);
+    setIsSubmitting(true);
     try {
       await signInWithGoogle();
       onClose();
     } catch (err: any) {
-      console.error(err);
-      const code = err?.code || '';
-      if (code === 'auth/unauthorized-domain') {
-        setErrorMsg('Domain not yet authorized in Firebase Console. (Add domain in Firebase Console -> Auth -> Settings -> Authorized domains). Meanwhile, you can enter immediately via 1-Click Guest Mode or Email login!');
-      } else if (code === 'auth/popup-blocked') {
-        setErrorMsg('Pop-up window was blocked. Attempting redirect sign-in, or switch to 1-Click Guest Mode below.');
-      } else if (code === 'auth/popup-closed-by-user') {
-        setErrorMsg('Sign-in popup was closed before completing. You can try again or use 1-Click Guest Mode.');
-      } else if (code === 'auth/operation-not-allowed') {
-        setErrorMsg('Google Sign-In is not enabled in Firebase Console. Please use 1-Click Guest Mode or Email sign in.');
-      } else if (code === 'auth/network-request-failed') {
-        setErrorMsg('Network error. Please check your connection or continue via 1-Click Guest Mode.');
-      } else {
-        setErrorMsg(err.message || 'Google authentication encountered an issue. You can use 1-Click Guest Mode.');
-      }
+      setErrorMsg(err?.message || 'Unable to sign in right now.');
     } finally {
       setIsSubmitting(false);
     }
@@ -98,17 +100,24 @@ export const AuthModal: React.FC<Props> = ({
 
   const handleEmailSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email || !password) {
+    const cleanEmail = sanitizeInput(email, 254);
+    if (!cleanEmail || !password) {
       setErrorMsg('Please enter both email and password.');
+      return;
+    }
+    if (password.length < 6) {
+      setErrorMsg('Password must be at least 6 characters.');
       return;
     }
     setIsSubmitting(true);
     setErrorMsg(null);
+    setSuccessMsg(null);
     try {
-      await signInWithEmail(email, password);
+      await signInWithEmail(cleanEmail, password);
+      setPassword('');
       onClose();
     } catch (err: any) {
-      setErrorMsg(err.message || 'Invalid email or password.');
+      setErrorMsg(err?.message || 'Please enter a valid email and password (6+ characters).');
     } finally {
       setIsSubmitting(false);
     }
@@ -116,28 +125,70 @@ export const AuthModal: React.FC<Props> = ({
 
   const handleEmailSignUp = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email || !password) {
+    const cleanEmail = sanitizeInput(email, 254);
+    const cleanName = sanitizeInput(displayName, 80);
+    if (!cleanEmail || !password) {
       setErrorMsg('Please enter both email and password.');
       return;
     }
     if (password.length < 6) {
-      setErrorMsg('Password should be at least 6 characters.');
+      setErrorMsg('Password must be at least 6 characters.');
+      return;
+    }
+    setIsSubmitting(true);
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      await signUpWithEmail(cleanEmail, password, cleanName);
+      setPassword('');
+      onClose();
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Registration failed. Please check your details.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const openResetPasswordView = () => {
+    setResetEmail(sanitizeInput(email, 254));
+    setResetNewPassword('');
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    setModalView('reset');
+  };
+
+  const handleResetPasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanEmail = sanitizeInput(resetEmail, 254);
+    if (!cleanEmail || !resetNewPassword) {
+      setErrorMsg('Please enter your email and a new password.');
+      return;
+    }
+    if (resetNewPassword.length < 6) {
+      setErrorMsg('New password must be at least 6 characters.');
       return;
     }
     setIsSubmitting(true);
     setErrorMsg(null);
     try {
-      await signUpWithEmail(email, password, displayName);
-      onClose();
+      await resetLocalPassword(cleanEmail, resetNewPassword);
+      setEmail(cleanEmail);
+      setPassword('');
+      setResetNewPassword('');
+      setModalView('auth');
+      setActiveTab('signin');
+      setSuccessMsg('Password updated! You can now sign in with your new password.');
     } catch (err: any) {
-      setErrorMsg(err.message || 'Registration failed. Please try again.');
+      setErrorMsg(err?.message || 'Unable to update password. Please enter a valid email.');
     } finally {
       setIsSubmitting(false);
     }
   };
 
   const handleGuestSignIn = () => {
-    signInAsGuest(guestName || 'Guest Stylist');
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    signInAsGuest(sanitizeInput(guestName, 60) || 'Guest Stylist');
     onClose();
   };
 
@@ -154,7 +205,7 @@ export const AuthModal: React.FC<Props> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-2xl backdrop-saturate-150 animate-in fade-in duration-200"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-2xl backdrop-saturate-150 animate-in fade-in duration-200"
       onClick={() => {
         if (canDismiss) onClose();
       }}
@@ -164,23 +215,23 @@ export const AuthModal: React.FC<Props> = ({
         aria-modal="true"
         aria-labelledby="auth-modal-title"
         onClick={(e) => e.stopPropagation()}
-        className="relative flex w-full max-w-md flex-col rounded-3xl border border-[#c59b4f]/30 bg-[#05241c]/95 text-[#fdfaf5] shadow-[0_28px_70px_-15px_rgba(0,0,0,0.75)] backdrop-blur-3xl overflow-hidden"
+        className="liquid-glass-card relative flex w-full max-w-md flex-col rounded-3xl border border-border bg-popover text-popover-foreground shadow-2xl backdrop-blur-3xl overflow-hidden"
       >
-        {/* Subtle Antique Gold & Emerald Top Line */}
-        <div className="h-1 w-full bg-gradient-to-r from-[#064e3b] via-[#d4af37] to-[#064e3b]" />
+        {/* Subtle Theme Brand Top Line */}
+        <div className="h-1 w-full bg-gradient-brand" />
 
         {/* Modal Header */}
-        <div className="flex items-center justify-between gap-2 border-b border-white/10 bg-white/5 px-5 sm:px-6 py-4">
+        <div className="flex items-center justify-between gap-2 border-b border-border bg-secondary/40 px-5 sm:px-6 py-4">
           <div className="flex items-center gap-3 min-w-0">
-            <BrandMonogram className="w-10 h-10 border-[#d4af37]/45 bg-[#064e3b]/60 text-[#e6c36e]" />
+            <BrandMonogram className="w-10 h-10 border-primary/40 bg-card text-primary" />
             <div className="min-w-0">
               <h3
                 id="auth-modal-title"
-                className="font-display text-lg font-bold tracking-tight text-white truncate"
+                className="font-display text-lg font-bold tracking-tight text-foreground truncate"
               >
                 PersonaGroomAI
               </h3>
-              <p className="text-[11px] text-[#b9d2c7] truncate">
+              <p className="text-[11px] text-muted-foreground truncate">
                 Pakistani Fashion Intelligence &amp; Studio Vault
               </p>
             </div>
@@ -191,7 +242,7 @@ export const AuthModal: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={onClose}
-                className="inline-flex items-center gap-1 rounded-full border border-white/15 bg-white/8 px-3 py-1.5 text-[11px] font-semibold text-[#fdfaf5] hover:bg-white/15 transition cursor-pointer"
+                className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-3 py-1.5 text-[11px] font-semibold text-foreground hover:border-primary/50 transition cursor-pointer"
               >
                 <ArrowLeft size={13} />
                 <span>Back to Home</span>
@@ -202,7 +253,7 @@ export const AuthModal: React.FC<Props> = ({
                 type="button"
                 onClick={onClose}
                 aria-label="Close authentication modal"
-                className="rounded-xl p-1.5 text-[#b9d2c7] hover:bg-white/10 hover:text-white transition cursor-pointer"
+                className="rounded-xl p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground transition cursor-pointer"
               >
                 <X size={18} />
               </button>
@@ -211,46 +262,37 @@ export const AuthModal: React.FC<Props> = ({
         </div>
 
         {/* Modal Body */}
-        <div className="p-5 sm:p-6 space-y-5">
+        <div className="p-5 sm:p-6 space-y-5 max-h-[82dvh] overflow-y-auto">
           {isAuthenticated ? (
             /* Authenticated Profile View */
             <div className="space-y-4">
-              <div className="flex items-center gap-3.5 rounded-2xl border border-white/15 bg-white/5 p-4 backdrop-blur-md">
-                {user?.photoURL ? (
-                  <img
-                    src={user.photoURL}
-                    alt={currentUser?.displayName || 'User'}
-                    referrerPolicy="no-referrer"
-                    className="h-12 w-12 rounded-full border-2 border-[#d4af37]/60 object-cover shadow-md"
-                  />
-                ) : (
-                  <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#064e3b]/70 text-[#e6c36e] border border-[#d4af37]/30">
-                    <UserIcon size={24} />
-                  </div>
-                )}
+              <div className="flex items-center gap-3.5 rounded-2xl border border-border bg-card p-4 backdrop-blur-md">
+                <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-secondary text-primary border border-border">
+                  <UserIcon size={24} />
+                </div>
                 <div className="min-w-0 flex-1">
-                  <h4 className="font-bold text-sm text-white truncate">
+                  <h4 className="font-bold text-sm text-foreground truncate">
                     {currentUser?.displayName || 'Fashion Stylist'}
                   </h4>
-                  <p className="text-xs text-[#b9d2c7] truncate">{currentUser?.email}</p>
-                  <span className="inline-flex items-center gap-1.5 text-[10px] text-emerald-300 font-semibold mt-1">
+                  <p className="text-xs text-muted-foreground truncate">{currentUser?.email}</p>
+                  <span className="inline-flex items-center gap-1.5 text-[10px] text-emerald-500 font-semibold mt-1">
                     <Check size={12} />
-                    {user ? 'Synced with Firestore Cloud DB' : 'Guest Vault (Local State Active)'}
+                    {user ? 'Studio Account Active' : 'Guest Mode Active'}
                   </span>
                 </div>
               </div>
 
-              <div className="rounded-2xl border border-white/10 bg-white/5 p-3.5 space-y-2 text-xs text-[#d6e7df]">
+              <div className="rounded-2xl border border-border bg-secondary/40 p-3.5 space-y-2 text-xs text-foreground">
                 <div className="flex items-center gap-2">
-                  <ShieldCheck size={14} className="text-emerald-400 shrink-0" />
-                  <span>Encrypted session with XSS sanitization safeguards</span>
+                  <ShieldCheck size={14} className="text-emerald-500 shrink-0" />
+                  <span>Instant local session with XSS &amp; credential protection</span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Database size={14} className="text-[#e6c36e] shrink-0" />
-                  <span>3D Runway looks, Lookbook &amp; Darzi slips auto-synced</span>
+                  <Database size={14} className="text-primary shrink-0" />
+                  <span>3D Runway looks, Lookbook &amp; Darzi slips auto-saved</span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <Fingerprint size={14} className="text-amber-300 shrink-0" />
+                  <Fingerprint size={14} className="text-amber-500 shrink-0" />
                   <span>AI Stylist ratings memory &amp; learning profile active</span>
                 </div>
               </div>
@@ -259,79 +301,185 @@ export const AuthModal: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={onClose}
-                  className="flex-1 rounded-xl bg-[#e6c36e] py-2.5 text-xs font-bold text-[#05241c] shadow-lg hover:bg-[#f0d182] transition cursor-pointer"
+                  className="flex-1 rounded-xl bg-gradient-brand py-2.5 text-xs font-bold text-primary-foreground shadow-lg hover:opacity-95 transition cursor-pointer"
                 >
                   Return to Studio
                 </button>
                 <button
                   type="button"
                   onClick={handleSignOut}
-                  className="flex items-center justify-center gap-1.5 rounded-xl border border-rose-400/35 bg-rose-500/15 px-4 py-2.5 text-xs font-semibold text-rose-200 hover:bg-rose-500/25 transition cursor-pointer"
+                  className="flex items-center justify-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/10 px-4 py-2.5 text-xs font-semibold text-rose-500 hover:bg-rose-500/20 transition cursor-pointer"
                 >
                   <LogOut size={14} />
                   <span>Sign Out</span>
                 </button>
               </div>
             </div>
+          ) : modalView === 'reset' ? (
+            /* Simple Inline Forgot / Reset Password View */
+            <div className="space-y-4">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2.5">
+                  <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-border bg-secondary text-primary">
+                    <KeyRound size={17} />
+                  </div>
+                  <div>
+                    <h4 className="text-sm font-bold text-foreground">Reset Password</h4>
+                    <p className="text-[11px] text-muted-foreground">
+                      Enter your email and a new password
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setModalView('auth');
+                    setErrorMsg(null);
+                    setSuccessMsg(null);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-xl border border-border bg-secondary/60 px-2.5 py-1.5 text-[11px] font-semibold text-foreground hover:border-primary/50 transition cursor-pointer shrink-0"
+                >
+                  <ArrowLeft size={12} />
+                  <span>Back to Sign In</span>
+                </button>
+              </div>
+
+              {errorMsg && (
+                <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-500 leading-relaxed">
+                  {errorMsg}
+                </div>
+              )}
+
+              <form onSubmit={handleResetPasswordSubmit} className="space-y-3.5">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-semibold text-foreground flex items-center gap-1.5">
+                    <Mail size={12} className="text-primary" /> Email Address
+                  </label>
+                  <input
+                    type="email"
+                    value={resetEmail}
+                    onChange={(e) => setResetEmail(e.target.value)}
+                    placeholder="you@domain.com"
+                    required
+                    maxLength={254}
+                    className="w-full rounded-xl border border-border bg-input px-3.5 py-2.5 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-[11px] font-semibold text-foreground flex items-center gap-1.5">
+                    <Lock size={12} className="text-primary" /> New Password (min 6 chars)
+                  </label>
+                  <div className="relative">
+                    <input
+                      type={showResetPassword ? 'text' : 'password'}
+                      value={resetNewPassword}
+                      onChange={(e) => setResetNewPassword(e.target.value)}
+                      placeholder="Enter new password"
+                      required
+                      minLength={6}
+                      className="w-full rounded-xl border border-border bg-input px-3.5 py-2.5 pr-9 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowResetPassword((v) => !v)}
+                      aria-label={showResetPassword ? 'Hide password' : 'Show password'}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+                    >
+                      {showResetPassword ? <EyeOff size={14} /> : <Eye size={14} />}
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="w-full flex items-center justify-center gap-2 rounded-xl bg-gradient-brand py-2.5 text-xs font-bold text-primary-foreground shadow-lg hover:opacity-95 transition cursor-pointer disabled:opacity-50"
+                >
+                  <ShieldCheck size={14} />
+                  <span>{isSubmitting ? 'Saving...' : 'Update Password'}</span>
+                </button>
+              </form>
+            </div>
           ) : (
-            /* Unauthenticated Auth Tabs */
+            /* Unauthenticated Auth Tabs + Instant 1-Click Google */
             <div className="space-y-4">
               {contextNotice && (
-                <div className="rounded-xl border border-[#d4af37]/30 bg-[#d4af37]/10 px-3.5 py-2.5 text-xs text-[#f8e7ba] leading-relaxed">
+                <div className="rounded-xl border border-primary/30 bg-primary/10 px-3.5 py-2.5 text-xs text-foreground leading-relaxed">
                   {contextNotice}
                 </div>
               )}
+
               {/* Tab Selector */}
-              <div className="grid grid-cols-3 rounded-xl border border-white/10 bg-white/5 p-1 text-xs">
+              <div className="grid grid-cols-3 rounded-xl border border-border bg-secondary/50 p-1 text-xs">
                 <button
                   type="button"
-                  onClick={() => { setActiveTab('signin'); setErrorMsg(null); }}
+                  onClick={() => {
+                    setActiveTab('signin');
+                    setErrorMsg(null);
+                    setSuccessMsg(null);
+                  }}
                   className={`rounded-lg py-1.5 font-semibold transition cursor-pointer ${
                     activeTab === 'signin'
-                      ? 'bg-white/15 text-white shadow-sm'
-                      : 'text-slate-400 hover:text-slate-200'
+                      ? 'bg-card text-foreground shadow-sm border border-border/60'
+                      : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >
                   Sign In
                 </button>
                 <button
                   type="button"
-                  onClick={() => { setActiveTab('signup'); setErrorMsg(null); }}
+                  onClick={() => {
+                    setActiveTab('signup');
+                    setErrorMsg(null);
+                    setSuccessMsg(null);
+                  }}
                   className={`rounded-lg py-1.5 font-semibold transition cursor-pointer ${
                     activeTab === 'signup'
-                      ? 'bg-white/15 text-white shadow-sm'
-                      : 'text-slate-400 hover:text-slate-200'
+                      ? 'bg-card text-foreground shadow-sm border border-border/60'
+                      : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >
                   Register
                 </button>
                 <button
                   type="button"
-                  onClick={() => { setActiveTab('guest'); setErrorMsg(null); }}
+                  onClick={() => {
+                    setActiveTab('guest');
+                    setErrorMsg(null);
+                    setSuccessMsg(null);
+                  }}
                   className={`rounded-lg py-1.5 font-semibold transition cursor-pointer ${
                     activeTab === 'guest'
-                      ? 'bg-white/15 text-white shadow-sm'
-                      : 'text-slate-400 hover:text-slate-200'
+                      ? 'bg-card text-foreground shadow-sm border border-border/60'
+                      : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >
                   Guest Mode
                 </button>
               </div>
 
+              {successMsg && (
+                <div className="rounded-xl border border-emerald-500/40 bg-emerald-500/10 p-3 text-xs text-emerald-500 leading-relaxed flex items-center gap-2">
+                  <Check size={14} className="shrink-0" />
+                  <span>{successMsg}</span>
+                </div>
+              )}
+
               {errorMsg && (
-                <div className="rounded-xl border border-rose-500/40 bg-rose-500/15 p-3 text-xs text-rose-300 leading-relaxed">
+                <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-500 leading-relaxed">
                   {errorMsg}
                 </div>
               )}
 
-              {/* Google 1-Click Fast Auth */}
+              {/* Instant 1-Click Google Auth (Local Session — Zero Popups or Blocking) */}
               {activeTab !== 'guest' && (
                 <>
                   <button
                     type="button"
                     onClick={handleGoogleSignIn}
                     disabled={isSubmitting}
-                    className="w-full flex items-center justify-center gap-3 rounded-2xl bg-white py-3 px-4 text-xs font-bold text-slate-900 shadow-xl hover:bg-slate-100 transition cursor-pointer disabled:opacity-50"
+                    className="w-full flex items-center justify-center gap-3 rounded-2xl border border-border bg-white py-3 px-4 text-xs font-bold text-slate-900 shadow-md hover:bg-slate-50 transition cursor-pointer disabled:opacity-50"
                   >
                     <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24">
                       <path
@@ -351,13 +499,13 @@ export const AuthModal: React.FC<Props> = ({
                         d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
                       />
                     </svg>
-                    <span>{isSubmitting ? 'Connecting...' : 'Continue with Google (1-Click)'}</span>
+                    <span>Continue with Google (1-Click)</span>
                   </button>
 
-                  <div className="relative flex items-center justify-center text-[10px] uppercase font-bold text-[#9ab5aa]">
-                    <span className="w-full border-t border-white/10" />
-                    <span className="bg-[#05241c] px-3 text-[#b9d2c7] shrink-0">or with email</span>
-                    <span className="w-full border-t border-white/10" />
+                  <div className="relative flex items-center justify-center text-[10px] uppercase font-bold text-muted-foreground">
+                    <span className="w-full border-t border-border" />
+                    <span className="bg-popover px-3 shrink-0">or with email</span>
+                    <span className="w-full border-t border-border" />
                   </div>
                 </>
               )}
@@ -366,8 +514,8 @@ export const AuthModal: React.FC<Props> = ({
               {activeTab === 'signin' && (
                 <form onSubmit={handleEmailSignIn} className="space-y-3">
                   <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-[#d6e7df] flex items-center gap-1.5">
-                      <Mail size={12} className="text-[#e6c36e]" /> Email Address
+                    <label className="text-[11px] font-semibold text-foreground flex items-center gap-1.5">
+                      <Mail size={12} className="text-primary" /> Email Address
                     </label>
                     <input
                       type="email"
@@ -375,28 +523,49 @@ export const AuthModal: React.FC<Props> = ({
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="you@domain.com"
                       required
-                      className="w-full rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-xs text-white placeholder:text-slate-400 focus:border-[#e6c36e] focus:outline-none focus:ring-1 focus:ring-[#e6c36e]"
+                      maxLength={254}
+                      className="w-full rounded-xl border border-border bg-input px-3.5 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
                     />
                   </div>
 
                   <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-[#d6e7df] flex items-center gap-1.5">
-                      <Lock size={12} className="text-[#e6c36e]" /> Password
+                    <label className="text-[11px] font-semibold text-foreground flex items-center gap-1.5">
+                      <Lock size={12} className="text-primary" /> Password
                     </label>
-                    <input
-                      type="password"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="••••••••"
-                      required
-                      className="w-full rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-xs text-white placeholder:text-slate-400 focus:border-[#e6c36e] focus:outline-none focus:ring-1 focus:ring-[#e6c36e]"
-                    />
+                    <div className="relative">
+                      <input
+                        type={showPassword ? 'text' : 'password'}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="••••••••"
+                        required
+                        minLength={6}
+                        className="w-full rounded-xl border border-border bg-input px-3.5 py-2 pr-9 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((v) => !v)}
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+                      >
+                        {showPassword ? <EyeOff size={14} /> : <Eye size={14} />}
+                      </button>
+                    </div>
+                    <div className="flex justify-end pt-0.5">
+                      <button
+                        type="button"
+                        onClick={openResetPasswordView}
+                        className="text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+                      >
+                        Forgot Password?
+                      </button>
+                    </div>
                   </div>
 
                   <button
                     type="submit"
                     disabled={isSubmitting}
-                    className="w-full flex items-center justify-center gap-2 rounded-xl bg-[#e6c36e] py-2.5 text-xs font-bold text-[#05241c] shadow-lg hover:bg-[#f0d182] transition cursor-pointer disabled:opacity-50 mt-2"
+                    className="w-full flex items-center justify-center gap-2 rounded-xl bg-gradient-brand py-2.5 text-xs font-bold text-primary-foreground shadow-lg hover:opacity-95 transition cursor-pointer disabled:opacity-50 mt-1"
                   >
                     <LogIn size={14} />
                     <span>{isSubmitting ? 'Signing In...' : 'Sign In to Workspace'}</span>
@@ -408,21 +577,22 @@ export const AuthModal: React.FC<Props> = ({
               {activeTab === 'signup' && (
                 <form onSubmit={handleEmailSignUp} className="space-y-3">
                   <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-[#d6e7df] flex items-center gap-1.5">
-                      <UserIcon size={12} className="text-[#e6c36e]" /> Your Name / Title
+                    <label className="text-[11px] font-semibold text-foreground flex items-center gap-1.5">
+                      <UserIcon size={12} className="text-primary" /> Your Name / Title
                     </label>
                     <input
                       type="text"
                       value={displayName}
                       onChange={(e) => setDisplayName(e.target.value)}
                       placeholder="e.g. Areeb Irfan"
-                      className="w-full rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-xs text-white placeholder:text-slate-400 focus:border-[#e6c36e] focus:outline-none focus:ring-1 focus:ring-[#e6c36e]"
+                      maxLength={80}
+                      className="w-full rounded-xl border border-border bg-input px-3.5 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
                     />
                   </div>
 
                   <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-[#d6e7df] flex items-center gap-1.5">
-                      <Mail size={12} className="text-[#e6c36e]" /> Email Address
+                    <label className="text-[11px] font-semibold text-foreground flex items-center gap-1.5">
+                      <Mail size={12} className="text-primary" /> Email Address
                     </label>
                     <input
                       type="email"
@@ -430,28 +600,40 @@ export const AuthModal: React.FC<Props> = ({
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="you@domain.com"
                       required
-                      className="w-full rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-xs text-white placeholder:text-slate-400 focus:border-[#e6c36e] focus:outline-none focus:ring-1 focus:ring-[#e6c36e]"
+                      maxLength={254}
+                      className="w-full rounded-xl border border-border bg-input px-3.5 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
                     />
                   </div>
 
                   <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-[#d6e7df] flex items-center gap-1.5">
-                      <Lock size={12} className="text-[#e6c36e]" /> Create Password (min 6 chars)
+                    <label className="text-[11px] font-semibold text-foreground flex items-center gap-1.5">
+                      <Lock size={12} className="text-primary" /> Password (min 6 chars)
                     </label>
-                    <input
-                      type="password"
-                      value={password}
-                      onChange={(e) => setPassword(e.target.value)}
-                      placeholder="••••••••"
-                      required
-                      className="w-full rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-xs text-white placeholder:text-slate-400 focus:border-[#e6c36e] focus:outline-none focus:ring-1 focus:ring-[#e6c36e]"
-                    />
+                    <div className="relative">
+                      <input
+                        type={showPassword ? 'text' : 'password'}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="••••••••"
+                        required
+                        minLength={6}
+                        className="w-full rounded-xl border border-border bg-input px-3.5 py-2 pr-9 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((v) => !v)}
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+                      >
+                        {showPassword ? <EyeOff size={14} /> : <Eye size={14} />}
+                      </button>
+                    </div>
                   </div>
 
                   <button
                     type="submit"
                     disabled={isSubmitting}
-                    className="w-full flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#0d7c5f] to-[#065f46] py-2.5 text-xs font-bold text-white border border-[#e6c36e]/40 shadow-lg hover:opacity-95 transition cursor-pointer disabled:opacity-50 mt-2"
+                    className="w-full flex items-center justify-center gap-2 rounded-xl bg-gradient-brand py-2.5 text-xs font-bold text-primary-foreground shadow-lg hover:opacity-95 transition cursor-pointer disabled:opacity-50 mt-2"
                   >
                     <UserPlus size={14} />
                     <span>{isSubmitting ? 'Creating Profile...' : 'Register Studio Account'}</span>
@@ -459,21 +641,21 @@ export const AuthModal: React.FC<Props> = ({
                 </form>
               )}
 
-              {/* Tab 3: Guest Mode Option */}
+              {/* Tab 3: 1-Click Guest Mode */}
               {activeTab === 'guest' && (
                 <div className="space-y-3.5">
-                  <div className="rounded-2xl border border-emerald-500/30 bg-emerald-950/40 p-3.5 text-xs text-emerald-100 leading-relaxed space-y-1.5">
-                    <div className="flex items-center gap-1.5 font-bold text-emerald-300">
+                  <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-3.5 text-xs text-foreground leading-relaxed space-y-1.5">
+                    <div className="flex items-center gap-1.5 font-bold text-emerald-500">
                       <ShieldCheck size={14} />
-                      <span>Instant Access with Local Storage Vault</span>
+                      <span>1-Click Instant Access</span>
                     </div>
-                    <p className="text-[11px] text-[#cbe0d7]">
+                    <p className="text-[11px] text-muted-foreground">
                       Guest mode unlocks all studio features immediately without requiring email or password. Your 3D looks, ratings, and chat history stay saved in local browser storage.
                     </p>
                   </div>
 
                   <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-[#d6e7df]">
+                    <label className="text-[11px] font-semibold text-foreground">
                       Stylist Alias (Optional)
                     </label>
                     <input
@@ -481,14 +663,15 @@ export const AuthModal: React.FC<Props> = ({
                       value={guestName}
                       onChange={(e) => setGuestName(e.target.value)}
                       placeholder="e.g. Guest Connoisseur"
-                      className="w-full rounded-xl border border-white/15 bg-white/5 px-3.5 py-2 text-xs text-white placeholder:text-slate-400 focus:border-emerald-400 focus:outline-none focus:ring-1 focus:ring-emerald-400"
+                      maxLength={60}
+                      className="w-full rounded-xl border border-border bg-input px-3.5 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary"
                     />
                   </div>
 
                   <button
                     type="button"
                     onClick={handleGuestSignIn}
-                    className="w-full flex items-center justify-center gap-2 rounded-xl bg-[#e6c36e] py-3 text-xs font-bold text-[#05241c] shadow-xl hover:bg-[#f0d182] transition cursor-pointer"
+                    className="w-full flex items-center justify-center gap-2 rounded-xl bg-gradient-brand py-3 text-xs font-bold text-primary-foreground shadow-xl hover:opacity-95 transition cursor-pointer"
                   >
                     <span>Continue as Guest Stylist</span>
                     <ArrowRight size={14} />
@@ -498,11 +681,11 @@ export const AuthModal: React.FC<Props> = ({
 
               {/* Bottom Back to Home button */}
               {canDismiss && (
-                <div className="pt-2 border-t border-white/10 text-center">
+                <div className="pt-2 border-t border-border text-center">
                   <button
                     type="button"
                     onClick={onClose}
-                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[#b9d2c7] hover:text-[#e6c36e] transition cursor-pointer py-1"
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-primary transition cursor-pointer py-1"
                   >
                     <ArrowLeft size={13} />
                     <span>Back to Home Landing Page</span>

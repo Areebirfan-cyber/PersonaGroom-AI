@@ -22,26 +22,37 @@ function resizeDataUrlIfNeeded(rawDataUrl: string, mimeType: string, rawSize: nu
   return new Promise((resolve) => {
     const img = new Image();
     img.onload = () => {
-      const maxDim = 1280;
-      const needsResize = img.width > maxDim || img.height > maxDim || rawSize > 1.5 * 1024 * 1024;
-      if (!needsResize && /^data:image\/(jpeg|png|webp);base64,/i.test(rawDataUrl)) {
-        resolve(rawDataUrl);
-        return;
-      }
-      const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.round(img.width * scale));
-      canvas.height = Math.max(1, Math.round(img.height * scale));
-      const ctx = canvas.getContext('2d');
-      if (ctx) {
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        const targetMime = mimeType === 'image/png' && rawSize < 1.2 * 1024 * 1024 ? 'image/png' : 'image/jpeg';
-        resolve(canvas.toDataURL(targetMime, 0.88));
-      } else {
-        resolve(rawDataUrl);
+      try {
+        const maxDim = 1280;
+        const needsResize = img.width > maxDim || img.height > maxDim || rawSize > 250 * 1024;
+        const isSmallCleanPng = mimeType === 'image/png' && rawSize < 150 * 1024 && !needsResize;
+        if (isSmallCleanPng && /^data:image\/png;base64,/i.test(rawDataUrl)) {
+          resolve(rawDataUrl);
+          return;
+        }
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          resolve(canvas.toDataURL('image/jpeg', 0.82));
+        } else {
+          resolve(rawDataUrl);
+        }
+      } finally {
+        img.onload = null;
+        img.onerror = null;
+        img.src = '';
       }
     };
-    img.onerror = () => resolve(rawDataUrl);
+    img.onerror = () => {
+      img.onload = null;
+      img.onerror = null;
+      img.src = '';
+      resolve(rawDataUrl);
+    };
     img.src = rawDataUrl;
   });
 }
