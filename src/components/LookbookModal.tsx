@@ -44,7 +44,20 @@ Estimated Budget: ${look.advice.estimatedBudgetPkr || 'PKR 8,000 – 15,000'}`;
     setTimeout(() => setCopiedId(null), 2500);
   };
 
-  const isUrdu = language === 'ur';
+  const isUrdu = [
+    'ur',
+    'punjabi',
+    'sindhi',
+    'pashto',
+    'balochi',
+    'saraiki',
+    'hindko',
+    'kashmiri',
+    'brahui',
+    'shina',
+    'balti',
+  ].includes(language);
+  const t = UI_TRANSLATIONS[language] || UI_TRANSLATIONS.en;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-in fade-in duration-200">
@@ -56,18 +69,20 @@ Estimated Budget: ${look.advice.estimatedBudgetPkr || 'PKR 8,000 – 15,000'}`;
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-border px-6 py-4 bg-muted/40">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
             <Sparkles className="h-5 w-5 text-primary" />
-            <h2 className="font-display text-xl font-bold">
+            <h2 className="font-display text-sm sm:text-sm font-bold">
               {language === 'ur'
                 ? 'میری محفوظ شدہ لوکس'
                 : language === 'hi'
                 ? 'मेरी सेव की गई लुक्स (लुकबुक)'
                 : language === 'roman'
                 ? 'Meri Saved Looks (Lookbook)'
+                : language === 'en_ur'
+                ? 'Saved Looks | محفوظ شدہ لباس'
                 : 'Curated Lookbook & Wardrobe'}
             </h2>
-            <span className="text-xs text-muted-foreground ml-2">
+            <span className="text-sm text-muted-foreground ml-2">
               ({savedLooks.length} {savedLooks.length === 1 ? 'look' : 'looks'})
             </span>
           </div>
@@ -85,7 +100,7 @@ Estimated Budget: ${look.advice.estimatedBudgetPkr || 'PKR 8,000 – 15,000'}`;
           {savedLooks.length === 0 ? (
             <div className="py-16 text-center text-muted-foreground">
               <Sparkles className="mx-auto h-12 w-12 opacity-30 mb-3" />
-              <p className="text-base font-medium">
+              <p className="text-sm font-medium">
                 {language === 'ur'
                   ? 'آپ نے ابھی تک کوئی لُک محفوظ نہیں کی ہے۔'
                   : language === 'hi'
@@ -109,9 +124,9 @@ Estimated Budget: ${look.advice.estimatedBudgetPkr || 'PKR 8,000 – 15,000'}`;
                         <StudioIcon name={catObj?.iconKey || 'sparkles'} size={17} />
                       </span>
                       <div>
-                        <h3 className="font-semibold text-sm sm:text-base">{look.title}</h3>
-                        <p className="text-[11px] text-muted-foreground flex items-center gap-1.5">
-                          <Calendar size={12} />
+                        <h3 className="font-semibold text-sm">{look.title}</h3>
+                        <p className="text-sm text-muted-foreground flex items-center gap-1.5">
+                          <Calendar size={14} />
                           {new Date(look.savedAt).toLocaleDateString(undefined, {
                             month: 'short',
                             day: 'numeric',
@@ -123,76 +138,76 @@ Estimated Budget: ${look.advice.estimatedBudgetPkr || 'PKR 8,000 – 15,000'}`;
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1.5">
+                    <div className="flex flex-wrap items-center gap-2">
                       {onOpenLightbox && (
                         <button
                           onClick={() => onOpenLightbox(look)}
-                          className="flex items-center gap-1 rounded-lg border border-border bg-secondary/80 px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-secondary transition"
+                          className="flex items-center gap-1.5 rounded-lg border border-border bg-secondary/80 px-3 py-1.5 text-sm font-medium text-foreground hover:bg-secondary transition cursor-pointer"
                           title="View Outfit Image Full Screen"
                         >
-                          <Maximize2 size={13} className="text-primary" />
+                          <Maximize2 size={14} className="text-primary" />
                           <span>Full View</span>
                         </button>
                       )}
 
                       <button
                         onClick={() => onOpenDarziSlip(look)}
-                        className="flex items-center gap-1 rounded-lg border border-border bg-secondary/80 px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-secondary transition"
+                        className="flex items-center gap-1.5 rounded-lg border border-border bg-secondary/80 px-3 py-1.5 text-sm font-medium text-foreground hover:bg-secondary transition cursor-pointer"
                         title="View Master Darzi Tailor Slip"
                       >
-                        <Scissors size={14} className="text-primary" />
+                        <Scissors size={15} className="text-primary" />
                         <span>
-                          {language === 'ur' ? 'درزی سلائی پرچی' : language === 'hi' ? 'दर्ज़ी पर्ची' : 'Darzi Slip'}
+                          {isUrdu ? 'درزی سلائی پرچی' : language === 'hi' ? 'दर्ज़ी पर्ची' : 'Darzi Slip'}
                         </span>
                       </button>
 
                       <button
                         onClick={() => handleShare(look)}
-                        className="flex items-center gap-1 rounded-lg border border-border bg-secondary/80 px-2.5 py-1.5 text-xs font-medium text-foreground hover:bg-secondary transition"
+                        className="flex items-center gap-1.5 rounded-lg border border-border bg-secondary/80 px-3 py-1.5 text-sm font-medium text-foreground hover:bg-secondary transition cursor-pointer"
                         title="Copy to clipboard"
                       >
-                        {copiedId === look.id ? <Check size={14} className="text-emerald-500" /> : <Share2 size={14} />}
+                        {copiedId === look.id ? <Check size={15} className="text-emerald-500" /> : <Share2 size={15} />}
                         <span>{copiedId === look.id ? 'Copied' : 'Share'}</span>
                       </button>
 
                       <button
                         onClick={() => onRemoveLook(look.id)}
-                        className="rounded-lg p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive transition"
+                        className="rounded-lg p-2 text-muted-foreground hover:bg-destructive/10 hover:text-destructive transition cursor-pointer"
                         title="Delete look"
                       >
-                        <Trash2 size={15} />
+                        <Trash2 size={16} />
                       </button>
                     </div>
                   </div>
 
                   {/* Outfit summary */}
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 text-xs">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-sm">
                     <div>
-                      <span className="font-semibold text-primary">{UI_TRANSLATIONS[language].topWear}:</span>{' '}
-                      <span className="text-muted-foreground">{look.advice.top}</span>
+                      <span className="font-semibold text-primary">{t.topWear}:</span>{' '}
+                      <span className="text-foreground">{look.advice.top}</span>
                     </div>
                     <div>
-                      <span className="font-semibold text-primary">{UI_TRANSLATIONS[language].bottomWear}:</span>{' '}
-                      <span className="text-muted-foreground">{look.advice.bottom}</span>
+                      <span className="font-semibold text-primary">{t.bottomWear}:</span>{' '}
+                      <span className="text-foreground">{look.advice.bottom}</span>
                     </div>
                     <div>
-                      <span className="font-semibold text-primary">{UI_TRANSLATIONS[language].footwear}:</span>{' '}
-                      <span className="text-muted-foreground">{look.advice.footwear}</span>
+                      <span className="font-semibold text-primary">{t.footwear}:</span>{' '}
+                      <span className="text-foreground">{look.advice.footwear}</span>
                     </div>
                     <div>
-                      <span className="font-semibold text-primary">{UI_TRANSLATIONS[language].accessories}:</span>{' '}
-                      <span className="text-muted-foreground">{look.advice.accessories}</span>
+                      <span className="font-semibold text-primary">{t.accessories}:</span>{' '}
+                      <span className="text-foreground">{look.advice.accessories}</span>
                     </div>
                   </div>
 
                   {/* Palette swatches & Budget */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/40">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-border/40">
                     {look.advice.colorHexes && look.advice.colorHexes.length > 0 && (
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-[10px] uppercase font-bold tracking-wider text-muted-foreground">
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-bold text-muted-foreground">
                           Palette:
                         </span>
-                        <div className="flex items-center gap-1">
+                        <div className="flex items-center gap-1.5">
                           {look.advice.colorHexes.map((hex, idx) => (
                             <span
                               key={idx}
@@ -206,7 +221,7 @@ Estimated Budget: ${look.advice.estimatedBudgetPkr || 'PKR 8,000 – 15,000'}`;
                     )}
 
                     {look.advice.estimatedBudgetPkr && (
-                      <span className="text-xs font-medium text-foreground bg-secondary/80 px-2.5 py-1 rounded-md">
+                      <span className="text-sm font-medium text-foreground bg-secondary/80 px-3 py-1 rounded-md">
                         {look.advice.estimatedBudgetPkr}
                       </span>
                     )}

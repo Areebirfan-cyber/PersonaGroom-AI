@@ -18,29 +18,36 @@ function readFileAsDataUrl(file: File): Promise<string> {
   });
 }
 
-function resizeDataUrlIfNeeded(rawDataUrl: string, mimeType: string, rawSize: number): Promise<string> {
+export function compressImageDataUrlForUpload(
+  rawDataUrl: string,
+  maxDim = 800,
+  quality = 0.78
+): Promise<string> {
+  if (!rawDataUrl || !rawDataUrl.startsWith('data:image/')) {
+    return Promise.resolve(rawDataUrl);
+  }
   return new Promise((resolve) => {
     const img = new Image();
     img.onload = () => {
       try {
-        const maxDim = 1280;
-        const needsResize = img.width > maxDim || img.height > maxDim || rawSize > 250 * 1024;
-        const isSmallCleanPng = mimeType === 'image/png' && rawSize < 150 * 1024 && !needsResize;
-        if (isSmallCleanPng && /^data:image\/png;base64,/i.test(rawDataUrl)) {
-          resolve(rawDataUrl);
-          return;
-        }
-        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
         const canvas = document.createElement('canvas');
         canvas.width = Math.max(1, Math.round(img.width * scale));
         canvas.height = Math.max(1, Math.round(img.height * scale));
         const ctx = canvas.getContext('2d');
         if (ctx) {
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
           ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-          resolve(canvas.toDataURL('image/jpeg', 0.82));
+          const out = canvas.toDataURL('image/jpeg', quality);
+          canvas.width = 0;
+          canvas.height = 0;
+          resolve(out || rawDataUrl);
         } else {
           resolve(rawDataUrl);
         }
+      } catch {
+        resolve(rawDataUrl);
       } finally {
         img.onload = null;
         img.onerror = null;
@@ -55,6 +62,10 @@ function resizeDataUrlIfNeeded(rawDataUrl: string, mimeType: string, rawSize: nu
     };
     img.src = rawDataUrl;
   });
+}
+
+function resizeDataUrlIfNeeded(rawDataUrl: string, _mimeType: string, _rawSize: number): Promise<string> {
+  return compressImageDataUrlForUpload(rawDataUrl, 800, 0.78);
 }
 
 export async function processImageFiles(

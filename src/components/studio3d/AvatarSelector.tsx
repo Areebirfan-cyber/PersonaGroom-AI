@@ -16,22 +16,22 @@ export const AvatarSelector: React.FC<AvatarSelectorProps> = ({ gender, onChange
       <button
         type="button"
         onClick={() => onChange('male')}
-        className={`min-h-[34px] rounded-lg px-3.5 py-1.5 text-xs font-semibold tracking-wide transition cursor-pointer whitespace-nowrap ${
+        className={`min-h-[38px] rounded-lg px-4 py-1.5 text-sm font-semibold tracking-wide transition cursor-pointer whitespace-nowrap ${
           gender === 'male'
-            ? 'bg-purple-600 text-white shadow-sm'
-            : 'text-zinc-400 hover:text-white hover:bg-zinc-800/80'
+            ? 'bg-purple-600 text-[#F9FAFB] shadow-sm'
+            : 'text-zinc-300 hover:text-white hover:bg-zinc-800/80'
         }`}
       >
         Male
       </button>
-      <span className="px-0.5 text-zinc-600 select-none text-xs">|</span>
+      <span className="px-0.5 text-zinc-600 select-none text-sm">|</span>
       <button
         type="button"
         onClick={() => onChange('female')}
-        className={`min-h-[34px] rounded-lg px-3.5 py-1.5 text-xs font-semibold tracking-wide transition cursor-pointer whitespace-nowrap ${
+        className={`min-h-[38px] rounded-lg px-4 py-1.5 text-sm font-semibold tracking-wide transition cursor-pointer whitespace-nowrap ${
           gender === 'female'
-            ? 'bg-purple-600 text-white shadow-sm'
-            : 'text-zinc-400 hover:text-white hover:bg-zinc-800/80'
+            ? 'bg-purple-600 text-[#F9FAFB] shadow-sm'
+            : 'text-zinc-300 hover:text-white hover:bg-zinc-800/80'
         }`}
       >
         Female

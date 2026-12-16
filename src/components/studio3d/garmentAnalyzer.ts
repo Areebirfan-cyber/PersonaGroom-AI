@@ -44,6 +44,7 @@ const VALID_ARCHETYPES: GarmentGeometryArchetype[] = [
   'abaya',
   'skirt',
   'anarkali',
+  'gharara',
 ];
 
 const VALID_FABRICS: FabricType[] = [
@@ -255,6 +256,9 @@ function classifyByFilenameFallback(
   if (n.includes('gown')) {
     return { archetype: 'evening-gown', fabric: 'satin', bottom: 'skirt' };
   }
+  if (n.includes('gharara') || n.includes('sharara')) {
+    return { archetype: gender === 'female' ? 'gharara' : 'kurta', fabric: 'silk', bottom: 'formal-trousers' };
+  }
   if (n.includes('anarkali') || n.includes('lehenga')) {
     return { archetype: 'anarkali', fabric: 'velvet', bottom: 'skirt' };
   }
@@ -307,12 +311,12 @@ function resolveCompatibleGarment(
   if (gender === 'male') {
     if (targetArch === 'long-dress' || targetArch === 'evening-gown' || targetArch === 'abaya' || targetArch === 'anarkali') {
       targetArch = 'sherwani';
-    } else if (targetArch === 'skirt' || targetArch === 'tunic') {
+    } else if (targetArch === 'skirt' || targetArch === 'tunic' || targetArch === 'gharara') {
       targetArch = 'kurta';
     }
   } else {
     if (targetArch === 'sherwani') targetArch = 'anarkali';
-    if (targetArch === 'waistcoat') targetArch = 'blazer';
+    if (targetArch === 'waistcoat' || targetArch === 'formal-suit') targetArch = 'blazer';
     if (targetArch === 'polo-shirt' || targetArch === 'casual-shirt') targetArch = 'dress-shirt';
   }
 

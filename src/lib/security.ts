@@ -1,19 +1,9 @@
 /**
- * Security, Sanitization, Password Hashing & Safe Storage Utilities for PersonaGroomAI
- * Blocks XSS, caps prompt inputs, protects credentials with Web Crypto salted SHA-256,
- * and ensures all browser storage access is exception-safe.
+ * Security, Sanitization, Password Strength & Safe Storage Utilities for PersonaGroomAI
+ * Blocks XSS, caps prompt inputs, and ensures all browser storage access is exception-safe.
  */
 
 export const MAX_CHAT_MESSAGE_LENGTH = 1500;
-const LOCAL_AUTH_VAULT_KEY = 'pg_local_auth_vault_v1';
-
-export interface LocalVaultCredential {
-  emailNormalized: string;
-  displayName: string;
-  saltHex: string;
-  passwordHashHex: string;
-  updatedAt: string;
-}
 
 export interface PasswordStrengthResult {
   valid: boolean;
@@ -33,8 +23,15 @@ export function sanitizeInput(
 ): string {
   if (!input) return '';
 
-  // Strip ASCII control chars & Unicode bidi override chars, trim, and cap length
+  // Strip script/style blocks, HTML tags, dangerous URI/event vectors, control chars & bidi overrides
   return String(input)
+    .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')
+    .replace(/<style[\s\S]*?>[\s\S]*?<\/style>/gi, '')
+    .replace(/<[^>]*>/g, '')
+    .replace(/[<>]/g, '')
+    .replace(/\b(?:javascript|vbscript)\s*:/gi, '')
+    .replace(/\bdata\s*:\s*text\/html/gi, '')
+    .replace(/\bon[a-z]+\s*=/gi, '')
     .replace(/[\u0000-\u0008\u000B-\u000C\u000E-\u001F\u007F\u202A-\u202E\u2066-\u2069]/g, '')
     .trim()
     .slice(0, maxLength);
@@ -149,7 +146,7 @@ export function safeSessionRemove(key: string): boolean {
 }
 
 // ==========================================
-// Password Strength & Web Crypto Salted SHA-256
+// Password Strength Evaluation
 // ==========================================
 
 export function evaluatePasswordStrength(password: string): PasswordStrengthResult {
@@ -165,130 +162,4 @@ export function evaluatePasswordStrength(password: string): PasswordStrengthResu
   const label: PasswordStrengthResult['label'] =
     score <= 1 ? 'Weak' : score === 2 ? 'Fair' : score === 3 ? 'Good' : 'Strong';
   return { valid, score, label, checks };
-}
-
-function bytesToHex(bytes: Uint8Array): string {
-  return Array.from(bytes)
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
-}
-
-export function generateRandomSalt(): string {
-  const bytes = new Uint8Array(16);
-  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
-    crypto.getRandomValues(bytes);
-  } else {
-    for (let i = 0; i < bytes.length; i++) {
-      bytes[i] = Math.floor(Math.random() * 256);
-    }
-  }
-  return bytesToHex(bytes);
-}
-
-export async function hashPasswordWithSalt(password: string, saltHex: string): Promise<string> {
-  if (typeof crypto === 'undefined' || !crypto.subtle) {
-    throw new Error('Secure Web Crypto hashing is unavailable in this browser.');
-  }
-  const encoder = new TextEncoder();
-  const payload = encoder.encode(`${saltHex}:${password}`);
-  const digest = await crypto.subtle.digest('SHA-256', payload);
-  return bytesToHex(new Uint8Array(digest));
-}
-
-function constantTimeHexEqual(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) {
-    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  }
-  return diff === 0;
-}
-
-function readLocalVaultMap(): Record<string, LocalVaultCredential> {
-  try {
-    const raw = safeStorageGet(LOCAL_AUTH_VAULT_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    return {};
-  }
-}
-
-function writeLocalVaultMap(map: Record<string, LocalVaultCredential>): boolean {
-  try {
-    return safeStorageSet(LOCAL_AUTH_VAULT_KEY, JSON.stringify(map));
-  } catch {
-    return false;
-  }
-}
-
-export function hasLocalVaultAccount(email: string): boolean {
-  const norm = sanitizeInput(email, 254).toLowerCase();
-  if (!norm) return false;
-  const vault = readLocalVaultMap();
-  return Boolean(vault[norm]);
-}
-
-export async function saveLocalVaultAccount(
-  email: string,
-  password: string,
-  displayName?: string
-): Promise<LocalVaultCredential> {
-  const norm = sanitizeInput(email, 254).toLowerCase();
-  const cleanName = sanitizeInput(displayName || '', 80) || 'Pakistani Fashion Enthusiast';
-  const saltHex = generateRandomSalt();
-  const passwordHashHex = await hashPasswordWithSalt(password, saltHex);
-
-  const record: LocalVaultCredential = {
-    emailNormalized: norm,
-    displayName: cleanName,
-    saltHex,
-    passwordHashHex,
-    updatedAt: new Date().toISOString(),
-  };
-
-  const vault = readLocalVaultMap();
-  vault[norm] = record;
-  writeLocalVaultMap(vault);
-  return record;
-}
-
-export async function verifyLocalVaultAccount(
-  email: string,
-  password: string
-): Promise<LocalVaultCredential | null> {
-  const norm = sanitizeInput(email, 254).toLowerCase();
-  if (!norm || !password) return null;
-  const vault = readLocalVaultMap();
-  const record = vault[norm];
-  if (!record || !record.saltHex || !record.passwordHashHex) return null;
-
-  const computedHash = await hashPasswordWithSalt(password, record.saltHex);
-  if (!constantTimeHexEqual(computedHash, record.passwordHashHex)) {
-    return null;
-  }
-  return record;
-}
-
-export async function updateLocalVaultPassword(
-  email: string,
-  newPassword: string
-): Promise<LocalVaultCredential> {
-  const norm = sanitizeInput(email, 254).toLowerCase();
-  const vault = readLocalVaultMap();
-  const existing = vault[norm];
-  const saltHex = generateRandomSalt();
-  const passwordHashHex = await hashPasswordWithSalt(newPassword, saltHex);
-
-  const updated: LocalVaultCredential = {
-    emailNormalized: norm,
-    displayName: existing?.displayName || 'Pakistani Fashion Enthusiast',
-    saltHex,
-    passwordHashHex,
-    updatedAt: new Date().toISOString(),
-  };
-  vault[norm] = updated;
-  writeLocalVaultMap(vault);
-  return updated;
 }

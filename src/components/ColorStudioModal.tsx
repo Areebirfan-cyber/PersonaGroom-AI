@@ -1,12 +1,22 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Language, Gender, ColorSeasonResult } from '../types';
 import { X, Sparkles, Palette, AlertCircle, ArrowRight, Loader2 } from 'lucide-react';
+import { fetchSkinToneColorScheme } from '../services/groomingApis';
+
+export type ColorStudioSkinTone =
+  | 'fair-ivory'
+  | 'light-wheatish'
+  | 'warm-wheatish'
+  | 'olive-dusky';
 
 interface Props {
   isOpen: boolean;
   onClose: () => void;
   language: Language;
   gender: Gender;
+  inferredGender?: 'men' | 'women' | 'unisex';
+  initialSkinToneHint?: ColorStudioSkinTone;
+  inferredOccasion?: string;
   onApplyPaletteToChat: (prompt: string) => void;
 }
 
@@ -15,14 +25,32 @@ export const ColorStudioModal: React.FC<Props> = ({
   onClose,
   language,
   gender,
+  inferredGender,
+  initialSkinToneHint,
+  inferredOccasion,
   onApplyPaletteToChat,
 }) => {
-  const [skinTone, setSkinTone] = useState('warm-wheatish');
+  const effectiveGender =
+    gender !== 'auto'
+      ? gender
+      : inferredGender && inferredGender !== 'unisex'
+      ? inferredGender
+      : 'auto';
+
+  const [skinTone, setSkinTone] = useState<string>(initialSkinToneHint || 'warm-wheatish');
   const [veinColor, setVeinColor] = useState('green');
   const [sunReaction, setSunReaction] = useState('tans');
   const [metalPref, setMetalPref] = useState('gold');
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<ColorSeasonResult | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    if (initialSkinToneHint && initialSkinToneHint !== skinTone) {
+      setSkinTone(initialSkinToneHint);
+      setResult(null);
+    }
+  }, [isOpen, initialSkinToneHint]);
 
   if (!isOpen) return null;
 
@@ -30,6 +58,7 @@ export const ColorStudioModal: React.FC<Props> = ({
 
   const handleAnalyze = async () => {
     setLoading(true);
+    const schemePromise = fetchSkinToneColorScheme({ skinTone }).catch(() => null);
     try {
       const res = await fetch('/api/agent/color-palette', {
         method: 'POST',
@@ -40,7 +69,7 @@ export const ColorStudioModal: React.FC<Props> = ({
           sunReaction,
           metalPref,
           language,
-          gender,
+          gender: effectiveGender,
         }),
       });
 
@@ -51,43 +80,62 @@ export const ColorStudioModal: React.FC<Props> = ({
         throw new Error('Fallback to local');
       }
     } catch {
-      // Local high-accuracy fallback based on South Asian color theory
+      const scheme = await schemePromise;
       const isWarm = veinColor === 'green' || metalPref === 'gold';
+      const apiColors =
+        scheme?.palette?.map((sw, idx) => ({
+          name: sw.name,
+          hex: sw.hex,
+          reason:
+            idx === 0
+              ? 'Primary skin-matched shade for kurtas & tops'
+              : idx === 1
+              ? 'Harmonious secondary shade for waistcoats & dupattas'
+              : 'Balanced accent tone for accessories & borders',
+        })) || [];
+
+      const defaultBest = isWarm
+        ? [
+            { name: 'Mustard Gold (Zard)', hex: '#D4AF37', reason: 'Makes warm skin look bright and fresh' },
+            { name: 'Emerald / Dark Green (Sabz)', hex: '#1C3F3A', reason: 'Looks crisp and lively on wheatish skin' },
+            { name: 'Warm Rust / Brown', hex: '#A0522D', reason: 'Adds natural warmth to your face' },
+            { name: 'Deep Maroon / Jamani', hex: '#800020', reason: 'Classic Pakistani wedding favorite' },
+            { name: 'Cream / Off-White', hex: '#FDFBF7', reason: 'Looks softer and cleaner than harsh white' },
+          ]
+        : [
+            { name: 'Royal Blue', hex: '#002366', reason: 'Gives a clean, bright look on cool skin' },
+            { name: 'Charcoal Grey', hex: '#2C3E50', reason: 'Easy, neat color for daily and formal wear' },
+            { name: 'Soft Baby Pink', hex: '#FAD2E1', reason: 'Looks gentle and fresh on your skin' },
+            { name: 'Pure White (Kora Latha)', hex: '#FFFFFF', reason: 'Always looks sharp and clean' },
+            { name: 'Deep Purple', hex: '#4B0082', reason: 'Rich party color for evening events' },
+          ];
+
+      const mergedBest =
+        apiColors.length > 0
+          ? [...apiColors, ...defaultBest].slice(0, 5)
+          : defaultBest;
+
       const fallbackResult: ColorSeasonResult = {
-        undertone: isWarm ? 'Warm Golden Olive' : 'Cool Rose-Neutral',
-        season: isWarm ? 'Deep Royal Autumn' : 'Jewel Winter Elegance',
-        bestColors: isWarm
-          ? [
-              { name: 'Mustard Gold (Zard)', hex: '#D4AF37', reason: 'Enhances warm golden undertones' },
-              { name: 'Emerald / Bottle Green (Sabz)', hex: '#1C3F3A', reason: 'High contrast against wheatish skin' },
-              { name: 'Deep Rust / Terracotta', hex: '#A0522D', reason: 'Rich warmth that adds a healthy flush' },
-              { name: 'Rich Maroon / Jamani', hex: '#800020', reason: 'Traditional Pakistani festive anchor' },
-              { name: 'Ivory / Raw Off-White', hex: '#FDFBF7', reason: 'Crisper than stark white for warm tones' },
-            ]
-          : [
-              { name: 'Royal Sapphire Blue', hex: '#002366', reason: 'Sharp contrast that clarifies cool undertones' },
-              { name: 'Charcoal Slate', hex: '#2C3E50', reason: 'Sophisticated grounding neutral' },
-              { name: 'Blush Ice Pink', hex: '#FAD2E1', reason: 'Delicate complement without sallow wash' },
-              { name: 'Pure White (Kora Latha)', hex: '#FFFFFF', reason: 'High impact contrast' },
-              { name: 'Deep Amethyst Purple', hex: '#4B0082', reason: 'Rich jewel tone for evening wear' },
-            ],
+        undertone: isWarm ? 'Warm Golden Skin' : 'Cool Rosy Skin',
+        season: isWarm ? 'Warm Earth & Rich Colors' : 'Crisp & Cool Jewel Colors',
+        bestColors: mergedBest,
         avoidColors: isWarm
           ? [
-              { name: 'Washed-Out Grey', hex: '#A8A8A8', reason: 'Dulls radiant warmth' },
-              { name: 'Stark Neon Green', hex: '#39FF14', reason: 'Overwhelms subtle skin depth' },
-              { name: 'Icy Baby Blue', hex: '#B0E0E6', reason: 'Can make skin look fatigued' },
+              { name: 'Dull Light Grey', hex: '#A8A8A8', reason: 'Can make warm skin look tired' },
+              { name: 'Bright Neon Green', hex: '#39FF14', reason: 'Too harsh next to natural skin' },
+              { name: 'Very Pale Icy Blue', hex: '#B0E0E6', reason: 'Can make your face look washed out' },
             ]
           : [
-              { name: 'Muddy Mustard', hex: '#B5A642', reason: 'Clashes with cool pink tones' },
-              { name: 'Dusty Orange', hex: '#FF7F50', reason: 'Creates sallow appearance' },
-              { name: 'Beige Khaki', hex: '#C3B091', reason: 'Lowers contrast' },
+              { name: 'Muddy Mustard', hex: '#B5A642', reason: 'Does not match cool pinkish skin well' },
+              { name: 'Bright Orange', hex: '#FF7F50', reason: 'Can make skin look slightly yellow' },
+              { name: 'Dull Khaki', hex: '#C3B091', reason: 'Looks a bit flat on cool skin' },
             ],
-        bestMetal: isWarm ? 'Antique Yellow Gold & Raw Brass' : 'Polished Silver, Platinum & Pearls',
+        bestMetal: isWarm ? 'Yellow Gold & Warm Brass' : 'Silver, White Gold & Pearls',
         culturalInsight:
-          'South Asian complexions have exceptional depth due to rich melanin distribution. Saturated jewel tones and earthy dyes reflect light onto the face, creating a natural glow in photos and hall lighting.',
+          'Rich green, maroon, and warm cream shades reflect warm light onto South Asian skin, helping your face look fresh and bright in daylight and wedding photos.',
         summary: isWarm
-          ? 'Your skin possesses radiant warm undertones. Earthy spices, deep greens, and warm metallics are your power colors.'
-          : 'Your skin is balanced by crisp cool contrasts. Rich jewel tones, stark whites, and silver jewelry frame you with poise.',
+          ? 'Warm earthy shades, deep greens, and gold accents suit your skin best.'
+          : 'Deep blues, crisp whites, soft pinks, and silver accents suit your skin best.',
       };
       setResult(fallbackResult);
     } finally {
@@ -98,7 +146,14 @@ export const ColorStudioModal: React.FC<Props> = ({
   const applyColors = () => {
     if (!result) return;
     const names = result.bestColors.map((c) => c.name).join(', ');
-    const prompt = `Style an outfit using my optimal color palette (${result.undertone} - ${names}) for ${gender}.`;
+    const targetAudience =
+      effectiveGender === 'women'
+        ? 'women'
+        : effectiveGender === 'men'
+        ? 'men'
+        : 'everyday wear';
+    const occasionNote = inferredOccasion ? ` for ${inferredOccasion}` : '';
+    const prompt = `Suggest a simple outfit${occasionNote} using colors that suit my skin (${result.undertone} - ${names}) for ${targetAudience}.`;
     onApplyPaletteToChat(prompt);
     onClose();
   };
@@ -115,8 +170,8 @@ export const ColorStudioModal: React.FC<Props> = ({
         <div className="flex items-center justify-between border-b border-border px-6 py-4 bg-muted/40">
           <div className="flex items-center gap-2">
             <Palette className="h-5 w-5 text-primary" />
-            <h2 className="font-display text-xl font-bold">
-              {isUrdu ? 'رنگ اور سکن ٹون سٹوڈیو' : 'Color Coach & Season Undertone Lab'}
+            <h2 className="font-display text-sm font-bold">
+              {isUrdu ? 'رنگ اور جلد کی رہنمائی' : 'Skin & Color Guide'}
             </h2>
           </div>
           <button
@@ -133,7 +188,7 @@ export const ColorStudioModal: React.FC<Props> = ({
           {/* Quiz controls */}
           <div className="space-y-4">
             <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-muted-foreground mb-2">
+              <label className="block text-sm font-bold uppercase tracking-wider text-muted-foreground mb-2">
                 1. Your Skin Complexion Tone
               </label>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
@@ -146,7 +201,7 @@ export const ColorStudioModal: React.FC<Props> = ({
                   <button
                     key={item.id}
                     onClick={() => setSkinTone(item.id)}
-                    className={`rounded-lg border p-2.5 text-xs font-medium transition ${
+                    className={`rounded-lg border p-2.5 text-sm font-medium transition ${
                       skinTone === item.id
                         ? 'border-primary bg-primary text-primary-foreground shadow-sm'
                         : 'border-border bg-card hover:border-primary/40'
@@ -158,9 +213,9 @@ export const ColorStudioModal: React.FC<Props> = ({
               </div>
             </div>
 
-            <div className={`grid grid-cols-1 ${gender === 'women' ? 'sm:grid-cols-2' : ''} gap-4`}>
+            <div className={`grid grid-cols-1 ${effectiveGender === 'women' ? 'sm:grid-cols-2' : ''} gap-4`}>
               <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-muted-foreground mb-2">
+                <label className="block text-sm font-bold uppercase tracking-wider text-muted-foreground mb-2">
                   2. Wrist Vein Color in Daylight
                 </label>
                 <div className="grid grid-cols-3 gap-2">
@@ -172,7 +227,7 @@ export const ColorStudioModal: React.FC<Props> = ({
                     <button
                       key={item.id}
                       onClick={() => setVeinColor(item.id)}
-                      className={`rounded-lg border p-2 text-xs font-medium transition ${
+                      className={`rounded-lg border p-2 text-sm font-medium transition ${
                         veinColor === item.id
                           ? 'border-primary bg-primary text-primary-foreground'
                           : 'border-border bg-card hover:border-primary/40'
@@ -184,9 +239,9 @@ export const ColorStudioModal: React.FC<Props> = ({
                 </div>
               </div>
 
-              {gender === 'women' && (
+              {effectiveGender === 'women' && (
                 <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-muted-foreground mb-2">
+                  <label className="block text-sm font-bold uppercase tracking-wider text-muted-foreground mb-2">
                     3. Jewelry Metal Affinity
                   </label>
                   <div className="grid grid-cols-2 gap-2">
@@ -197,7 +252,7 @@ export const ColorStudioModal: React.FC<Props> = ({
                       <button
                         key={item.id}
                         onClick={() => setMetalPref(item.id)}
-                        className={`rounded-lg border p-2 text-xs font-medium transition ${
+                        className={`rounded-lg border p-2 text-sm font-medium transition ${
                           metalPref === item.id
                             ? 'border-primary bg-primary text-primary-foreground'
                             : 'border-border bg-card hover:border-primary/40'
@@ -235,20 +290,20 @@ export const ColorStudioModal: React.FC<Props> = ({
             <div className="rounded-xl border border-border bg-muted/20 p-5 space-y-5 animate-in fade-in duration-300">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 pb-3">
                 <div>
-                  <span className="text-[10px] uppercase font-bold tracking-wider text-primary">
+                  <span className="text-sm uppercase font-bold tracking-wider text-primary">
                     Identified Season
                   </span>
-                  <h3 className="font-display text-2xl font-bold">{result.season}</h3>
-                  <p className="text-xs text-muted-foreground">Undertone: {result.undertone}</p>
+                  <h3 className="font-display text-sm font-bold">{result.season}</h3>
+                  <p className="text-sm text-muted-foreground">Undertone: {result.undertone}</p>
                 </div>
-                <div className="rounded-lg bg-card border border-border px-3 py-1.5 text-xs font-medium text-foreground">
+                <div className="rounded-lg bg-card border border-border px-3 py-1.5 text-sm font-medium text-foreground">
                   Best Metal: <strong className="text-primary">{result.bestMetal}</strong>
                 </div>
               </div>
 
               {/* Best Colors */}
               <div>
-                <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-2.5">
+                <p className="text-sm font-bold uppercase tracking-wider text-muted-foreground mb-2.5">
                   Top Flattering Colors for Your Complexion:
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
@@ -262,9 +317,9 @@ export const ColorStudioModal: React.FC<Props> = ({
                         style={{ backgroundColor: color.hex }}
                       />
                       <div className="min-w-0 flex-1">
-                        <p className="text-xs font-semibold truncate text-foreground">{color.name}</p>
-                        <p className="text-[10px] text-muted-foreground truncate">{color.hex}</p>
-                        <p className="text-[10px] text-muted-foreground line-clamp-1">{color.reason}</p>
+                        <p className="text-sm font-semibold truncate text-foreground">{color.name}</p>
+                        <p className="text-sm text-muted-foreground truncate">{color.hex}</p>
+                        <p className="text-sm text-muted-foreground line-clamp-1">{color.reason}</p>
                       </div>
                     </div>
                   ))}
@@ -273,7 +328,7 @@ export const ColorStudioModal: React.FC<Props> = ({
 
               {/* Avoid Colors */}
               <div>
-                <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-2.5 flex items-center gap-1.5">
+                <p className="text-sm font-bold uppercase tracking-wider text-muted-foreground mb-2.5 flex items-center gap-1.5">
                   <AlertCircle size={14} className="text-destructive" />
                   Colors to Avoid (Can Wash Out Skin):
                 </p>
@@ -288,8 +343,8 @@ export const ColorStudioModal: React.FC<Props> = ({
                         style={{ backgroundColor: color.hex }}
                       />
                       <div className="min-w-0">
-                        <p className="text-xs font-medium truncate">{color.name}</p>
-                        <p className="text-[10px] text-muted-foreground truncate">{color.reason}</p>
+                        <p className="text-sm font-medium truncate">{color.name}</p>
+                        <p className="text-sm text-muted-foreground truncate">{color.reason}</p>
                       </div>
                     </div>
                   ))}
@@ -297,7 +352,7 @@ export const ColorStudioModal: React.FC<Props> = ({
               </div>
 
               {/* Cultural advice */}
-              <div className="rounded-lg bg-card border border-border p-3.5 text-xs space-y-1">
+              <div className="rounded-lg bg-card border border-border p-3.5 text-sm space-y-1">
                 <span className="font-semibold text-primary block">Pakistani Cultural Styling Insight:</span>
                 <p className="text-muted-foreground leading-relaxed">{result.culturalInsight}</p>
               </div>
@@ -305,7 +360,7 @@ export const ColorStudioModal: React.FC<Props> = ({
               {/* Action */}
               <button
                 onClick={applyColors}
-                className="w-full flex items-center justify-center gap-2 rounded-xl bg-primary py-2.5 text-xs font-semibold text-primary-foreground shadow-elegant hover:opacity-90 transition"
+                className="w-full flex items-center justify-center gap-2 rounded-xl bg-primary py-2.5 text-sm font-semibold text-primary-foreground shadow-elegant hover:opacity-90 transition"
               >
                 <span>Style an Outfit with This Palette in AI Agent</span>
                 <ArrowRight size={14} />

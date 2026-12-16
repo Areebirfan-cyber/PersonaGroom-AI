@@ -1,50 +1,221 @@
-import React, { useState } from 'react';
-import { SavedLook, StylingAdvice, Language } from '../types';
-import { X, Copy, Check, Printer, Scissors } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Language } from '../types';
+import {
+  DarziSlipData,
+  EMPTY_TAILOR_NAAP,
+  FitPreference,
+  NAAP_FIELD_SPECS,
+  TailorNaapFields,
+} from '../utils/darziBlueprint';
+import {
+  X,
+  Copy,
+  Check,
+  Printer,
+  Scissors,
+  Ruler,
+  Sparkles,
+  RotateCcw,
+  Trash2,
+  Loader2,
+  Wand2,
+} from 'lucide-react';
 
 interface Props {
   isOpen: boolean;
   onClose: () => void;
-  look?: SavedLook | { title: string; advice: StylingAdvice; gender?: string };
+  darziSlipData: DarziSlipData | null;
+  onClearSlip: () => void;
+  onAnalyzeOutfitPrompt: (prompt: string) => Promise<void>;
+  isAnalyzingPrompt?: boolean;
+  analyzeError?: string | null;
   language: Language;
 }
 
-export const DarziSpecModal: React.FC<Props> = ({ isOpen, onClose, look, language }) => {
+const FIT_OPTIONS: Array<{ id: FitPreference; labelEn: string; labelUr: string }> = [
+  { id: 'Slim', labelEn: 'Slim Fit', labelUr: 'سلم فٹ (Slim)' },
+  { id: 'Regular', labelEn: 'Regular Fit', labelUr: 'ریگولر فٹ (Regular)' },
+  { id: 'Relaxed', labelEn: 'Relaxed Fit', labelUr: 'آرام دہ کھلا (Relaxed)' },
+];
+
+const QUICK_OUTFIT_PROMPTS = [
+  'Black cotton shalwar kameez for Eid',
+  'Women pastel lawn 3-piece suit',
+  'Cream kurta with dark green waistcoat',
+];
+
+export const DarziSpecModal: React.FC<Props> = ({
+  isOpen,
+  onClose,
+  darziSlipData,
+  onClearSlip,
+  onAnalyzeOutfitPrompt,
+  isAnalyzingPrompt = false,
+  analyzeError = null,
+  language,
+}) => {
   const [copied, setCopied] = useState(false);
+  const [naap, setNaap] = useState<TailorNaapFields>(EMPTY_TAILOR_NAAP);
+  const [fitPreference, setFitPreference] = useState<FitPreference>('Regular');
+  const [quickPrompt, setQuickPrompt] = useState('');
 
-  if (!isOpen || !look) return null;
+  useEffect(() => {
+    if (!isOpen) return;
+    if (darziSlipData) {
+      setFitPreference(darziSlipData.fitPreference || 'Regular');
+      setNaap(EMPTY_TAILOR_NAAP);
+      setCopied(false);
+    } else {
+      setQuickPrompt('');
+      setNaap(EMPTY_TAILOR_NAAP);
+      setCopied(false);
+    }
+  }, [isOpen, darziSlipData?.id]);
 
-  const isUrdu = language === 'ur';
-  const advice = look.advice;
+  if (!isOpen) return null;
+
+  const isUrdu = [
+    'ur',
+    'punjabi',
+    'sindhi',
+    'pashto',
+    'balochi',
+    'saraiki',
+    'hindko',
+    'kashmiri',
+    'brahui',
+    'shina',
+    'balti',
+  ].includes(language);
+  const isRoman = language === 'roman';
+  const isHindi = language === 'hi';
+  const isBilingual = language === 'en_ur';
+  const hasAnyNaap = Object.values(naap).some((v) => v.trim().length > 0);
+
+  const labels = {
+    modalTitle: isUrdu
+      ? 'درزی ڈیزائن اور کپڑا پرچی'
+      : isBilingual
+      ? 'Darzi Slip | درزی سلائی پرچی'
+      : isRoman
+      ? 'Darzi Design & Fabric Slip | درزی پرچی'
+      : 'Darzi Design & Fabric Slip',
+    subtitle: isUrdu
+      ? 'پرسونا گروم اے آئی · ڈیزائن، کپڑا اور ناپ کارڈ'
+      : 'PersonaGroom AI · Design, Fabric & Tailor Card | ڈیزائن اور کپڑے کی تفصیل',
+    clearResetBtn: isUrdu ? 'پرچی صاف کریں' : isBilingual ? 'Clear | صاف کریں' : 'Clear / Reset Slip',
+    emptyTitle: isUrdu
+      ? 'ابھی کوئی لباس منتخب نہیں ہے'
+      : isBilingual
+      ? 'No Outfit Selected | ابھی کوئی لباس منتخب نہیں'
+      : isRoman
+      ? 'Koi Outfit Select Nahi Hai'
+      : 'No Outfit Analyzed Yet',
+    emptyDesc: isUrdu
+      ? 'ابھی کوئی لباس منتخب نہیں ہے — چیٹ میں کسی ڈریس کا پوچھیں یا نیچے لکھیں تو AI خود درزی بلیو پرنٹ بنا دے گا'
+      : isHindi
+      ? 'अभी कोई आउटफिट चुना नहीं गया है — चैट में किसी ड्रेस के बारे में पूछें या नीचे लिखें तो AI खुद टेलर ब्लूप्रिंट बना देगा'
+      : isRoman
+      ? 'Abhi koi outfit select nahi hai — chat mein kisi dress ka poochein ya neeche likhein to AI khud Tailor Blueprint bana de ga'
+      : 'Ask about an outfit in chat or describe one below to generate your Darzi Slip | چیٹ میں لباس پوچھیں یا نیچے تفصیل لکھیں۔',
+    inputLabel: isUrdu
+      ? 'اپنے کپڑوں کی تفصیل لکھیں:'
+      : isRoman
+      ? 'Apna Outfit Likhein (AI Tailor Blueprint Banaye Ga):'
+      : 'Describe Outfit | کپڑوں کی تفصیل لکھیں:',
+    inputPlaceholder: isUrdu
+      ? 'مثلاً: عید کے لیے کالا کاٹن شلوار قمیض یا خواتین کا ہلکا لان سوٹ'
+      : 'e.g., black cotton shalwar kameez | مثلاً: عید کا کالا کاٹن سوٹ',
+    analyzeBtn: isUrdu
+      ? 'تجزیہ کریں اور پرچی بنائیں'
+      : isBilingual
+      ? 'Generate Slip | پرچی بنائیں'
+      : isRoman
+      ? 'Analyze & Generate Slip'
+      : 'Analyze & Generate Slip',
+    analyzingBtn: isUrdu
+      ? 'AI بلیو پرنٹ بنا رہا ہے...'
+      : isRoman
+      ? 'AI Tailor Blueprint bana raha hai...'
+      : 'Building Darzi Slip | پرچی بن رہی ہے...',
+    badge: isUrdu ? 'درزی کے لیے تیار' : 'Darzi Ready | درزی کے لیے تیار',
+    fabricNeeded: isUrdu ? 'کپڑا اور مقدار' : 'Fabric | کپڑا اور مقدار',
+    colorLabel: isUrdu ? 'رنگ' : 'Color | رنگ',
+    embroideryLabel: isUrdu ? 'کڑھائی / کام' : 'Embroidery / Work | کڑھائی / کام',
+    collarNeck: isUrdu ? 'گلا / کالر' : 'Collar / Neck | گلا / کالر',
+    damanPatti: isUrdu ? 'دامن اور پٹی' : 'Daman & Placket | دامن اور پٹی',
+    sleevesCuffs: isUrdu ? 'آستین اور کف' : 'Sleeves & Cuffs | آستین اور کف',
+    bottomCut: isUrdu ? 'شلوار / ٹراؤزر کٹ' : 'Bottom / Cut | شلوار کٹ',
+    fitPref: isUrdu ? 'فٹنگ' : 'Fit | فٹنگ',
+    naapTitle: isUrdu
+      ? 'لمبائی اور ناپ (درزی خود ناپ لے کر لکھے)'
+      : isRoman
+      ? 'Tailor Naap (Darzi Khud Naap Le Kar Bharein)'
+      : 'Length & Naap | لمبائی اور ناپ (درزی خود بھرے گا)',
+    naapHint: isUrdu
+      ? 'کوئی اندازہ شدہ انچ نہیں — درزی کپڑا کاٹنے سے پہلے خود ناپ لے گا (یا آپ یہاں لکھ سکتے ہیں)۔'
+      : isRoman
+      ? 'Koi andaza lagaya gaya naap nahi — Darzi khud physical naap le ga (chahein toh khud likhein).'
+      : 'Leave blank for your Darzi to measure in person, or enter measurements optionally.',
+    clearNaap: isUrdu ? 'ناپ صاف کریں' : 'Clear Naap | ناپ صاف کریں',
+    stitchingNotes: isUrdu ? 'سلائی کی ہدایات' : 'Stitching Notes | سلائی کی ہدایات',
+    clothCare: isUrdu ? 'کپڑے کی تیاری اور دیکھ بھال' : 'Cloth Prep | کپڑے کی دیکھ بھال',
+    printBtn: isUrdu ? 'پرنٹ پرچی' : 'Print | پرنٹ',
+    copyBtn: isUrdu ? 'واٹس ایپ کے لیے کاپی کریں' : 'Copy for WhatsApp | کاپی کریں',
+    copiedBtn: isUrdu ? 'کاپی ہو گیا!' : 'Copied! | کاپی ہو گیا',
+  };
+
+  const handleAnalyzeSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = quickPrompt.trim();
+    if (!trimmed || isAnalyzingPrompt) return;
+    await onAnalyzeOutfitPrompt(trimmed);
+  };
 
   const getDarziSlipText = () => {
-    return `PERSONAGROOM AI — MASTER TAILOR CUTTING SLIP (درزی پرچی)
+    if (!darziSlipData) return '';
+    const line = (v: string) => (v.trim() ? v.trim() : '_________');
+    const colorText = darziSlipData.color || darziSlipData.colorHexes?.join(', ') || 'Matched Shades';
+    const workText = darziSlipData.embroideryFinish || 'Clean Atelier Finish / سادہ نفاست';
+    return `PERSONAGROOM AI — DARZI DESIGN & FABRIC SLIP (درزی پرچی)
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-Outfit: ${look.title}
-Fabric Recommended: ${advice.fabricRecommendation || 'Egyptian Cotton / Lawn / Raw Silk'}
-Styling Cut: ${advice.darziTip || 'Ban collar with straight daman'}
+Outfit: ${darziSlipData.outfitTitle}
+Color | رنگ: ${colorText}
+Fit | فٹنگ: ${fitPreference}
 
-SPECIFICATIONS:
-• Neckline / Collar: Ban Collar (1.25" width, soft fusing / بکرم)
-• Front Placket: Gum Patti (Concealed button closure) or Matching thread loops
-• Daman: Straight Square Daman with 1.5" folded border (or Round Daman)
-• Sleeves: Straight cuffs with 1 snap button & concealed watch slit
-• Trousers / Bottom: Straight cut, 6.5"–7.0" mori (ankle opening), elastic back + drawstring front
-• Important: Pre-shrink fabric in cold water before cutting (کپڑے کو لازمی شِرنک کریں)
-• Side chaak (slits): Start at natural waist, reinforced with double bartack stitching
+FABRIC BUYING GUIDE:
+• Fabric | کپڑا: ${darziSlipData.fabricAndQuantity}
+• Embroidery / Work | کڑھائی / کام: ${workText}
+
+DESIGN & STITCHING DETAILS:
+• Collar / Neck | گلا / کالر: ${darziSlipData.collarOrNeckline}
+• Daman & Placket | دامن اور پٹی: ${darziSlipData.damanAndPatti}
+• Sleeves & Cuffs | آستین اور کف: ${darziSlipData.sleevesAndCuffs}
+• Bottom / Cut | شلوار کٹ: ${darziSlipData.bottomCut}
+
+TAILOR NAAP (To Be Filled by Darzi):
+• Lambai (Length | لمبائی): ${line(naap.lambai)}
+• Kandha (Shoulder | کندھا): ${line(naap.kandha)}
+• Chhati (Chest | چھاتی): ${line(naap.chhati)}
+• Bazu (Sleeves | بازو): ${line(naap.bazu)}
+
+NOTES & CLOTH PREP:
+• Stitching Notes: ${darziSlipData.tailorNotes}
+• Cloth Prep: ${darziSlipData.clothCareTip}
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-Color Palette: ${advice.colorHexes?.join(', ') || 'Tone-on-tone'}
-Footwear pairing: ${advice.footwear}
-Created via PersonaGroom AI Studio`;
+Footwear Match: ${darziSlipData.footwearMatch || 'Coordinated leather shoes / khussa'}
+Created via PersonaGroom AI`;
   };
 
   const handleCopy = () => {
+    if (!darziSlipData) return;
     navigator.clipboard.writeText(getDarziSlipText());
     setCopied(true);
     setTimeout(() => setCopied(false), 2500);
   };
 
   const handlePrint = () => {
+    if (!darziSlipData) return;
     window.print();
   };
 
@@ -57,99 +228,356 @@ Created via PersonaGroom AI Studio`;
         dir={isUrdu ? 'rtl' : 'ltr'}
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-border px-6 py-4 bg-muted/40">
-          <div className="flex items-center gap-2">
-            <Scissors className="h-5 w-5 text-primary" />
-            <h2 className="font-display text-xl font-bold">
-              {isUrdu ? 'ماسٹر درزی سلائی پرچی' : 'Master Darzi (Tailor) Cutting Slip'}
-            </h2>
+        <div className="flex items-center justify-between gap-2 border-b border-border px-5 sm:px-6 py-4 bg-muted/40">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/15 text-primary shrink-0">
+              <Scissors className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="font-display text-sm sm:text-sm font-bold leading-tight truncate">
+                {labels.modalTitle}
+              </h2>
+              <p className="text-sm text-muted-foreground truncate">
+                {labels.subtitle}
+              </p>
+            </div>
           </div>
-          <button
-            onClick={onClose}
-            className="rounded-lg p-2 text-muted-foreground hover:bg-secondary hover:text-foreground transition"
-            aria-label="Close"
-          >
-            <X size={18} />
-          </button>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {darziSlipData && (
+              <button
+                type="button"
+                onClick={() => {
+                  setNaap(EMPTY_TAILOR_NAAP);
+                  setQuickPrompt('');
+                  onClearSlip();
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-2 text-sm font-semibold text-foreground hover:text-destructive hover:border-destructive/40 hover:bg-destructive/5 transition cursor-pointer"
+                title={labels.clearResetBtn}
+              >
+                <Trash2 size={15} />
+                <span>{labels.clearResetBtn}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg p-2 text-muted-foreground hover:bg-secondary hover:text-foreground transition cursor-pointer"
+              aria-label="Close"
+            >
+              <X size={20} />
+            </button>
+          </div>
         </div>
 
-        {/* Printable Card Area */}
-        <div className="flex-1 overflow-y-auto p-6 space-y-4">
-          <div className="rounded-xl border border-dashed border-primary/40 bg-secondary/30 p-5 space-y-4 font-mono text-xs">
-            <div className="flex items-center justify-between border-b border-border/80 pb-3">
-              <div>
-                <p className="text-base font-bold text-foreground font-sans">{look.title}</p>
-                <p className="text-[11px] text-muted-foreground font-sans">
-                  PersonaGroom AI · Master Tailoring Specification
+        {/* Body: Empty State OR Active Dynamic Blueprint */}
+        <div className="flex-1 overflow-y-auto p-5 sm:p-6 space-y-4">
+          {!darziSlipData ? (
+            <div className="rounded-2xl border border-dashed border-border bg-secondary/20 p-6 sm:p-7 space-y-5">
+              <div className="flex flex-col items-center text-center space-y-2.5">
+                <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-primary/30 bg-primary/10 text-primary">
+                  <Wand2 size={22} />
+                </div>
+                <h3 className="text-sm sm:text-sm font-bold text-foreground">
+                  {labels.emptyTitle}
+                </h3>
+                <p className="max-w-lg text-sm text-muted-foreground leading-relaxed">
+                  {labels.emptyDesc}
                 </p>
               </div>
-              <span className="rounded-md bg-primary/10 text-primary px-2 py-1 text-xs font-bold font-sans">
-                Ready for Tailor
-              </span>
-            </div>
 
-            <div className="space-y-2.5">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                <div className="bg-card p-2.5 rounded-lg border border-border">
-                  <span className="text-muted-foreground block text-[10px] uppercase font-sans">Collar / Neck Style</span>
-                  <span className="font-semibold text-foreground">1.25" Ban Collar (بین کالر)</span>
+              <form onSubmit={handleAnalyzeSubmit} className="space-y-3.5">
+                <label className="block space-y-2">
+                  <span className="text-sm font-bold text-foreground block">
+                    {labels.inputLabel}
+                  </span>
+                  <input
+                    type="text"
+                    value={quickPrompt}
+                    onChange={(e) => setQuickPrompt(e.target.value)}
+                    disabled={isAnalyzingPrompt}
+                    placeholder={labels.inputPlaceholder}
+                    className="w-full rounded-xl border border-border bg-card px-4 py-3 text-sm text-foreground placeholder:text-muted-foreground/75 focus:border-primary focus:outline-none disabled:opacity-60"
+                  />
+                </label>
+
+                {analyzeError && (
+                  <p className="rounded-lg border border-destructive/30 bg-destructive/10 px-3.5 py-2.5 text-sm text-destructive">
+                    {analyzeError}
+                  </p>
+                )}
+
+                <div className="flex flex-wrap items-center justify-between gap-2.5 pt-1">
+                  <div className="flex flex-wrap gap-2">
+                    {QUICK_OUTFIT_PROMPTS.map((sample) => (
+                      <button
+                        key={sample}
+                        type="button"
+                        disabled={isAnalyzingPrompt}
+                        onClick={() => setQuickPrompt(sample)}
+                        className="rounded-lg border border-border bg-card px-3 py-1.5 text-sm font-medium text-foreground hover:border-primary/40 hover:text-primary transition cursor-pointer disabled:opacity-50"
+                      >
+                        {sample}
+                      </button>
+                    ))}
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={!quickPrompt.trim() || isAnalyzingPrompt}
+                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-[#F9FAFB] shadow-elegant hover:opacity-90 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ml-auto"
+                  >
+                    {isAnalyzingPrompt ? (
+                      <>
+                        <Loader2 size={16} className="animate-spin" />
+                        <span>{labels.analyzingBtn}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles size={16} />
+                        <span>{labels.analyzeBtn}</span>
+                      </>
+                    )}
+                  </button>
                 </div>
-                <div className="bg-card p-2.5 rounded-lg border border-border">
-                  <span className="text-muted-foreground block text-[10px] uppercase font-sans">Placket & Buttons</span>
-                  <span className="font-semibold text-foreground">Gum Patti (Concealed Placket)</span>
+              </form>
+            </div>
+          ) : (
+            <div className="rounded-xl border border-dashed border-primary/40 bg-secondary/25 p-4 sm:p-5 space-y-4">
+              {/* Title, Color Swatches & Fit Tag */}
+              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-border/80 pb-3.5">
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-bold text-foreground font-sans">
+                    {darziSlipData.outfitTitle}
+                  </p>
+                  {darziSlipData.colorHexes && darziSlipData.colorHexes.length > 0 && (
+                    <div className="mt-2 flex items-center gap-2">
+                      {darziSlipData.colorHexes.slice(0, 5).map((hex, idx) => (
+                        <span
+                          key={`${hex}-${idx}`}
+                          title={hex}
+                          className="inline-block h-4 w-4 rounded-full border border-border shadow-xs"
+                          style={{ backgroundColor: hex }}
+                        />
+                      ))}
+                    </div>
+                  )}
                 </div>
-                <div className="bg-card p-2.5 rounded-lg border border-border">
-                  <span className="text-muted-foreground block text-[10px] uppercase font-sans">Daman Finish</span>
-                  <span className="font-semibold text-foreground">Clean Straight Daman with Fold</span>
-                </div>
-                <div className="bg-card p-2.5 rounded-lg border border-border">
-                  <span className="text-muted-foreground block text-[10px] uppercase font-sans">Trouser Mori / Hem</span>
-                  <span className="font-semibold text-foreground">6.5" to 7.0" Straight Paicha</span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="rounded-md bg-primary/15 text-primary px-3 py-1 text-sm font-bold">
+                    {fitPreference} Fit
+                  </span>
+                  <span className="rounded-md border border-border bg-card px-3 py-1 text-sm font-semibold text-foreground">
+                    {labels.badge}
+                  </span>
                 </div>
               </div>
 
-              <div className="bg-card p-3 rounded-lg border border-border space-y-1">
-                <span className="text-muted-foreground block text-[10px] uppercase font-sans">
-                  AI Master Tailor Custom Advice:
+              {/* Highlighted Fabric & Quantity Needed */}
+              <div className="rounded-xl border border-primary/35 bg-primary/10 p-4">
+                <div className="flex items-center gap-1.5 text-sm font-bold text-primary mb-1">
+                  <Sparkles size={15} />
+                  <span>{labels.fabricNeeded}</span>
+                </div>
+                <p className="text-sm font-semibold text-foreground leading-relaxed">
+                  {darziSlipData.fabricAndQuantity}
+                </p>
+              </div>
+
+              {/* 6 Design & Stitching Spec Cards (Color, Embroidery/Work, Collar, Daman, Sleeves, Bottom) */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="bg-card p-3.5 rounded-xl border border-border">
+                  <span className="text-muted-foreground block text-sm font-bold mb-1">
+                    {labels.colorLabel}
+                  </span>
+                  <span className="text-sm font-semibold text-foreground leading-snug block">
+                    {darziSlipData.color ||
+                      (darziSlipData.colorHexes?.length
+                        ? darziSlipData.colorHexes.slice(0, 3).join(' · ')
+                        : 'Matched Outfit Shades')}
+                  </span>
+                </div>
+
+                <div className="bg-card p-3.5 rounded-xl border border-border">
+                  <span className="text-muted-foreground block text-sm font-bold mb-1">
+                    {labels.embroideryLabel}
+                  </span>
+                  <span className="text-sm font-semibold text-foreground leading-snug block">
+                    {darziSlipData.embroideryFinish || 'Clean Atelier Finish / سادہ نفاست'}
+                  </span>
+                </div>
+
+                <div className="bg-card p-3.5 rounded-xl border border-border">
+                  <span className="text-muted-foreground block text-sm font-bold mb-1">
+                    {labels.collarNeck}
+                  </span>
+                  <span className="text-sm font-semibold text-foreground leading-snug block">
+                    {darziSlipData.collarOrNeckline}
+                  </span>
+                </div>
+
+                <div className="bg-card p-3.5 rounded-xl border border-border">
+                  <span className="text-muted-foreground block text-sm font-bold mb-1">
+                    {labels.damanPatti}
+                  </span>
+                  <span className="text-sm font-semibold text-foreground leading-snug block">
+                    {darziSlipData.damanAndPatti}
+                  </span>
+                </div>
+
+                <div className="bg-card p-3.5 rounded-xl border border-border">
+                  <span className="text-muted-foreground block text-sm font-bold mb-1">
+                    {labels.sleevesCuffs}
+                  </span>
+                  <span className="text-sm font-semibold text-foreground leading-snug block">
+                    {darziSlipData.sleevesAndCuffs}
+                  </span>
+                </div>
+
+                <div className="bg-card p-3.5 rounded-xl border border-border">
+                  <span className="text-muted-foreground block text-sm font-bold mb-1">
+                    {labels.bottomCut}
+                  </span>
+                  <span className="text-sm font-semibold text-foreground leading-snug block">
+                    {darziSlipData.bottomCut}
+                  </span>
+                </div>
+              </div>
+
+              {/* Tailor Naap (To Be Filled by Darzi) + Fit Preference */}
+              <div className="rounded-xl border border-border bg-card p-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Ruler size={16} className="text-primary" />
+                    <span className="text-sm font-bold text-foreground">
+                      {labels.naapTitle}
+                    </span>
+                  </div>
+                  {hasAnyNaap && (
+                    <button
+                      type="button"
+                      onClick={() => setNaap(EMPTY_TAILOR_NAAP)}
+                      className="inline-flex items-center gap-1 text-sm font-medium text-muted-foreground hover:text-foreground transition cursor-pointer"
+                    >
+                      <RotateCcw size={13} />
+                      <span>{labels.clearNaap}</span>
+                    </button>
+                  )}
+                </div>
+
+                <p className="text-sm text-muted-foreground leading-relaxed">
+                  {labels.naapHint}
+                </p>
+
+                {/* Fit Preference Selector */}
+                <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                  <span className="text-sm font-bold text-foreground">
+                    {labels.fitPref}:
+                  </span>
+                  <div className="flex flex-wrap gap-2">
+                    {FIT_OPTIONS.map((opt) => {
+                      const active = fitPreference === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setFitPreference(opt.id)}
+                          className={`rounded-lg border px-3 py-1.5 text-sm font-semibold transition cursor-pointer ${
+                            active
+                              ? 'border-primary bg-primary text-[#F9FAFB] shadow-xs'
+                              : 'border-border bg-secondary/40 text-foreground hover:bg-secondary'
+                          }`}
+                        >
+                          {isUrdu ? opt.labelUr : opt.labelEn}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Blank Fillable Naap Grid */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  {NAAP_FIELD_SPECS.map((field) => (
+                    <label
+                      key={field.key}
+                      className="flex flex-col gap-1.5 rounded-lg border border-dashed border-border bg-secondary/20 px-3.5 py-2.5 focus-within:border-primary"
+                    >
+                      <span className="text-sm font-bold text-foreground">
+                        {isUrdu ? field.labelUr : isRoman ? field.labelRoman : `${field.labelEn} | ${field.labelUr}`}
+                      </span>
+                      <input
+                        type="text"
+                        value={naap[field.key]}
+                        onChange={(e) =>
+                          setNaap((prev) => ({ ...prev, [field.key]: e.target.value }))
+                        }
+                        placeholder={isUrdu ? field.placeholderUr : field.placeholderEn}
+                        className="w-full bg-transparent text-sm font-mono text-foreground placeholder:text-muted-foreground/70 placeholder:font-sans focus:outline-none border-b border-border/70 pb-1"
+                      />
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              {/* Stitching Notes & Cloth Care */}
+              <div className="grid grid-cols-1 gap-3">
+                <div className="bg-card p-3.5 rounded-xl border border-border space-y-1">
+                  <span className="text-muted-foreground block text-sm font-bold">
+                    {labels.stitchingNotes}
+                  </span>
+                  <p className="text-sm text-foreground leading-relaxed">
+                    {darziSlipData.tailorNotes}
+                  </p>
+                </div>
+
+                <div className="bg-card p-3.5 rounded-xl border border-border space-y-1">
+                  <span className="text-muted-foreground block text-sm font-bold">
+                    {labels.clothCare}
+                  </span>
+                  <p className="text-sm text-foreground leading-relaxed">
+                    {darziSlipData.clothCareTip}
+                  </p>
+                </div>
+              </div>
+
+              <div className="text-sm text-muted-foreground border-t border-border/80 pt-3 flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  {isUrdu
+                    ? 'واٹس ایپ کے ذریعے اپنے درزی کو بھیجیں'
+                    : 'Send to your Darzi on WhatsApp | درزی کو واٹس ایپ کریں'}
                 </span>
-                <p className="font-sans text-xs text-foreground leading-relaxed">
-                  {advice.darziTip || 'Ensure 1-inch ease over chest, clean french seams (gum silai), and reinforced chaak.'}
-                </p>
-              </div>
-
-              <div className="bg-card p-3 rounded-lg border border-border space-y-1">
-                <span className="text-muted-foreground block text-[10px] uppercase font-sans">Recommended Fabric Care:</span>
-                <p className="font-sans text-xs text-foreground">
-                  {advice.fabricRecommendation || '100% Cotton / Lawn / Wash-and-Wear'}. Soak in cold water before cutting.
-                </p>
+                <span className="font-semibold text-foreground">
+                  {darziSlipData.estimatedBudgetPkr
+                    ? `Outfit Est: ${darziSlipData.estimatedBudgetPkr}`
+                    : 'Est. Stitching: PKR 1,500 – 3,000'}
+                </span>
               </div>
             </div>
-
-            <div className="text-[11px] text-muted-foreground border-t border-border/80 pt-3 flex items-center justify-between font-sans">
-              <span>Send directly to your local tailor via WhatsApp</span>
-              <span className="font-semibold text-foreground">Est. Stitching: PKR 1,200 – 2,500</span>
-            </div>
-          </div>
+          )}
         </div>
 
         {/* Footer Actions */}
-        <div className="flex items-center justify-between border-t border-border px-6 py-4 bg-muted/40">
-          <button
-            onClick={handlePrint}
-            className="flex items-center gap-1.5 rounded-lg border border-border bg-card px-4 py-2 text-xs font-medium text-foreground hover:bg-secondary transition"
-          >
-            <Printer size={15} />
-            <span>Print Slip</span>
-          </button>
+        {darziSlipData && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-5 sm:px-6 py-4 bg-muted/40">
+            <button
+              type="button"
+              onClick={handlePrint}
+              className="flex items-center gap-2 rounded-lg border border-border bg-card px-4 py-2.5 text-sm font-medium text-foreground hover:bg-secondary transition cursor-pointer"
+            >
+              <Printer size={16} />
+              <span>{labels.printBtn}</span>
+            </button>
 
-          <button
-            onClick={handleCopy}
-            className="flex items-center gap-1.5 rounded-lg bg-primary px-5 py-2 text-xs font-semibold text-primary-foreground shadow-elegant hover:opacity-90 transition"
-          >
-            {copied ? <Check size={15} /> : <Copy size={15} />}
-            <span>{copied ? 'Copied to Clipboard' : 'Copy for WhatsApp'}</span>
-          </button>
-        </div>
+            <button
+              type="button"
+              onClick={handleCopy}
+              className="flex items-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-[#F9FAFB] shadow-elegant hover:opacity-90 transition cursor-pointer"
+            >
+              {copied ? <Check size={16} /> : <Copy size={16} />}
+              <span>{copied ? labels.copiedBtn : labels.copyBtn}</span>
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

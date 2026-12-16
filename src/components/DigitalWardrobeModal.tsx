@@ -376,18 +376,18 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
             )}
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h2 className="font-display text-lg sm:text-xl font-bold truncate">
+                <h2 className="font-display text-sm sm:text-sm font-bold truncate">
                   {viewMode === 'form'
                     ? editingItemId
                       ? 'Edit Wardrobe Piece'
                       : 'Add Clothing Snapshot'
                     : labels.title}
                 </h2>
-                <span className="rounded-full border border-primary/30 bg-primary/12 px-2 py-0.5 text-[10px] font-bold text-primary tabular-nums shrink-0">
+                <span className="rounded-full border border-primary/30 bg-primary/12 px-2 py-0.5 text-sm font-bold text-primary tabular-nums shrink-0">
                   {items.length} {items.length === 1 ? 'item' : 'items'}
                 </span>
               </div>
-              <p className="text-[11px] text-muted-foreground truncate">{labels.subtitle}</p>
+              <p className="text-sm text-muted-foreground truncate">{labels.subtitle}</p>
             </div>
           </div>
 
@@ -396,7 +396,7 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
               <button
                 type="button"
                 onClick={onStyleFromWardrobe}
-                className="inline-flex items-center gap-1.5 rounded-full bg-gradient-brand px-3.5 py-2 text-xs font-semibold text-primary-foreground shadow-sm hover:opacity-92 transition cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-full bg-gradient-brand px-3.5 py-2 text-sm font-semibold text-primary-foreground shadow-sm hover:opacity-92 transition cursor-pointer"
               >
                 <Sparkles size={13} />
                 <span>{labels.styleClosetBtn}</span>
@@ -407,7 +407,7 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
               <button
                 type="button"
                 onClick={openAddForm}
-                className="liquid-glass-pill inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/12 px-3.5 py-2 text-xs font-semibold text-primary hover:bg-primary/20 transition cursor-pointer"
+                className="liquid-glass-pill inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/12 px-3.5 py-2 text-sm font-semibold text-primary hover:bg-primary/20 transition cursor-pointer"
               >
                 <Plus size={14} />
                 <span className="hidden sm:inline">{labels.addSnapshot}</span>
@@ -439,7 +439,7 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Search by title, color, fabric, or occasion (e.g. ivory, boski, Eid)..."
-                    className="w-full rounded-2xl border border-border bg-card/75 py-2.5 pl-10 pr-4 text-xs sm:text-sm text-foreground placeholder:text-muted-foreground outline-none focus:border-primary/60 transition"
+                    className="w-full rounded-2xl border border-border bg-card/75 py-2.5 pl-10 pr-4 text-sm sm:text-sm text-foreground placeholder:text-muted-foreground outline-none focus:border-primary/60 transition"
                   />
                 </div>
 
@@ -453,7 +453,7 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
                         key={cat.id}
                         type="button"
                         onClick={() => setActiveCategoryFilter(cat.id)}
-                        className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-semibold transition cursor-pointer ${
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-semibold transition cursor-pointer ${
                           active
                             ? 'border-primary bg-primary text-primary-foreground shadow-xs'
                             : 'border-border bg-card/70 text-foreground hover:border-primary/40'
@@ -478,10 +478,10 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
                   <Shirt size={30} />
                 </div>
                 <div className="space-y-1.5 max-w-md mx-auto">
-                  <h3 className="font-display text-lg font-bold text-foreground">
+                  <h3 className="font-display text-sm font-bold text-foreground">
                     Your Digital Wardrobe is Ready
                   </h3>
-                  <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+                  <p className="text-sm sm:text-sm text-muted-foreground leading-relaxed">
                     Upload photos of kurtas, waistcoats, trousers, dupattas, or Peshawari chappals you already own. Vision AI tags them automatically, and PersonaGroom styles complete outfits using your real closet.
                   </p>
                 </div>
@@ -489,7 +489,7 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
                   <button
                     type="button"
                     onClick={() => fileUploadRef.current?.click()}
-                    className="inline-flex items-center gap-2 rounded-full bg-gradient-brand px-5 py-2.5 text-xs font-semibold text-primary-foreground shadow-sm hover:opacity-92 transition cursor-pointer"
+                    className="inline-flex items-center gap-2 rounded-full bg-gradient-brand px-5 py-2.5 text-sm font-semibold text-primary-foreground shadow-sm hover:opacity-92 transition cursor-pointer"
                   >
                     <Upload size={14} />
                     <span>Upload Garment Photo</span>
@@ -497,7 +497,7 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
                   <button
                     type="button"
                     onClick={() => cameraCaptureRef.current?.click()}
-                    className="liquid-glass-pill inline-flex items-center gap-2 rounded-full border border-border bg-card px-5 py-2.5 text-xs font-semibold text-foreground hover:border-primary/50 transition cursor-pointer"
+                    className="liquid-glass-pill inline-flex items-center gap-2 rounded-full border border-border bg-card px-5 py-2.5 text-sm font-semibold text-foreground hover:border-primary/50 transition cursor-pointer"
                   >
                     <Camera size={14} className="text-primary" />
                     <span>Take Snapshot</span>
@@ -521,20 +521,39 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
                         {/* Snapshot Preview */}
                         <div
                           onClick={() =>
-                            onInspectPhoto
+                            onInspectPhoto && item.imageDataUrl
                               ? onInspectPhoto(item.imageDataUrl, `${item.title} (${item.colorName})`)
                               : undefined
                           }
                           className={`relative h-44 w-full overflow-hidden bg-secondary/40 ${
-                            onInspectPhoto ? 'cursor-pointer' : ''
+                            onInspectPhoto && item.imageDataUrl ? 'cursor-pointer' : ''
                           }`}
                         >
-                          <img
-                            src={item.imageDataUrl}
-                            alt={item.title}
-                            className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
-                          />
-                          <div className="absolute top-2 left-2 rounded-full bg-black/75 px-2.5 py-0.5 text-[10px] font-semibold text-white backdrop-blur-md flex items-center gap-1.5">
+                          {item.imageDataUrl ? (
+                            <img
+                              src={item.imageDataUrl}
+                              alt={item.title}
+                              className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                            />
+                          ) : (
+                            <div
+                              className="h-full w-full flex flex-col items-center justify-center gap-2 p-4"
+                              style={{
+                                background: `linear-gradient(135deg, ${item.colorHex}26, ${item.colorHex}55)`,
+                              }}
+                            >
+                              <span
+                                className="h-12 w-12 rounded-2xl border border-white/30 flex items-center justify-center shadow-sm"
+                                style={{ backgroundColor: item.colorHex }}
+                              >
+                                <Shirt size={22} className="text-white drop-shadow-xs" />
+                              </span>
+                              <span className="text-sm font-semibold text-foreground/85 text-center line-clamp-1">
+                                {item.colorName} · {item.fabric}
+                              </span>
+                            </div>
+                          )}
+                          <div className="absolute top-2 left-2 rounded-full bg-black/75 px-2.5 py-0.5 text-sm font-semibold text-white backdrop-blur-md flex items-center gap-1.5">
                             <StudioIcon name={catInfo?.iconKey || 'shirt'} size={11} />
                             <span>{catInfo?.label || item.category}</span>
                           </div>
@@ -568,11 +587,11 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
 
                         {/* Metadata Body */}
                         <div className="p-3.5 space-y-2">
-                          <h4 className="font-display text-sm sm:text-base font-bold text-foreground leading-snug line-clamp-1">
+                          <h4 className="font-display text-sm sm:text-sm font-bold text-foreground leading-snug line-clamp-1">
                             {item.title}
                           </h4>
 
-                          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                          <div className="flex flex-wrap items-center gap-1.5 text-sm">
                             <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card/80 px-2 py-0.5 font-medium text-foreground">
                               <span
                                 className="h-2.5 w-2.5 rounded-full border border-black/25 shrink-0"
@@ -586,7 +605,7 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
                           </div>
 
                           {(item.seasons?.length > 0 || item.occasions?.length > 0) && (
-                            <div className="flex flex-wrap gap-1 text-[10px]">
+                            <div className="flex flex-wrap gap-1 text-sm">
                               {item.seasons?.slice(0, 2).map((s) => (
                                 <span
                                   key={s}
@@ -607,7 +626,7 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
                           )}
 
                           {item.notes && (
-                            <p className="text-[11px] text-muted-foreground leading-relaxed line-clamp-2">
+                            <p className="text-sm text-muted-foreground leading-relaxed line-clamp-2">
                               {item.notes}
                             </p>
                           )}
@@ -618,7 +637,7 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
                         <button
                           type="button"
                           onClick={() => onStyleItem(item)}
-                          className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-primary/35 bg-primary/12 px-3 py-2 text-xs font-semibold text-primary hover:bg-primary hover:text-primary-foreground transition cursor-pointer"
+                          className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-primary/35 bg-primary/12 px-3 py-2 text-sm font-semibold text-primary hover:bg-primary hover:text-primary-foreground transition cursor-pointer"
                         >
                           <Wand2 size={13} />
                           <span>Style This Piece</span>
@@ -634,13 +653,13 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
           /* Add / Edit Form View */
           <form onSubmit={handleSubmitGarment} className="flex-1 overflow-y-auto p-5 space-y-5">
             {formError && (
-              <div className="rounded-2xl border border-rose-500/40 bg-rose-500/12 px-4 py-2.5 text-xs font-medium text-rose-400 [.theme-light_&]:text-rose-700">
+              <div className="rounded-2xl border border-rose-500/40 bg-rose-500/12 px-4 py-2.5 text-sm font-medium text-rose-400 [.theme-light_&]:text-rose-700">
                 {formError}
               </div>
             )}
 
             {analyzeStatusNote && !formError && (
-              <div className="rounded-2xl border border-primary/35 bg-primary/10 px-4 py-2.5 text-xs font-medium text-primary flex items-center gap-2">
+              <div className="rounded-2xl border border-primary/35 bg-primary/10 px-4 py-2.5 text-sm font-medium text-primary flex items-center gap-2">
                 <Sparkles size={14} className="shrink-0" />
                 <span>{analyzeStatusNote}</span>
               </div>
@@ -660,10 +679,10 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
                       {isAnalyzing && (
                         <div className="absolute inset-0 bg-slate-950/75 backdrop-blur-sm flex flex-col items-center justify-center gap-2.5 p-4 text-center">
                           <RefreshCw size={24} className="animate-spin text-primary" />
-                          <span className="text-xs font-bold text-white">
+                          <span className="text-sm font-bold text-white">
                             AI Inspecting Garment...
                           </span>
-                          <span className="text-[10px] text-slate-300">
+                          <span className="text-sm text-slate-300">
                             Detecting category, color swatch, weave & occasions
                           </span>
                         </div>
@@ -672,7 +691,7 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
                   ) : (
                     <div className="p-6 text-center space-y-3">
                       <Shirt size={36} className="mx-auto text-primary/70" />
-                      <p className="text-xs text-muted-foreground leading-relaxed">
+                      <p className="text-sm text-muted-foreground leading-relaxed">
                         Upload or snap a clear photo of a single kurta, waistcoat, trouser, shoe, or dupatta.
                       </p>
                     </div>
@@ -684,7 +703,7 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
                     type="button"
                     onClick={() => fileUploadRef.current?.click()}
                     disabled={isAnalyzing}
-                    className="liquid-glass-pill inline-flex items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground hover:border-primary/50 transition cursor-pointer disabled:opacity-50"
+                    className="liquid-glass-pill inline-flex items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2 text-sm font-semibold text-foreground hover:border-primary/50 transition cursor-pointer disabled:opacity-50"
                   >
                     <Upload size={13} className="text-primary" />
                     <span>{imageDataUrl ? 'Replace Photo' : 'Choose Photo'}</span>
@@ -693,7 +712,7 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
                     type="button"
                     onClick={() => cameraCaptureRef.current?.click()}
                     disabled={isAnalyzing}
-                    className="liquid-glass-pill inline-flex items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground hover:border-primary/50 transition cursor-pointer disabled:opacity-50"
+                    className="liquid-glass-pill inline-flex items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2 text-sm font-semibold text-foreground hover:border-primary/50 transition cursor-pointer disabled:opacity-50"
                   >
                     <Camera size={13} className="text-primary" />
                     <span>Camera</span>
@@ -704,7 +723,7 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
               {/* Right Column: Editable Garment Tag Fields */}
               <div className="md:col-span-7 space-y-3.5">
                 <div>
-                  <label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground block mb-1">
+                  <label className="text-sm font-bold uppercase tracking-wider text-muted-foreground block mb-1">
                     Garment Name *
                   </label>
                   <input
@@ -720,7 +739,7 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground block mb-1">
+                    <label className="text-sm font-bold uppercase tracking-wider text-muted-foreground block mb-1">
                       Category *
                     </label>
                     <select
@@ -737,7 +756,7 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
                   </div>
 
                   <div>
-                    <label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground block mb-1">
+                    <label className="text-sm font-bold uppercase tracking-wider text-muted-foreground block mb-1">
                       Fabric / Material *
                     </label>
                     <input
@@ -756,7 +775,7 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
                 <div className="space-y-2">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground block mb-1">
+                      <label className="text-sm font-bold uppercase tracking-wider text-muted-foreground block mb-1">
                         Color Name *
                       </label>
                       <input
@@ -770,7 +789,7 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground block mb-1">
+                      <label className="text-sm font-bold uppercase tracking-wider text-muted-foreground block mb-1">
                         Color Hex Swatch
                       </label>
                       <div className="flex items-center gap-2">
@@ -786,7 +805,7 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
                           value={colorHex}
                           onChange={(e) => setColorHex(e.target.value.toUpperCase())}
                           placeholder="#0F766E"
-                          className="flex-1 rounded-xl border border-border bg-card/80 px-3 py-2 text-xs font-mono text-foreground outline-none focus:border-primary"
+                          className="flex-1 rounded-xl border border-border bg-card/80 px-3 py-2 text-sm font-mono text-foreground outline-none focus:border-primary"
                         />
                       </div>
                     </div>
@@ -811,7 +830,7 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
 
                 {/* Seasons */}
                 <div>
-                  <label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground block mb-1.5">
+                  <label className="text-sm font-bold uppercase tracking-wider text-muted-foreground block mb-1.5">
                     Suitable Seasons
                   </label>
                   <div className="flex flex-wrap gap-1.5">
@@ -822,7 +841,7 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
                           key={s.id}
                           type="button"
                           onClick={() => toggleSeason(s.id)}
-                          className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold transition cursor-pointer ${
+                          className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-sm font-semibold transition cursor-pointer ${
                             active
                               ? 'border-primary bg-primary text-primary-foreground'
                               : 'border-border bg-card text-foreground hover:border-primary/40'
@@ -838,7 +857,7 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
 
                 {/* Occasions */}
                 <div>
-                  <label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground block mb-1.5">
+                  <label className="text-sm font-bold uppercase tracking-wider text-muted-foreground block mb-1.5">
                     Occasions (up to 8)
                   </label>
                   <div className="flex flex-wrap gap-1.5 mb-2">
@@ -849,7 +868,7 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
                           key={occ}
                           type="button"
                           onClick={() => toggleOccasion(occ)}
-                          className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                          className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-sm font-semibold transition cursor-pointer ${
                             active
                               ? 'border-primary bg-primary/15 text-primary'
                               : 'border-border bg-card text-muted-foreground hover:border-primary/40 hover:text-foreground'
@@ -874,12 +893,12 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
                         }
                       }}
                       placeholder="Add custom occasion (e.g. Dholki)..."
-                      className="flex-1 rounded-xl border border-border bg-card/80 px-3 py-1.5 text-xs text-foreground outline-none focus:border-primary"
+                      className="flex-1 rounded-xl border border-border bg-card/80 px-3 py-1.5 text-sm text-foreground outline-none focus:border-primary"
                     />
                     <button
                       type="button"
                       onClick={handleAddCustomOccasion}
-                      className="rounded-xl border border-border bg-secondary px-3 py-1.5 text-xs font-semibold text-foreground hover:border-primary/50 cursor-pointer"
+                      className="rounded-xl border border-border bg-secondary px-3 py-1.5 text-sm font-semibold text-foreground hover:border-primary/50 cursor-pointer"
                     >
                       Add
                     </button>
@@ -888,7 +907,7 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
 
                 {/* Fit / Styling Notes */}
                 <div>
-                  <label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground block mb-1">
+                  <label className="text-sm font-bold uppercase tracking-wider text-muted-foreground block mb-1">
                     Tailoring / Styling Note (Optional)
                   </label>
                   <textarea
@@ -897,7 +916,7 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
                     placeholder="e.g. 1.25 inch ban collar, pairs nicely with walnut Peshawari chappal..."
-                    className="w-full resize-none rounded-xl border border-border bg-card/80 px-3.5 py-2 text-xs text-foreground outline-none focus:border-primary"
+                    className="w-full resize-none rounded-xl border border-border bg-card/80 px-3.5 py-2 text-sm text-foreground outline-none focus:border-primary"
                   />
                 </div>
               </div>
@@ -910,14 +929,14 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
                   resetForm();
                   setViewMode('gallery');
                 }}
-                className="rounded-full border border-border bg-secondary/70 px-4 py-2 text-xs font-semibold text-foreground hover:bg-secondary transition cursor-pointer"
+                className="rounded-full border border-border bg-secondary/70 px-4 py-2 text-sm font-semibold text-foreground hover:bg-secondary transition cursor-pointer"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={isSaving || isAnalyzing || !imageDataUrl}
-                className="inline-flex items-center gap-1.5 rounded-full bg-gradient-brand px-5 py-2 text-xs font-semibold text-primary-foreground shadow-sm hover:opacity-92 transition disabled:opacity-50 cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-full bg-gradient-brand px-5 py-2 text-sm font-semibold text-primary-foreground shadow-sm hover:opacity-92 transition disabled:opacity-50 cursor-pointer"
               >
                 {isSaving ? <RefreshCw size={14} className="animate-spin" /> : <Check size={14} />}
                 <span>{isSaving ? 'Saving...' : editingItemId ? 'Update Piece' : 'Save to Digital Wardrobe'}</span>

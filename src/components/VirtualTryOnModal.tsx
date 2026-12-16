@@ -604,14 +604,14 @@ export const VirtualTryOnModal: React.FC<Props> = ({
             </span>
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h2 className="font-display text-lg sm:text-xl font-bold truncate">
+                <h2 className="font-display text-sm sm:text-sm font-bold truncate">
                   Virtual Outfit Try-On Studio
                 </h2>
-                <span className="hidden sm:inline-block text-[11px] font-medium text-muted-foreground">
+                <span className="hidden sm:inline-block text-sm font-medium text-muted-foreground">
                   · HTML5 Canvas Layering · Free Tier
                 </span>
               </div>
-              <p className="text-[11px] text-muted-foreground truncate">
+              <p className="text-sm text-muted-foreground truncate">
                 Drag directly on your photo to position, resize, recolor &amp; compare Pakistani outfits Before &amp; After
               </p>
             </div>
@@ -631,7 +631,7 @@ export const VirtualTryOnModal: React.FC<Props> = ({
                 onClose();
                 onOpenCameraForPhoto();
               }}
-              className="liquid-glass-pill inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-xs font-semibold text-foreground hover:border-primary/50 hover:text-primary cursor-pointer"
+              className="liquid-glass-pill inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-sm font-semibold text-foreground hover:border-primary/50 hover:text-primary cursor-pointer"
             >
               <Camera size={14} strokeWidth={1.75} />
               <span className="hidden sm:inline">Live Camera</span>
@@ -639,7 +639,7 @@ export const VirtualTryOnModal: React.FC<Props> = ({
             <button
               type="button"
               onClick={() => uploadInputRef.current?.click()}
-              className="liquid-glass-pill inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-xs font-semibold text-foreground hover:border-primary/50 hover:text-primary cursor-pointer"
+              className="liquid-glass-pill inline-flex min-h-[38px] items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-sm font-semibold text-foreground hover:border-primary/50 hover:text-primary cursor-pointer"
             >
               <Upload size={14} strokeWidth={1.75} />
               <span className="hidden sm:inline">Upload Photo</span>
@@ -657,7 +657,7 @@ export const VirtualTryOnModal: React.FC<Props> = ({
 
         {/* Notice Toast inside Modal */}
         {statusNotice && (
-          <div className="border-b border-primary/25 bg-primary/12 px-4 py-2 text-xs font-semibold text-primary text-center shrink-0">
+          <div className="border-b border-primary/25 bg-primary/12 px-4 py-2 text-sm font-semibold text-primary text-center shrink-0">
             {statusNotice}
           </div>
         )}
@@ -672,7 +672,7 @@ export const VirtualTryOnModal: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={() => setViewMode('editor')}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-semibold transition cursor-pointer ${
                     viewMode === 'editor'
                       ? 'bg-primary text-primary-foreground shadow-sm'
                       : 'text-muted-foreground hover:text-foreground'
@@ -684,7 +684,7 @@ export const VirtualTryOnModal: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={() => setViewMode('split_compare')}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-semibold transition cursor-pointer ${
                     viewMode === 'split_compare'
                       ? 'bg-primary text-primary-foreground shadow-sm'
                       : 'text-muted-foreground hover:text-foreground'
@@ -696,7 +696,7 @@ export const VirtualTryOnModal: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={() => setViewMode('side_by_side')}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-semibold transition cursor-pointer ${
                     viewMode === 'side_by_side'
                       ? 'bg-primary text-primary-foreground shadow-sm'
                       : 'text-muted-foreground hover:text-foreground'
@@ -712,7 +712,7 @@ export const VirtualTryOnModal: React.FC<Props> = ({
                   <button
                     type="button"
                     onClick={() => setShowHandles((v) => !v)}
-                    className={`liquid-glass-pill inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-semibold cursor-pointer ${
+                    className={`liquid-glass-pill inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-sm font-semibold cursor-pointer ${
                       showHandles
                         ? 'border-primary/45 bg-primary/15 text-primary'
                         : 'border-border text-muted-foreground'
@@ -728,7 +728,7 @@ export const VirtualTryOnModal: React.FC<Props> = ({
                   <button
                     type="button"
                     onClick={handlePinForComparison}
-                    className="liquid-glass-pill inline-flex items-center gap-1 rounded-full border border-border px-2.5 py-1 text-[11px] font-semibold text-foreground hover:border-primary/50 hover:text-primary cursor-pointer"
+                    className="liquid-glass-pill inline-flex items-center gap-1 rounded-full border border-border px-2.5 py-1 text-sm font-semibold text-foreground hover:border-primary/50 hover:text-primary cursor-pointer"
                     title="Pin this outfit to compare combinations side by side"
                   >
                     <Layers size={12} className="text-primary" />
@@ -745,8 +745,8 @@ export const VirtualTryOnModal: React.FC<Props> = ({
                   <Camera size={24} strokeWidth={1.75} />
                 </span>
                 <div className="space-y-1.5 max-w-sm">
-                  <h3 className="text-base font-bold text-foreground">Add Your Photo to Start Trying On</h3>
-                  <p className="text-xs text-muted-foreground leading-relaxed">
+                  <h3 className="text-sm font-bold text-foreground">Add Your Photo to Start Trying On</h3>
+                  <p className="text-sm text-muted-foreground leading-relaxed">
                     Capture a full or half-body portrait using Live Camera Stylist or upload an existing photo from your device.
                   </p>
                 </div>
@@ -757,7 +757,7 @@ export const VirtualTryOnModal: React.FC<Props> = ({
                       onClose();
                       onOpenCameraForPhoto();
                     }}
-                    className="inline-flex min-h-[42px] items-center gap-2 rounded-full bg-gradient-brand px-5 py-2 text-xs font-semibold text-primary-foreground shadow-sm hover:opacity-92 transition cursor-pointer"
+                    className="inline-flex min-h-[42px] items-center gap-2 rounded-full bg-gradient-brand px-5 py-2 text-sm font-semibold text-primary-foreground shadow-sm hover:opacity-92 transition cursor-pointer"
                   >
                     <Camera size={14} />
                     <span>Open Live Camera</span>
@@ -765,7 +765,7 @@ export const VirtualTryOnModal: React.FC<Props> = ({
                   <button
                     type="button"
                     onClick={() => uploadInputRef.current?.click()}
-                    className="liquid-glass-pill inline-flex min-h-[42px] items-center gap-2 rounded-full border border-border px-5 py-2 text-xs font-semibold text-foreground hover:border-primary/50 cursor-pointer"
+                    className="liquid-glass-pill inline-flex min-h-[42px] items-center gap-2 rounded-full border border-border px-5 py-2 text-sm font-semibold text-foreground hover:border-primary/50 cursor-pointer"
                   >
                     <Upload size={14} />
                     <span>Upload Outfit Photo</span>
@@ -777,14 +777,14 @@ export const VirtualTryOnModal: React.FC<Props> = ({
                 {/* Left Tile: Before Original OR Pinned Look A */}
                 <div className="liquid-glass-subcard rounded-2xl border border-border/80 p-2 sm:p-2.5 flex flex-col gap-1.5 sm:gap-2">
                   <div className="flex items-center justify-between gap-2 px-1">
-                    <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-muted-foreground truncate">
+                    <span className="text-sm sm:text-sm font-bold uppercase tracking-wider text-muted-foreground truncate">
                       {compareLookA ? `Look A · ${compareLookA.title}` : 'Before · Original'}
                     </span>
                     {compareLookA && (
                       <button
                         type="button"
                         onClick={() => setCompareLookA(null)}
-                        className="text-[10px] font-semibold text-primary hover:underline shrink-0 cursor-pointer"
+                        className="text-sm font-semibold text-primary hover:underline shrink-0 cursor-pointer"
                       >
                         Reset
                       </button>
@@ -802,7 +802,7 @@ export const VirtualTryOnModal: React.FC<Props> = ({
                 {/* Right Tile: Current Active Try-On Look */}
                 <div className="liquid-glass-subcard rounded-2xl border border-primary/35 p-2 sm:p-2.5 flex flex-col gap-1.5 sm:gap-2">
                   <div className="flex items-center justify-between gap-2 px-1">
-                    <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-primary truncate">
+                    <span className="text-sm sm:text-sm font-bold uppercase tracking-wider text-primary truncate">
                       {compareLookA ? `Look B · ${activeOutfit.title}` : `After · ${activeOutfit.title}`}
                     </span>
                   </div>
@@ -831,7 +831,7 @@ export const VirtualTryOnModal: React.FC<Props> = ({
 
                 {viewMode === 'split_compare' ? (
                   <div className="flex w-full items-center gap-3 px-1">
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground shrink-0">
+                    <span className="text-sm font-bold uppercase tracking-wider text-muted-foreground shrink-0">
                       Before
                     </span>
                     <input
@@ -843,12 +843,12 @@ export const VirtualTryOnModal: React.FC<Props> = ({
                       className="h-1.5 flex-1 accent-[var(--primary)] cursor-pointer"
                       aria-label="Before and After split position"
                     />
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-primary shrink-0">
+                    <span className="text-sm font-bold uppercase tracking-wider text-primary shrink-0">
                       After ({splitPercent}%)
                     </span>
                   </div>
                 ) : (
-                  <p className="text-[11px] text-muted-foreground text-center">
+                  <p className="text-sm text-muted-foreground text-center">
                     Drag directly over your photo to align the garment neckline with your shoulders.
                   </p>
                 )}
@@ -860,14 +860,14 @@ export const VirtualTryOnModal: React.FC<Props> = ({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5">
                   <SlidersHorizontal size={14} className="text-primary" />
-                  <span className="text-xs font-bold uppercase tracking-wider text-foreground">
+                  <span className="text-sm font-bold uppercase tracking-wider text-foreground">
                     Fit, Resize &amp; Layer Controls
                   </span>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">
                   {/* Layer Mode Toggle: Full Outfit vs Top/Jacket Only */}
-                  <div className="inline-flex rounded-full border border-border bg-card/80 p-0.5 text-[11px]">
+                  <div className="inline-flex rounded-full border border-border bg-card/80 p-0.5 text-sm">
                     <button
                       type="button"
                       onClick={() => setTransform((p) => ({ ...p, layerMode: 'full' }))}
@@ -896,7 +896,7 @@ export const VirtualTryOnModal: React.FC<Props> = ({
                     <button
                       type="button"
                       onClick={() => setUseWardrobeSnapshotOverlay((v) => !v)}
-                      className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                      className={`rounded-full border px-2.5 py-1 text-sm font-semibold transition cursor-pointer ${
                         useWardrobeSnapshotOverlay
                           ? 'border-primary bg-primary/15 text-primary'
                           : 'border-border text-muted-foreground hover:text-foreground'
@@ -909,7 +909,7 @@ export const VirtualTryOnModal: React.FC<Props> = ({
                   <button
                     type="button"
                     onClick={() => setTransform(getDefaultTransformForSilhouette(activeOutfit.silhouette))}
-                    className="inline-flex items-center gap-1 rounded-full border border-border bg-secondary/75 px-2.5 py-1 text-[11px] font-semibold text-foreground hover:border-primary/45 cursor-pointer"
+                    className="inline-flex items-center gap-1 rounded-full border border-border bg-secondary/75 px-2.5 py-1 text-sm font-semibold text-foreground hover:border-primary/45 cursor-pointer"
                   >
                     <RotateCcw size={11} />
                     <span>Center</span>
@@ -918,7 +918,7 @@ export const VirtualTryOnModal: React.FC<Props> = ({
               </div>
 
               {/* Precision Sliders Grid */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-[11px]">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-sm">
                 <label className="space-y-1 block">
                   <div className="flex justify-between font-medium text-muted-foreground">
                     <span>Size</span>
@@ -986,7 +986,7 @@ export const VirtualTryOnModal: React.FC<Props> = ({
 
               {/* Color Swatches Customizer */}
               <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-border/50">
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground">
+                <span className="inline-flex items-center gap-1.5 text-sm font-semibold text-muted-foreground">
                   <Palette size={13} className="text-primary" />
                   <span>Try Color Palette:</span>
                 </span>
@@ -1028,7 +1028,7 @@ export const VirtualTryOnModal: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={() => setRightTab('catalog')}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold transition cursor-pointer ${
                     rightTab === 'catalog'
                       ? 'bg-primary text-primary-foreground shadow-sm'
                       : 'text-muted-foreground hover:text-foreground'
@@ -1040,7 +1040,7 @@ export const VirtualTryOnModal: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={() => setRightTab('saved')}
-                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-semibold transition cursor-pointer ${
                     rightTab === 'saved'
                       ? 'bg-primary text-primary-foreground shadow-sm'
                       : 'text-muted-foreground hover:text-foreground'
@@ -1063,7 +1063,7 @@ export const VirtualTryOnModal: React.FC<Props> = ({
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       placeholder="Search Sherwani, Kurta, Sharara, Velvet..."
-                      className="w-full rounded-xl border border-border bg-card/75 pl-9 pr-3 py-2 text-xs text-foreground placeholder:text-muted-foreground outline-none focus:border-primary/60"
+                      className="w-full rounded-xl border border-border bg-card/75 pl-9 pr-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:border-primary/60"
                     />
                   </div>
 
@@ -1080,7 +1080,7 @@ export const VirtualTryOnModal: React.FC<Props> = ({
                         key={f.id}
                         type="button"
                         onClick={() => setCatalogFilter(f.id as CatalogFilter)}
-                        className={`shrink-0 rounded-full border px-3 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                        className={`shrink-0 rounded-full border px-3 py-1 text-sm font-semibold transition cursor-pointer ${
                           catalogFilter === f.id
                             ? 'border-primary bg-primary text-primary-foreground'
                             : 'border-border bg-card/70 text-muted-foreground hover:text-foreground'
@@ -1095,7 +1095,7 @@ export const VirtualTryOnModal: React.FC<Props> = ({
                 {/* Scrollable Catalog List */}
                 <div className="flex-1 min-h-[260px] max-h-[400px] lg:min-h-0 lg:max-h-none overflow-y-auto space-y-2 pr-1">
                   {filteredCatalog.length === 0 ? (
-                    <div className="py-12 text-center text-xs text-muted-foreground">
+                    <div className="py-12 text-center text-sm text-muted-foreground">
                       No matching outfits in this filter. Switch to All or add snapshots in Digital Wardrobe.
                     </div>
                   ) : (
@@ -1114,19 +1114,19 @@ export const VirtualTryOnModal: React.FC<Props> = ({
                         >
                           <div className="min-w-0 flex-1 space-y-1">
                             <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="text-[10px] font-bold uppercase tracking-wider text-primary">
+                              <span className="text-sm font-bold uppercase tracking-wider text-primary">
                                 {item.source === 'ai_alternative'
                                   ? 'AI Suggested'
                                   : item.source === 'wardrobe'
                                   ? 'Your Closet'
                                   : item.gender}
                               </span>
-                              <span className="text-[10px] text-muted-foreground">·</span>
-                              <span className="text-[10px] font-medium text-emerald-500">{item.estimatedBudgetPkr}</span>
+                              <span className="text-sm text-muted-foreground">·</span>
+                              <span className="text-sm font-medium text-emerald-500">{item.estimatedBudgetPkr}</span>
                             </div>
-                            <p className="text-xs sm:text-sm font-bold text-foreground leading-snug">{item.title}</p>
-                            <p className="text-[11px] text-muted-foreground line-clamp-1">{item.subtitle}</p>
-                            <p className="text-[10px] text-muted-foreground/90 line-clamp-1">{item.fabric}</p>
+                            <p className="text-sm sm:text-sm font-bold text-foreground leading-snug">{item.title}</p>
+                            <p className="text-sm text-muted-foreground line-clamp-1">{item.subtitle}</p>
+                            <p className="text-sm text-muted-foreground/90 line-clamp-1">{item.fabric}</p>
                           </div>
 
                           <div className="flex flex-col items-end gap-2 shrink-0">
@@ -1148,7 +1148,7 @@ export const VirtualTryOnModal: React.FC<Props> = ({
                               />
                             </div>
                             {isSelected && (
-                              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-primary">
+                              <span className="inline-flex items-center gap-1 text-sm font-bold text-primary">
                                 <Check size={11} /> Active
                               </span>
                             )}
@@ -1165,7 +1165,7 @@ export const VirtualTryOnModal: React.FC<Props> = ({
                 {savedTryOnLooks.length === 0 ? (
                   <div className="py-12 text-center space-y-2 text-muted-foreground">
                     <Bookmark className="mx-auto h-9 w-9 opacity-40" />
-                    <p className="text-xs max-w-xs mx-auto leading-relaxed">
+                    <p className="text-sm max-w-xs mx-auto leading-relaxed">
                       No saved Virtual Try-On looks yet. Position an outfit on your photo and tap Save Look below.
                     </p>
                   </div>
@@ -1181,8 +1181,8 @@ export const VirtualTryOnModal: React.FC<Props> = ({
                         className="h-16 w-14 rounded-xl object-cover border border-border shrink-0 bg-black/40"
                       />
                       <div className="min-w-0 flex-1 space-y-1">
-                        <p className="text-xs sm:text-sm font-bold text-foreground truncate">{saved.title}</p>
-                        <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
+                        <p className="text-sm sm:text-sm font-bold text-foreground truncate">{saved.title}</p>
+                        <div className="flex items-center gap-2 text-sm text-muted-foreground">
                           <span
                             className="h-2.5 w-2.5 rounded-full border border-white/30"
                             style={{ backgroundColor: saved.primaryHex }}
@@ -1195,14 +1195,14 @@ export const VirtualTryOnModal: React.FC<Props> = ({
                           <button
                             type="button"
                             onClick={() => handleLoadSavedTryOn(saved)}
-                            className="rounded-full border border-primary/40 bg-primary/12 px-2.5 py-0.5 text-[10px] font-semibold text-primary hover:bg-primary/20 cursor-pointer"
+                            className="rounded-full border border-primary/40 bg-primary/12 px-2.5 py-0.5 text-sm font-semibold text-primary hover:bg-primary/20 cursor-pointer"
                           >
                             Apply to Photo
                           </button>
                           <a
                             href={saved.afterThumbnailDataUrl}
                             download={`saved-tryon-${saved.id}.jpg`}
-                            className="rounded-full border border-border bg-secondary/75 px-2.5 py-0.5 text-[10px] font-semibold text-foreground hover:border-primary/45"
+                            className="rounded-full border border-border bg-secondary/75 px-2.5 py-0.5 text-sm font-semibold text-foreground hover:border-primary/45"
                           >
                             Download
                           </a>
@@ -1223,13 +1223,13 @@ export const VirtualTryOnModal: React.FC<Props> = ({
             )}
 
             {/* Selected Outfit Details & Quick Studio Actions */}
-            <div className="liquid-glass-subcard rounded-2xl border border-border/80 p-3 space-y-2 shrink-0 text-xs">
+            <div className="liquid-glass-subcard rounded-2xl border border-border/80 p-3 space-y-2 shrink-0 text-sm">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="font-bold text-foreground truncate">{activeOutfit.title}</p>
-                  <p className="text-[11px] text-muted-foreground truncate">{activeOutfit.accessoriesDesc}</p>
+                  <p className="text-sm text-muted-foreground truncate">{activeOutfit.accessoriesDesc}</p>
                 </div>
-                <span className="text-[11px] font-semibold text-emerald-500 shrink-0">
+                <span className="text-sm font-semibold text-emerald-500 shrink-0">
                   {activeOutfit.estimatedBudgetPkr}
                 </span>
               </div>
@@ -1241,7 +1241,7 @@ export const VirtualTryOnModal: React.FC<Props> = ({
                     onClose();
                     onOpenDarziFromOutfit(buildActiveAdvice(), activeOutfit.title, activeOutfit.gender);
                   }}
-                  className="inline-flex items-center gap-1 rounded-full border border-border bg-secondary/80 px-3 py-1 text-[11px] font-semibold text-foreground hover:border-primary/50 hover:text-primary cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded-full border border-border bg-secondary/80 px-3 py-1 text-sm font-semibold text-foreground hover:border-primary/50 hover:text-primary cursor-pointer"
                 >
                   <Scissors size={12} className="text-primary" />
                   <span>Darzi Slip</span>
@@ -1258,10 +1258,10 @@ export const VirtualTryOnModal: React.FC<Props> = ({
                       activeOutfit.fabric
                     );
                   }}
-                  className="inline-flex items-center gap-1 rounded-full border border-primary/35 bg-primary/12 px-3 py-1 text-[11px] font-semibold text-primary hover:bg-primary/20 cursor-pointer"
+                  className="inline-flex items-center gap-1 rounded-full border border-primary/35 bg-primary/12 px-3 py-1 text-sm font-semibold text-primary hover:bg-primary/20 cursor-pointer"
                 >
                   <Box size={12} />
-                  <span>3D Runway</span>
+                  <span>3D Look View</span>
                 </button>
               </div>
             </div>
@@ -1270,7 +1270,7 @@ export const VirtualTryOnModal: React.FC<Props> = ({
 
         {/* Bottom Primary Action Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/80 bg-card/85 px-4 py-3 sm:px-6 shrink-0">
-          <p className="text-[11px] text-muted-foreground">
+          <p className="text-sm text-muted-foreground">
             100% client-side HTML5 Canvas preview · No paid APIs or subscriptions required
           </p>
 
@@ -1279,7 +1279,7 @@ export const VirtualTryOnModal: React.FC<Props> = ({
               type="button"
               onClick={handleDownloadComposite}
               disabled={!photoDataUrl}
-              className="liquid-glass-pill inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-border px-4 py-2 text-xs font-semibold text-foreground hover:border-primary/50 disabled:opacity-45 cursor-pointer"
+              className="liquid-glass-pill inline-flex min-h-[40px] items-center gap-1.5 rounded-full border border-border px-4 py-2 text-sm font-semibold text-foreground hover:border-primary/50 disabled:opacity-45 cursor-pointer"
             >
               <Download size={14} strokeWidth={1.75} />
               <span>Download Composite</span>
@@ -1289,7 +1289,7 @@ export const VirtualTryOnModal: React.FC<Props> = ({
               type="button"
               onClick={handleSaveLookClick}
               disabled={!photoDataUrl || isSaving}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-gradient-brand px-5 py-2 text-xs font-semibold text-primary-foreground shadow-sm transition hover:opacity-92 disabled:opacity-45 cursor-pointer"
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-gradient-brand px-5 py-2 text-sm font-semibold text-primary-foreground shadow-sm transition hover:opacity-92 disabled:opacity-45 cursor-pointer"
             >
               {saveSuccessBadge ? <BookmarkCheck size={14} /> : <Bookmark size={14} />}
               <span>{isSaving ? 'Saving...' : saveSuccessBadge ? 'Look Saved' : 'Save Preferred Look'}</span>

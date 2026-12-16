@@ -1,4 +1,5 @@
 @import "tailwindcss";
+
 @custom-variant dark (&:where(.theme-dark, .theme-dark *, .theme-emerald, .theme-emerald *));
 
 @theme {
@@ -19,8 +20,8 @@
 @layer base {
   :root {
     --font-display: 'Cormorant Garamond', Georgia, serif;
-    --font-sans: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-    --font-urdu: 'Noto Nastaliq Urdu', 'Jameel Noori Nastaleeq', serif;
+    --font-sans: 'Plus Jakarta Sans', 'Noto Naskh Arabic', sans-serif;
+    --font-urdu: 'Noto Nastaliq Urdu', 'Noto Naskh Arabic', serif;
   }
 
   /* Theme 1: Obsidian Slate & Warm Champagne Gold (Default Dark) */
@@ -90,32 +91,32 @@
   /* Theme 3: Warm Pearl-Ivory, Rose Crimson & Champagne Light Studio */
   .theme-light {
     --page-bg: radial-gradient(ellipse at 18% 10%, #fdf7f2 0%, #f8f5f0 52%, #efeae2 100%);
-    --background: rgba(255, 255, 255, 0.75);
-    --foreground: #18181b;
-    --card: rgba(255, 255, 255, 0.75);
-    --card-foreground: #18181b;
-    --popover: rgba(255, 255, 255, 0.96);
-    --popover-foreground: #18181b;
+    --background: rgba(255, 255, 255, 0.78);
+    --foreground: #111827;
+    --card: rgba(255, 255, 255, 0.84);
+    --card-foreground: #111827;
+    --popover: rgba(255, 255, 255, 0.98);
+    --popover-foreground: #111827;
     --primary: #be123c;
-    --primary-foreground: #ffffff;
+    --primary-foreground: #F9FAFB;
     --primary-glow: rgba(190, 18, 60, 0.24);
-    --secondary: rgba(244, 240, 234, 0.82);
-    --secondary-foreground: #18181b;
-    --muted: rgba(244, 240, 234, 0.72);
-    --muted-foreground: #52525b;
+    --secondary: rgba(244, 240, 234, 0.88);
+    --secondary-foreground: #111827;
+    --muted: rgba(244, 240, 234, 0.76);
+    --muted-foreground: #374151;
     --accent: #c59b4f;
-    --accent-foreground: #18181b;
+    --accent-foreground: #111827;
     --destructive: #e11d48;
-    --destructive-foreground: #ffffff;
-    --border: rgba(24, 24, 27, 0.10);
+    --destructive-foreground: #F9FAFB;
+    --border: rgba(17, 24, 39, 0.14);
     --border-hover: rgba(190, 18, 60, 0.45);
-    --input: rgba(255, 255, 255, 0.86);
+    --input: rgba(255, 255, 255, 0.90);
     --ring: rgba(190, 18, 60, 0.38);
-    --sidebar: rgba(255, 255, 255, 0.75);
-    --glass: rgba(255, 255, 255, 0.75);
-    --glass-rim: rgba(255, 255, 255, 0.90);
-    --glass-subcard: rgba(255, 255, 255, 0.68);
-    --glass-highlight: inset 0 1px 0 0 rgba(255, 255, 255, 0.90);
+    --sidebar: rgba(255, 255, 255, 0.82);
+    --glass: rgba(255, 255, 255, 0.82);
+    --glass-rim: rgba(255, 255, 255, 0.92);
+    --glass-subcard: rgba(255, 255, 255, 0.74);
+    --glass-highlight: inset 0 1px 0 0 rgba(255, 255, 255, 0.92);
     --gradient-brand: linear-gradient(135deg, #be123c 0%, #e11d48 60%, #c59b4f 100%);
   }
 }
@@ -257,8 +258,8 @@
 
 .font-urdu {
   font-family: var(--font-urdu);
-  line-height: 2.1;
-  word-spacing: 2px;
+  line-height: 1.85;
+  word-spacing: 1.5px;
 }
 
 .bg-background {

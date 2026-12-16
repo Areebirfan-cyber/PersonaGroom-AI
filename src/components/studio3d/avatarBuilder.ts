@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { AvatarGender, BodyMeasurements } from './types';
+import { AvatarGender, BodyMeasurements, FootwearStyle } from './types';
 import {
   createHumanSkinMaterial,
   createTrimMaterial,
@@ -20,6 +20,7 @@ export interface AvatarLandmarks {
   headHeight: number;
   hipOffsetX: number;
   shoulderOffsetX: number;
+  armAngleZ: number;
   upperArmLen: number;
   forearmLen: number;
   handLen: number;
@@ -72,6 +73,8 @@ export const BONE_INDEX = {
   RightToeBase: 21,
 } as const;
 
+export type { FootwearStyle };
+
 export interface AvatarRig {
   gender: AvatarGender;
   root: THREE.Group;
@@ -80,6 +83,7 @@ export interface AvatarRig {
   hipsBone: THREE.Bone;
   headBone: THREE.Bone;
   garmentContainer: THREE.Group;
+  setDefaultFootwearVisible: (visible: boolean) => void;
   landmarks: AvatarLandmarks;
   bodySkinMaterial: THREE.MeshPhysicalMaterial;
   headSkinMaterial: THREE.MeshPhysicalMaterial;
@@ -142,14 +146,14 @@ export function computeAvatarLandmarks(
   gender: AvatarGender,
   m: BodyMeasurements
 ): AvatarLandmarks {
-  const H = THREE.MathUtils.clamp(m.heightCm / 100, 1.5, 2.02);
-  const hScale = H / (gender === 'male' ? 1.8 : 1.68);
+  const H = THREE.MathUtils.clamp(m.heightCm / 100, 1.44, 2.02);
+  const baseH = gender === 'male' ? 1.7272 : 1.6256;
+  const hScale = H / baseH;
 
-  const headHeight = THREE.MathUtils.clamp(H * 0.128, 0.195, 0.245);
-  const ankleY = THREE.MathUtils.clamp(0.082 * hScale, 0.07, 0.1);
+  const headHeight = THREE.MathUtils.clamp(H * 0.128, 0.188, 0.248);
+  const ankleY = THREE.MathUtils.clamp(0.082 * hScale, 0.068, 0.102);
 
-  const rawLeg = (m.trouserCm / 100) * 0.9;
-  const hipY = THREE.MathUtils.clamp(rawLeg, H * 0.48, H * 0.555);
+  const hipY = H * (gender === 'male' ? 0.525 : 0.522);
   const thighLen = (hipY - ankleY) * 0.505;
   const calfLen = (hipY - ankleY) * 0.495;
   const kneeY = ankleY + calfLen;
@@ -157,56 +161,69 @@ export function computeAvatarLandmarks(
   const headBottomY = H - headHeight;
   const neckLen = 0.068 * hScale;
   const neckBaseY = headBottomY - neckLen;
-  const clavicleY = neckBaseY - (gender === 'male' ? 0.032 : 0.028) * hScale;
-  const shoulderY = clavicleY - (gender === 'male' ? 0.030 : 0.026) * hScale;
+  const clavicleY = neckBaseY - (gender === 'male' ? 0.024 : 0.021) * hScale;
+
+  const shoulderWidthM = THREE.MathUtils.clamp(m.shoulderCm / 100, 0.32, 0.58);
+  // Natural tailored 15-degree anatomical shoulder slope from clavicle base to outer shoulder
+  const shoulderSlopeDrop = Math.tan(THREE.MathUtils.degToRad(15)) * (shoulderWidthM * 0.31);
+  const shoulderY = clavicleY - shoulderSlopeDrop;
 
   const torsoSpan = clavicleY - hipY;
   const waistY = hipY + torsoSpan * 0.29;
   const chestY = hipY + torsoSpan * 0.68;
 
-  const chestCirc = THREE.MathUtils.clamp(m.chestCm / 100, 0.72, 1.32);
-  const waistCirc = THREE.MathUtils.clamp(m.waistCm / 100, 0.54, 1.2);
-  const hipCirc = THREE.MathUtils.clamp(m.hipCm / 100, 0.78, 1.32);
-
-  const chestRx = chestCirc / 5.42;
-  const chestRz = chestRx * (gender === 'male' ? 0.68 : 0.7);
-  const chestFrontScale = gender === 'male' ? 1.07 : 1.18;
+  const waistCirc = THREE.MathUtils.clamp(m.waistCm / 100, 0.58, 1.22);
+  const hipCirc = THREE.MathUtils.clamp(m.hipCm / 100, 0.72, 1.26);
 
   const waistRx = waistCirc / 5.38;
-  const waistRz = waistRx * (gender === 'male' ? 0.74 : 0.68);
+  const waistRz = waistRx * (gender === 'male' ? 0.74 : 0.70);
 
-  const hipRx = hipCirc / 5.45;
+  const hipRx = hipCirc / (gender === 'male' ? 5.65 : 5.45);
   const hipRz = hipRx * (gender === 'male' ? 0.72 : 0.76);
 
-  const shoulderWidthM = THREE.MathUtils.clamp(m.shoulderCm / 100, 0.32, 0.58);
+  const chestRx = THREE.MathUtils.clamp(
+    shoulderWidthM * (gender === 'male' ? 0.402 : 0.405) * 0.78 + waistRx * 0.22,
+    0.118,
+    0.245
+  );
+  const chestRz = chestRx * (gender === 'male' ? 0.68 : 0.70);
+  const chestFrontScale = gender === 'male' ? 1.07 : 1.18;
+
   const upperArmR =
     gender === 'male'
-      ? THREE.MathUtils.clamp(chestRx * 0.285, 0.038, 0.062)
-      : THREE.MathUtils.clamp(chestRx * 0.265, 0.034, 0.054);
+      ? THREE.MathUtils.clamp(shoulderWidthM * 0.112, 0.036, 0.062)
+      : THREE.MathUtils.clamp(shoulderWidthM * 0.106, 0.031, 0.050);
   const elbowR = upperArmR * 0.78;
   const forearmR = upperArmR * 0.73;
   const wristR = upperArmR * 0.52;
 
   const shoulderOffsetX = Math.max(
-    chestRx * (gender === 'male' ? 0.96 : 0.92),
-    shoulderWidthM * 0.5 - upperArmR * 0.64
+    chestRx * 0.94,
+    shoulderWidthM * 0.5 - upperArmR * 0.72
   );
-  const shoulderRx = Math.max(
-    chestRx * (gender === 'male' ? 1.03 : 0.98),
-    shoulderOffsetX * 0.98
-  );
+  const shoulderRx = shoulderOffsetX * 0.96;
 
-  const sleeveM = THREE.MathUtils.clamp(m.sleeveCm / 100, 0.48, 0.74);
+  const sleeveM = (gender === 'male' ? 0.615 : 0.565) * hScale;
   const upperArmLen = sleeveM * 0.475;
   const forearmLen = sleeveM * 0.435;
-  const handLen = 0.165 * hScale;
+  const handLen = 0.162 * hScale;
 
-  const hipOffsetX = THREE.MathUtils.clamp(hipRx * 0.52, 0.078, 0.128);
-  const thighR = THREE.MathUtils.clamp(hipRx * 0.44, 0.056, 0.094);
+  const hipOffsetX = THREE.MathUtils.clamp(hipRx * 0.52, 0.072, 0.142);
+  const thighR = THREE.MathUtils.clamp(hipRx * 0.43, 0.052, 0.098);
   const kneeR = thighR * 0.68;
   const calfR = thighR * 0.72;
   const ankleR = thighR * 0.46;
-  const neckR = THREE.MathUtils.clamp(chestRx * 0.295, 0.042, 0.063);
+  const neckR = THREE.MathUtils.clamp(chestRx * (gender === 'male' ? 0.295 : 0.275), 0.038, 0.064);
+
+  // Subtle abduction clearance so hanging arms never clip wide waists or hips
+  const dyHip = Math.max(0.25, shoulderY - hipY);
+  const maxTorsoSide = Math.max(waistRx, hipRx) + 0.05;
+  const neededSide = maxTorsoSide + upperArmR * 0.85 - shoulderOffsetX;
+  const armAngleZ = THREE.MathUtils.clamp(
+    Math.max(0.105, Math.asin(THREE.MathUtils.clamp(neededSide / dyHip, 0, 0.45))),
+    0.105,
+    0.34
+  );
 
   return {
     gender,
@@ -223,6 +240,7 @@ export function computeAvatarLandmarks(
     headHeight,
     hipOffsetX,
     shoulderOffsetX,
+    armAngleZ,
     upperArmLen,
     forearmLen,
     handLen,
@@ -274,6 +292,8 @@ export function evaluateTorsoRing(
   const lerp = THREE.MathUtils.lerp;
   const clamp = (v: number) => THREE.MathUtils.clamp(v, 0, 1);
 
+  const isMale = lm.gender === 'male';
+
   if (worldY <= hipTop) {
     const t = clamp((worldY - hipLow) / Math.max(0.001, hipTop - hipLow));
     return {
@@ -281,7 +301,7 @@ export function evaluateTorsoRing(
       rz: lerp(lm.hipRz * 0.78, lm.hipRz, Math.pow(t, 0.65)),
       offsetZ: lerp(-0.006, -0.002, t),
       frontScale: 1.0,
-      backScale: lerp(1.08, 1.15, t),
+      backScale: lerp(1.02, 1.07, t),
     };
   }
   if (worldY <= waistY) {
@@ -307,24 +327,24 @@ export function evaluateTorsoRing(
     };
   }
   if (worldY <= clavicleY) {
-    // Upper chest widening naturally into the anatomically proportioned shoulder girdle
+    // Upper chest widening smoothly into the anatomically proportioned shoulder girdle
     const t = clamp((worldY - chestY) / Math.max(0.001, clavicleY - chestY));
-    const s = t * t * (3 - 2 * t);
+    const s = Math.sin(t * Math.PI * 0.5);
     return {
-      rx: lerp(lm.chestRx, lm.shoulderRx, s),
-      rz: lerp(lm.chestRz, lm.chestRz * 0.8, s),
-      offsetZ: lerp(0.007, -0.003, s),
-      frontScale: lerp(lm.chestFrontScale, 1.01, s),
-      backScale: lerp(1.07, 1.04, s),
+      rx: lerp(lm.chestRx, lm.shoulderRx, s * 0.94),
+      rz: lerp(lm.chestRz, lm.chestRz * 0.8, t * t * (3 - 2 * t)),
+      offsetZ: lerp(0.007, -0.003, t * t * (3 - 2 * t)),
+      frontScale: lerp(lm.chestFrontScale, 1.01, t * t * (3 - 2 * t)),
+      backScale: lerp(1.07, 1.04, t),
     };
   }
   if (worldY <= neckBaseY) {
-    // Smooth C1-continuous trapezius shoulder slope connecting broad shoulders cleanly into neck
+    // Smooth C1-continuous trapezius shoulder slope connecting shoulders cleanly into neck
     const t = clamp((worldY - clavicleY) / Math.max(0.001, neckBaseY - clavicleY));
     const trapeziusCurve = (t * t) / (t * t + 0.22 * (1 - t) * (1 - t));
     const s = t * t * (3 - 2 * t);
     return {
-      rx: lerp(lm.shoulderRx, lm.neckR * 1.12, trapeziusCurve),
+      rx: lerp(lm.shoulderRx * 0.94 + lm.chestRx * 0.06, lm.neckR * 1.12, trapeziusCurve),
       rz: lerp(lm.chestRz * 0.8, lm.neckR * 1.04, trapeziusCurve),
       offsetZ: lerp(-0.003, -0.004, s),
       frontScale: lerp(1.01, 1.0, s),
@@ -342,6 +362,27 @@ export function evaluateTorsoRing(
     frontScale: 1.0,
     backScale: 1.0,
   };
+}
+
+/**
+ * Subtle sternum / spine anatomical contour shared by body & tailored garment shells.
+ */
+export function evaluateTorsoAngleMod(
+  lm: AvatarLandmarks,
+  worldY: number,
+  cosT: number,
+  sinT: number
+): { radialMul: number; zAdd: number } {
+  let radialMul = 1.0;
+  if (worldY > lm.waistY && worldY < lm.clavicleY) {
+    const chestBand = Math.exp(-Math.pow((worldY - lm.chestY) / 0.09, 2));
+    if (sinT > 0.6) {
+      radialMul -= 0.024 * chestBand * Math.exp(-Math.pow(cosT / 0.22, 2));
+    } else if (sinT < -0.5) {
+      radialMul -= 0.028 * Math.exp(-Math.pow(cosT / 0.18, 2));
+    }
+  }
+  return { radialMul, zAdd: 0 };
 }
 
 /**
@@ -370,19 +411,19 @@ export function evaluateArmCrossSection(
   const sx = side * lm.shoulderOffsetX;
   const sy = lm.shoulderY;
   const sz = -0.004;
-  const armAngleZ = side * 0.085;
+  const armAngleZ = side * lm.armAngleZ;
 
-  const deltoidRx = lm.upperArmR * (isMale ? 1.22 : 1.14);
-  const deltoidRz = lm.upperArmR * (isMale ? 1.14 : 1.06);
+  const deltoidRx = lm.upperArmR * (isMale ? 1.12 : 1.07);
+  const deltoidRz = lm.upperArmR * (isMale ? 1.06 : 1.01);
 
   if (t < 0) {
-    // Closed, anatomically rounded deltoid cap bridging smoothly into the torso shoulder girdle
+    // Closed, smoothly rounded deltoid cap bridging organically into the torso shoulder girdle
     const domeU = THREE.MathUtils.clamp((t - tCap) / Math.max(0.0001, -tCap), 0, 1);
     const phi = domeU * Math.PI * 0.5;
-    const domeRad = Math.sin(phi);
-    const medialIn = lm.upperArmR * 0.42 * Math.pow(1 - domeU, 1.35);
+    const domeRad = Math.pow(Math.sin(phi), 0.85);
+    const medialIn = lm.upperArmR * 0.45 * Math.pow(1 - domeU, 1.25);
     const ringTilt = armAngleZ * domeU;
-    const domeHeight = Math.max(lm.upperArmR * 0.62, lm.clavicleY - lm.shoulderY + 0.002);
+    const domeHeight = Math.max(lm.upperArmR * 0.56, lm.clavicleY - lm.shoulderY + 0.001);
 
     return {
       tCap,
@@ -402,10 +443,10 @@ export function evaluateArmCrossSection(
   let rx = lm.upperArmR;
   let rz = lm.upperArmR;
 
-  if (t < 0.24) {
+  if (t < 0.28) {
     // Smooth deltoid insertion taper down into upper bicep
-    const u = THREE.MathUtils.smoothstep(t, 0, 0.24);
-    rx = THREE.MathUtils.lerp(deltoidRx, lm.upperArmR * 1.02, u);
+    const u = THREE.MathUtils.smoothstep(t, 0, 0.28);
+    rx = THREE.MathUtils.lerp(deltoidRx, lm.upperArmR * 1.01, u);
     rz = THREE.MathUtils.lerp(deltoidRz, lm.upperArmR * 0.98, u);
   } else if (t < 0.52) {
     const u = (t - 0.24) / 0.28;
@@ -600,8 +641,8 @@ function createHumanoidSkeleton(lm: AvatarLandmarks): {
     spine2.add(sh);
 
     arm.position.set(side * (lm.shoulderOffsetX * 0.65), 0, 0);
-    // Natural standing downward arm drape slightly away from hips
-    arm.rotation.z = side * 0.085;
+    // Natural standing downward arm drape aligned with sloped shoulder contour & torso clearance
+    arm.rotation.z = side * lm.armAngleZ;
     sh.add(arm);
 
     fore.position.set(0, -lm.upperArmLen, 0);
@@ -686,20 +727,10 @@ function buildSkinnedHumanoidBody(
       const cosT = Math.cos(theta);
       const sinT = Math.sin(theta);
 
-      // Subtle sternum / pectoral cleft & spine groove anatomical detail
-      let radialMul = 1.0;
-      if (y > lm.waistY && y < lm.clavicleY) {
-        const chestBand = Math.exp(-Math.pow((y - lm.chestY) / 0.09, 2));
-        if (sinT > 0.6) {
-          radialMul -= 0.028 * chestBand * Math.exp(-Math.pow(cosT / 0.22, 2));
-        } else if (sinT < -0.5) {
-          radialMul -= 0.032 * Math.exp(-Math.pow(cosT / 0.18, 2));
-        }
-      }
-
-      const x = ring.rx * radialMul * cosT;
+      const mod = evaluateTorsoAngleMod(lm, y, cosT, sinT);
+      const x = ring.rx * mod.radialMul * cosT;
       const zScale = sinT >= 0 ? ring.frontScale : ring.backScale;
-      const z = ring.offsetZ + ring.rz * radialMul * zScale * sinT;
+      const z = ring.offsetZ + ring.rz * mod.radialMul * zScale * sinT + mod.zAdd;
       pushVertex(x, y, z, u, v, sw.indices, sw.weights);
     }
   }
@@ -715,10 +746,10 @@ function buildSkinnedHumanoidBody(
       indices.push(b, c, d);
     }
   }
-  // Cap bottom of pelvis smoothly
+  // Cap bottom of pelvis smoothly tucked cleanly inside trouser crotch envelope
   const pelvisCapCenter = pushVertex(
     0,
-    yStart - 0.015,
+    yStart - 0.008,
     0,
     0.5,
     0,
@@ -971,36 +1002,290 @@ function buildSkinnedHumanoidBody(
 }
 
 /**
- * Builds sculpted leather Oxford shoes / couture heels bound directly to LeftFoot/RightFoot bones
- * so shoes stay grounded cleanly with zero foot sliding during Walk.
+ * Builds distinct, anatomically grounded footwear (Casual Sneakers, Formal Oxford Shoes,
+ * Leather Loafers, Peshawari Chappal, Traditional Khussa, Heels)
+ * bound directly to LeftFoot / RightFoot bones with soles flush at y = 0.
+ * Zero boxy primitives: every upper, sole, heel, strap, and piping hugs curved anatomical contours.
  */
-function buildFootwearSkinnedMeshes(
+export function buildFootwearSkinnedMeshes(
   lm: AvatarLandmarks,
   skeleton: THREE.Skeleton,
-  shoeColorHex = '#1a1512'
-): { meshes: THREE.Object3D[]; materials: THREE.Material[]; geometries: THREE.BufferGeometry[] } {
+  shoeColorHex = '#14171f',
+  style: FootwearStyle | 'heels' = 'oxford',
+  footSkinMat?: THREE.Material
+): {
+  meshes: THREE.Object3D[];
+  materials: THREE.Material[];
+  geometries: THREE.BufferGeometry[];
+  cleanup: () => void;
+} {
+  const isSneaker = style === 'sneakers';
+  const isOxford = style === 'oxford';
+  const isLoafer = style === 'loafers';
+  const isChappal = style === 'peshawari-chappal';
+  const isKhussa = style === 'khussa';
+  const isHeels = style === 'heels';
+
   const leatherMat = new THREE.MeshPhysicalMaterial({
     color: new THREE.Color(shoeColorHex),
-    roughness: 0.28,
-    metalness: 0.08,
-    clearcoat: 0.35,
-    clearcoatRoughness: 0.25,
+    roughness: isSneaker ? 0.58 : isChappal || isLoafer ? 0.40 : isKhussa ? 0.34 : 0.24,
+    metalness: isSneaker ? 0.02 : isKhussa ? 0.08 : 0.06,
+    clearcoat: isSneaker ? 0.05 : isLoafer || isChappal ? 0.18 : isOxford ? 0.38 : 0.22,
+    clearcoatRoughness: 0.22,
   });
-  const soleMat = createTrimMaterial('#2a201a', false);
+  const soleMat = createTrimMaterial(
+    isSneaker ? '#f1f5f9' : isChappal ? '#3b2416' : '#1b1614',
+    false
+  );
+  const accentHex =
+    isChappal
+      ? '#c8a858'
+      : isKhussa
+      ? '#d4af37'
+      : isSneaker
+      ? '#f8fafc'
+      : '#' + new THREE.Color(shoeColorHex).multiplyScalar(0.55).getHexString();
+  const accentMat = createTrimMaterial(accentHex, isChappal || isKhussa);
+  const sockMat = createTrimMaterial('#181b22', false);
+  const ownedMaterials: THREE.Material[] = [leatherMat, soleMat, accentMat, sockMat];
+
+  let skinFallbackMat: THREE.Material | null = footSkinMat || null;
+  if ((isChappal || isLoafer || isKhussa) && !skinFallbackMat) {
+    skinFallbackMat = createHumanSkinMaterial('#d8a987', lm.gender, false);
+    ownedMaterials.push(skinFallbackMat);
+  }
+
   const meshes: THREE.Object3D[] = [];
   const geometries: THREE.BufferGeometry[] = [];
+  const boneChildren: THREE.Object3D[] = [];
+
+  const attachToBone = (boneObj: THREE.Bone, child: THREE.Object3D) => {
+    boneObj.add(child);
+    boneChildren.push(child);
+  };
 
   const hScale = lm.totalHeight / 1.75;
-  const footLen = (lm.gender === 'male' ? 0.25 : 0.225) * hScale;
-  const footW = lm.ankleR * 1.18;
+  const footLen = (lm.gender === 'male' ? 0.246 : 0.222) * hScale;
+  const footW = lm.ankleR * 1.15;
+
+  const soleDepth = isSneaker ? 0.0125 : isChappal ? 0.007 : isKhussa ? 0.0052 : 0.0065;
+  const soleBevel = isSneaker ? 0.0025 : 0.0018;
+  const soleTotalH = soleDepth + soleBevel * 2; // Strictly <= 0.018 across all styles
+
+  const zHeel = -footLen * 0.285;
+  const maxForwardLen = isKhussa
+    ? footLen * 0.72
+    : isOxford || isLoafer
+    ? footLen * 0.68
+    : footLen * 0.65;
+
+  // Build smooth beveled leather/rubber ribbon along a 3D curve with outward surface normals
+  const buildCurveRibbon = (
+    curvePoints: THREE.Vector3[],
+    curveNormals: THREE.Vector3[],
+    width: number,
+    thickness: number,
+    segs = 28
+  ): THREE.BufferGeometry => {
+    const pCurve = new THREE.CatmullRomCurve3(curvePoints);
+    const nCurve = new THREE.CatmullRomCurve3(curveNormals);
+
+    const ringSegs = 10;
+    const rPos: number[] = [];
+    const rUv: number[] = [];
+    const rIdx: number[] = [];
+
+    const pTmp = new THREE.Vector3();
+    const nTmp = new THREE.Vector3();
+    const tTmp = new THREE.Vector3();
+    const bTmp = new THREE.Vector3();
+
+    for (let i = 0; i <= segs; i++) {
+      const s = i / segs;
+      pCurve.getPointAt(s, pTmp);
+      nCurve.getPointAt(s, nTmp).normalize();
+      pCurve.getTangentAt(s, tTmp).normalize();
+      bTmp.crossVectors(tTmp, nTmp);
+      if (bTmp.lengthSq() < 1e-8) bTmp.set(0, 0, 1);
+      bTmp.normalize();
+
+      // Gentle end-taper for smooth tucked terminations
+      const endTaper =
+        s < 0.06 ? THREE.MathUtils.lerp(0.65, 1, s / 0.06) : s > 0.94 ? THREE.MathUtils.lerp(1, 0.65, (s - 0.94) / 0.06) : 1;
+      const halfW = width * 0.5;
+      const halfT = thickness * 0.5 * endTaper;
+
+      for (let j = 0; j <= ringSegs; j++) {
+        const phi = (j / ringSegs) * Math.PI * 2;
+        const c = Math.cos(phi);
+        const sn = Math.sin(phi);
+        // Pill-like rounded cross-section: flat inner hug (-0.15*halfT), softly domed outer face (+halfT)
+        const nOffset = sn >= 0 ? sn * halfT : sn * halfT * 0.35;
+        const bOffset = c * halfW;
+        rPos.push(
+          pTmp.x + bTmp.x * bOffset + nTmp.x * nOffset,
+          pTmp.y + bTmp.y * bOffset + nTmp.y * nOffset,
+          pTmp.z + bTmp.z * bOffset + nTmp.z * nOffset
+        );
+        rUv.push(s, j / ringSegs);
+      }
+    }
+
+    const rStride = ringSegs + 1;
+    for (let i = 0; i < segs; i++) {
+      for (let j = 0; j < ringSegs; j++) {
+        const a = i * rStride + j;
+        const b = (i + 1) * rStride + j;
+        const c = (i + 1) * rStride + (j + 1);
+        const d = i * rStride + (j + 1);
+        rIdx.push(a, b, d);
+        rIdx.push(b, c, d);
+      }
+    }
+
+    // Smooth end caps
+    const startCap = rPos.length / 3;
+    pCurve.getPointAt(0, pTmp);
+    rPos.push(pTmp.x, pTmp.y, pTmp.z);
+    rUv.push(0, 0.5);
+    for (let j = 0; j < ringSegs; j++) {
+      rIdx.push(startCap, j + 1, j);
+    }
+
+    const endCap = rPos.length / 3;
+    pCurve.getPointAt(1, pTmp);
+    rPos.push(pTmp.x, pTmp.y, pTmp.z);
+    rUv.push(1, 0.5);
+    const lastRow = segs * rStride;
+    for (let j = 0; j < ringSegs; j++) {
+      rIdx.push(endCap, lastRow + j, lastRow + j + 1);
+    }
+
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(rPos, 3));
+    g.setAttribute('uv', new THREE.Float32BufferAttribute(rUv, 2));
+    g.setIndex(rIdx);
+    g.computeVertexNormals();
+    weldWrapNormals(g, 0, segs, ringSegs);
+    return g;
+  };
 
   for (const side of [-1, 1] as const) {
     const footBone = side < 0 ? BONE_INDEX.LeftFoot : BONE_INDEX.RightFoot;
+    const bone = skeleton.bones[footBone];
     const cx = side * lm.hipOffsetX;
 
-    // Build sculpted shoe upper loft from heel to rounded almond toe
-    const rings = 14;
-    const cols = 20;
+    // Parametric anatomical foot/shoe evaluator in world bind coordinates
+    const evalFootCrossSection = (t: number) => {
+      const z = THREE.MathUtils.lerp(zHeel, maxForwardLen, t);
+
+      // Smooth rounded heel cup dome (t: 0..0.14) and tapered almond/athletic toe dome (t: 0.72..1)
+      let env = 1.0;
+      if (t < 0.14) {
+        env = Math.pow(Math.sin((t / 0.14) * Math.PI * 0.5), 0.72);
+      } else if (t > 0.72) {
+        const uToe = (t - 0.72) / 0.28;
+        const toeExp = isKhussa ? 0.90 : isOxford || isLoafer ? 0.78 : isSneaker ? 0.58 : 0.68;
+        env = Math.pow(Math.cos(uToe * Math.PI * 0.5), toeExp);
+      }
+
+      // Base half-width along heel -> arch waist -> forefoot ball
+      let wBase = footW * 0.86;
+      if (t < 0.34) {
+        wBase = THREE.MathUtils.lerp(footW * 0.80, footW * (isSneaker ? 0.96 : 0.86), t / 0.34);
+      } else if (t < 0.66) {
+        const uMid = (t - 0.34) / 0.32;
+        wBase = THREE.MathUtils.lerp(
+          footW * (isSneaker ? 0.96 : 0.86),
+          footW * (isSneaker ? 1.13 : isChappal ? 1.05 : 1.03),
+          Math.sin(uMid * Math.PI * 0.5)
+        );
+      } else {
+        wBase = footW * (isSneaker ? 1.13 : isChappal ? 1.05 : 1.03);
+      }
+      const w = wBase * env;
+
+      // Subtle anatomical medial/lateral asymmetry (big-toe side slightly fuller inward)
+      const asymX = -side * footW * 0.048 * Math.sin(Math.PI * Math.pow(t, 1.15));
+
+      // Grounded sole base + gentle arch + toe spring (or traditional upturned Khussa nok)
+      const baseContactY = soleTotalH * 0.78;
+      const archLift =
+        isSneaker || t < 0.22 || t > 0.54
+          ? 0
+          : Math.sin(((t - 0.22) / 0.32) * Math.PI) * 0.0025;
+      const toeSpring =
+        t > 0.74
+          ? isKhussa
+            ? Math.pow((t - 0.74) / 0.26, 1.85) * 0.032
+            : Math.pow((t - 0.74) / 0.26, 1.7) * 0.0045
+          : 0;
+      const soleBase = baseContactY + archLift + toeSpring;
+
+      // Sculpted dorsal height hTop (smooth rounded heel counter -> instep -> sleek vamp -> toe tip)
+      const collarPeak = lm.ankleY * (isSneaker ? 0.78 : isOxford ? 0.66 : 0.52);
+      const instepPeak = lm.ankleY * (isSneaker ? 0.68 : isOxford ? 0.60 : isLoafer ? 0.52 : 0.48);
+      const ballTop = isSneaker ? 0.034 : isChappal ? 0.028 : 0.029;
+      const tipHeight = isSneaker ? 0.012 : 0.007;
+
+      let hTarget = collarPeak;
+      if (t < 0.24) {
+        hTarget = THREE.MathUtils.lerp(collarPeak * 0.82, collarPeak, t / 0.24);
+      } else if (t < 0.42) {
+        hTarget = THREE.MathUtils.lerp(collarPeak, instepPeak, (t - 0.24) / 0.18);
+      } else if (t < 0.72) {
+        hTarget = THREE.MathUtils.lerp(instepPeak, ballTop, THREE.MathUtils.smoothstep(t, 0.42, 0.72));
+      } else {
+        hTarget = THREE.MathUtils.lerp(ballTop, soleBase + tipHeight, (t - 0.72) / 0.28);
+      }
+
+      const hTop = THREE.MathUtils.lerp(soleBase + 0.008, Math.max(soleBase + 0.008, hTarget), env);
+      return { z, w, wBase, asymX, soleBase, hTop, env };
+    };
+
+    const evalFootWorldPoint = (t: number, theta: number) => {
+      const sec = evalFootCrossSection(t);
+      const cosT = Math.cos(theta);
+      const sinT = Math.sin(theta);
+      const sideSlope =
+        sinT >= 0 ? 1 - 0.14 * Math.pow(sinT, 1.8) : 1 - 0.05 * Math.pow(-sinT, 1.4);
+      const x = cx + sec.asymX + cosT * sec.w * sideSlope;
+      const midY = sec.soleBase + (sec.hTop - sec.soleBase) * 0.34;
+      const y =
+        sinT >= 0
+          ? THREE.MathUtils.lerp(midY, sec.hTop, Math.pow(sinT, 0.92))
+          : THREE.MathUtils.lerp(midY, sec.soleBase, Math.pow(-sinT, 0.72));
+      return new THREE.Vector3(x, y, sec.z);
+    };
+
+    const evalFootBoneSurfaceAndNormal = (t: number, theta: number, outwardOffset = 0) => {
+      const p = evalFootWorldPoint(t, theta);
+      const epsT = 0.008;
+      const epsTh = 0.04;
+      const pT = evalFootWorldPoint(THREE.MathUtils.clamp(t + epsT, 0.01, 0.99), theta);
+      const pTh = evalFootWorldPoint(t, theta + epsTh);
+      const dTheta = pTh.sub(p);
+      const dT = pT.sub(p);
+      const n = new THREE.Vector3().crossVectors(dTheta, dT);
+      if (n.lengthSq() < 1e-10) {
+        n.set(Math.cos(theta), Math.sin(theta), 0);
+      }
+      n.normalize();
+      // Ensure outward radial/dorsal orientation
+      const radialCheck = new THREE.Vector3(Math.cos(theta), Math.sin(theta), 0);
+      if (n.dot(radialCheck) < 0) n.negate();
+
+      const localPt = new THREE.Vector3(
+        p.x - cx + n.x * outwardOffset,
+        p.y - lm.ankleY + n.y * outwardOffset,
+        p.z + n.z * outwardOffset
+      );
+      return { point: localPt, normal: n };
+    };
+
+    // 1. Sculpted Upper Loft (Smooth Pole-Capped Heel & Almond/Athletic Toe, Welded Seam Normals)
+    const rings = 28;
+    const cols = 28;
     const pos: number[] = [];
     const uv: number[] = [];
     const si: number[] = [];
@@ -1008,38 +1293,13 @@ function buildFootwearSkinnedMeshes(
     const idx: number[] = [];
 
     for (let i = 0; i <= rings; i++) {
-      const t = i / rings; // 0 = heel back (-footLen*0.32), 1 = toe tip (+footLen*0.68)
-      const z = THREE.MathUtils.lerp(-footLen * 0.32, footLen * 0.68, t);
-
-      // Shoe width & vamp height profile
-      let w = footW;
-      let hTop = lm.ankleY * 0.88;
-      const soleBase = 0.014;
-
-      if (t < 0.28) {
-        w = THREE.MathUtils.lerp(footW * 0.72, footW * 0.96, t / 0.28);
-        hTop = lm.ankleY * 0.88;
-      } else if (t < 0.65) {
-        const u = (t - 0.28) / 0.37;
-        w = THREE.MathUtils.lerp(footW * 0.96, footW * 1.12, u);
-        hTop = THREE.MathUtils.lerp(lm.ankleY * 0.78, lm.ankleY * 0.44, u);
-      } else {
-        const u = (t - 0.65) / 0.35;
-        w = THREE.MathUtils.lerp(footW * 1.12, footW * 0.34, Math.pow(u, 1.3));
-        hTop = THREE.MathUtils.lerp(lm.ankleY * 0.44, 0.022, Math.pow(u, 1.1));
-      }
-
+      const t = i / rings;
       for (let j = 0; j <= cols; j++) {
-        const theta = (j / cols) * Math.PI * 2;
-        const cosT = Math.cos(theta);
-        const sinT = Math.sin(theta);
-        const x = cx + cosT * w;
-        const y =
-          sinT >= 0
-            ? THREE.MathUtils.lerp(soleBase + (hTop - soleBase) * 0.35, hTop, sinT)
-            : THREE.MathUtils.lerp(soleBase + (hTop - soleBase) * 0.35, soleBase, -sinT);
-        pos.push(x, y, z);
-        uv.push(j / cols, t);
+        const u = j / cols;
+        const theta = u * Math.PI * 2;
+        const p = evalFootWorldPoint(t, theta);
+        pos.push(p.x, p.y, p.z);
+        uv.push(u, t);
         si.push(footBone, 0, 0, 0);
         sw.push(1, 0, 0, 0);
       }
@@ -1057,70 +1317,417 @@ function buildFootwearSkinnedMeshes(
       }
     }
 
-    // Cap heel back and toe tip cleanly so leather shoes are completely closed
-    const heelCenter = pos.length / 3;
-    pos.push(cx, lm.ankleY * 0.45, -footLen * 0.33);
-    uv.push(0.5, 0);
-    si.push(footBone, 0, 0, 0);
-    sw.push(1, 0, 0, 0);
-    for (let j = 0; j < cols; j++) {
-      idx.push(heelCenter, j, j + 1);
-    }
+    const upperGeo = new THREE.BufferGeometry();
+    upperGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    upperGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    upperGeo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
+    upperGeo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+    upperGeo.setIndex(idx);
+    upperGeo.computeVertexNormals();
+    weldWrapNormals(upperGeo, 0, rings, cols, true, true);
+    geometries.push(upperGeo);
 
-    const toeCenter = pos.length / 3;
-    pos.push(cx, 0.018, footLen * 0.69);
-    uv.push(0.5, 1);
-    si.push(footBone, 0, 0, 0);
-    sw.push(1, 0, 0, 0);
-    const toeRow = rings * stride;
-    for (let j = 0; j < cols; j++) {
-      idx.push(toeCenter, toeRow + j + 1, toeRow + j);
-    }
+    const upperSkinned = new THREE.SkinnedMesh(
+      upperGeo,
+      isChappal && skinFallbackMat ? skinFallbackMat : leatherMat
+    );
+    upperSkinned.castShadow = true;
+    upperSkinned.receiveShadow = true;
+    upperSkinned.frustumCulled = false;
+    upperSkinned.bind(skeleton);
+    meshes.push(upperSkinned);
 
-    const shoeGeo = new THREE.BufferGeometry();
-    shoeGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    shoeGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-    shoeGeo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4));
-    shoeGeo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
-    shoeGeo.setIndex(idx);
-    shoeGeo.computeVertexNormals();
-    geometries.push(shoeGeo);
+    // Seamless Ankle / Sock Bridge inside the shoe collar so there is zero gap beneath trouser cuffs
+    const ankleH = lm.ankleY * 0.78;
+    const ankleGeo = new THREE.CylinderGeometry(
+      lm.ankleR * 0.94,
+      lm.ankleR * 0.84,
+      ankleH,
+      20,
+      2,
+      false
+    );
+    geometries.push(ankleGeo);
+    const ankleBridgeMat =
+      (isChappal || isLoafer || isKhussa) && skinFallbackMat ? skinFallbackMat : sockMat;
+    const ankleBridge = new THREE.Mesh(ankleGeo, ankleBridgeMat);
+    ankleBridge.position.set(0, -lm.ankleY * 0.34, 0);
+    ankleBridge.castShadow = true;
+    ankleBridge.receiveShadow = true;
+    attachToBone(bone, ankleBridge);
 
-    const shoeSkinned = new THREE.SkinnedMesh(shoeGeo, leatherMat);
-    shoeSkinned.castShadow = true;
-    shoeSkinned.receiveShadow = true;
-    shoeSkinned.frustumCulled = false;
-    shoeSkinned.bind(skeleton);
-    meshes.push(shoeSkinned);
-
-    // Sculpted Sole + Heel mounted cleanly to Foot bone directly
+    // 2. Sculpted Contoured Outsole grounded flush at y = 0 (tracks exact asymmetric foot outline)
     const soleShape = new THREE.Shape();
-    soleShape.moveTo(-footW * 0.9, -footLen * 0.31);
-    soleShape.quadraticCurveTo(0, -footLen * 0.36, footW * 0.9, -footLen * 0.31);
-    soleShape.lineTo(footW * 1.1, footLen * 0.35);
-    soleShape.quadraticCurveTo(footW * 0.95, footLen * 0.67, 0, footLen * 0.7);
-    soleShape.quadraticCurveTo(-footW * 0.95, footLen * 0.67, -footW * 1.1, footLen * 0.35);
+    const weltPad = isSneaker ? 0.0026 : 0.0012;
+    const outlineSamples = 24;
+    const rightSidePts: THREE.Vector2[] = [];
+    const leftSidePts: THREE.Vector2[] = [];
+
+    for (let k = 0; k <= outlineSamples; k++) {
+      const t = 0.015 + (k / outlineSamples) * 0.97;
+      const sec = evalFootCrossSection(t);
+      const localAx = sec.asymX;
+      const halfW = sec.w + weltPad * sec.env;
+      rightSidePts.push(new THREE.Vector2(localAx + halfW, sec.z));
+      leftSidePts.push(new THREE.Vector2(localAx - halfW, sec.z));
+    }
+
+    const backSec = evalFootCrossSection(0.0);
+    soleShape.moveTo(backSec.asymX, zHeel - weltPad * 0.4);
+    for (const pt of rightSidePts) soleShape.lineTo(pt.x, pt.y);
+    const tipSec = evalFootCrossSection(1.0);
+    soleShape.lineTo(tipSec.asymX, maxForwardLen + weltPad * 0.5);
+    for (let k = leftSidePts.length - 1; k >= 0; k--) {
+      soleShape.lineTo(leftSidePts[k].x, leftSidePts[k].y);
+    }
     soleShape.closePath();
 
     const soleGeo = new THREE.ExtrudeGeometry(soleShape, {
-      depth: 0.014,
+      depth: soleDepth,
       bevelEnabled: true,
-      bevelThickness: 0.003,
-      bevelSize: 0.002,
+      bevelThickness: soleBevel,
+      bevelSize: 0.0016,
       bevelSegments: 2,
+      curveSegments: 16,
     });
     soleGeo.rotateX(Math.PI / 2);
     geometries.push(soleGeo);
 
     const soleMesh = new THREE.Mesh(soleGeo, soleMat);
-    soleMesh.position.set(0, -lm.ankleY + 0.017, 0);
+    soleMesh.position.set(0, -lm.ankleY + soleDepth + soleBevel, 0);
     soleMesh.castShadow = true;
     soleMesh.receiveShadow = true;
-    const bone = skeleton.bones[footBone];
-    bone.add(soleMesh);
+    attachToBone(bone, soleMesh);
+
+    // Helper: smooth sculpted rounded stacked heel for Dress Shoes / Loafers / Chappal
+    const addSculptedRoundedHeel = (heelThickness: number) => {
+      const heelShape = new THREE.Shape();
+      const heelSamples = 12;
+      const rHeelPts: THREE.Vector2[] = [];
+      const lHeelPts: THREE.Vector2[] = [];
+      for (let k = 0; k <= heelSamples; k++) {
+        const t = 0.015 + (k / heelSamples) * 0.285;
+        const sec = evalFootCrossSection(t);
+        const halfW = sec.w + 0.0018 * sec.env;
+        rHeelPts.push(new THREE.Vector2(sec.asymX + halfW, sec.z));
+        lHeelPts.push(new THREE.Vector2(sec.asymX - halfW, sec.z));
+      }
+      heelShape.moveTo(backSec.asymX, zHeel - 0.0012);
+      for (const pt of rHeelPts) heelShape.lineTo(pt.x, pt.y);
+      const breastSec = evalFootCrossSection(0.30);
+      heelShape.quadraticCurveTo(
+        breastSec.asymX,
+        breastSec.z - 0.012,
+        lHeelPts[lHeelPts.length - 1].x,
+        lHeelPts[lHeelPts.length - 1].y
+      );
+      for (let k = lHeelPts.length - 1; k >= 0; k--) {
+        heelShape.lineTo(lHeelPts[k].x, lHeelPts[k].y);
+      }
+      heelShape.closePath();
+
+      const hBevel = 0.0014;
+      const heelGeo = new THREE.ExtrudeGeometry(heelShape, {
+        depth: heelThickness,
+        bevelEnabled: true,
+        bevelThickness: hBevel,
+        bevelSize: 0.001,
+        bevelSegments: 2,
+      });
+      heelGeo.rotateX(Math.PI / 2);
+      geometries.push(heelGeo);
+      const heelMesh = new THREE.Mesh(heelGeo, soleMat);
+      heelMesh.position.set(0, -lm.ankleY + heelThickness + hBevel, 0);
+      heelMesh.castShadow = true;
+      heelMesh.receiveShadow = true;
+      attachToBone(bone, heelMesh);
+    };
+
+    // Helper: add a surface-hugging curved ribbon across parametric (t, theta) samples
+    const addSurfaceStrap = (
+      sampleCount: number,
+      tFn: (s: number) => number,
+      thetaFn: (s: number) => number,
+      width: number,
+      thickness: number,
+      outwardOffset: number,
+      mat: THREE.Material
+    ) => {
+      const pts: THREE.Vector3[] = [];
+      const nrms: THREE.Vector3[] = [];
+      for (let k = 0; k <= sampleCount; k++) {
+        const s = k / sampleCount;
+        const { point, normal } = evalFootBoneSurfaceAndNormal(tFn(s), thetaFn(s), outwardOffset);
+        pts.push(point);
+        nrms.push(normal);
+      }
+      const g = buildCurveRibbon(pts, nrms, width, thickness, 26);
+      geometries.push(g);
+      const m = new THREE.Mesh(g, mat);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      attachToBone(bone, m);
+    };
+
+    // Helper: add a smooth surface-hugging piping / lace / welt tube
+    const addSurfaceTube = (
+      sampleCount: number,
+      tFn: (s: number) => number,
+      thetaFn: (s: number) => number,
+      radius: number,
+      outwardOffset: number,
+      mat: THREE.Material,
+      closed = false
+    ) => {
+      const pts: THREE.Vector3[] = [];
+      for (let k = 0; k <= sampleCount; k++) {
+        const s = k / sampleCount;
+        pts.push(evalFootBoneSurfaceAndNormal(tFn(s), thetaFn(s), outwardOffset).point);
+      }
+      const curve = new THREE.CatmullRomCurve3(pts, closed);
+      const g = new THREE.TubeGeometry(curve, 24, radius, 8, closed);
+      geometries.push(g);
+      const m = new THREE.Mesh(g, mat);
+      m.castShadow = true;
+      attachToBone(bone, m);
+    };
+
+    // 3. Style-specific smooth curved 3D details (ZERO BoxGeometry cubes)
+    if (isChappal) {
+      addSculptedRoundedHeel(0.010);
+
+      // Crossed twin curved Peshawari instep straps hugging the bare foot cleanly
+      addSurfaceStrap(
+        14,
+        (s) => THREE.MathUtils.lerp(0.32, 0.57, s),
+        (s) => THREE.MathUtils.lerp(0.04 * Math.PI, 0.96 * Math.PI, s),
+        0.020 * hScale,
+        0.0046,
+        0.0018,
+        leatherMat
+      );
+      addSurfaceStrap(
+        14,
+        (s) => THREE.MathUtils.lerp(0.57, 0.32, s),
+        (s) => THREE.MathUtils.lerp(0.04 * Math.PI, 0.96 * Math.PI, s),
+        0.020 * hScale,
+        0.0046,
+        0.0036,
+        leatherMat
+      );
+
+      // Smooth curved forefoot toe-cap strap hugging the toes seamlessly
+      addSurfaceStrap(
+        14,
+        (s) => 0.66 + Math.sin(s * Math.PI) * 0.11,
+        (s) => THREE.MathUtils.lerp(0.04 * Math.PI, 0.96 * Math.PI, s),
+        0.024 * hScale,
+        0.0048,
+        0.0020,
+        leatherMat
+      );
+
+      // Slim contoured heel strap hugging the exact heel cup curve
+      const heelPts: THREE.Vector3[] = [];
+      const heelNrms: THREE.Vector3[] = [];
+      let bucklePos = new THREE.Vector3();
+      for (let k = 0; k <= 20; k++) {
+        const u = -1 + (k / 20) * 2;
+        const tHeel = 0.05 + 0.21 * (u * u);
+        const sec = evalFootCrossSection(tHeel);
+        const sx = Math.sin(u * Math.PI * 0.5);
+        const cz = Math.cos(u * Math.PI * 0.5);
+        const hx = sec.asymX + sx * sec.w * 0.96;
+        const hz = sec.z - cz * 0.002;
+        const hy =
+          -lm.ankleY +
+          THREE.MathUtils.lerp(
+            sec.soleBase + (sec.hTop - sec.soleBase) * 0.48,
+            sec.hTop * 0.78,
+            Math.abs(u)
+          );
+        const pt = new THREE.Vector3(hx, hy, hz);
+        heelPts.push(pt);
+        heelNrms.push(new THREE.Vector3(sx, 0.14, -cz).normalize());
+        if ((side > 0 && k === 18) || (side < 0 && k === 2)) {
+          bucklePos = pt.clone();
+        }
+      }
+      const heelStrapGeo = buildCurveRibbon(heelPts, heelNrms, 0.012 * hScale, 0.0044, 24);
+      geometries.push(heelStrapGeo);
+      const heelStrap = new THREE.Mesh(heelStrapGeo, leatherMat);
+      heelStrap.castShadow = true;
+      attachToBone(bone, heelStrap);
+
+      // Tiny flat brushed-brass oval buckle flush against the lateral heel strap
+      const buckleGeo = new THREE.TorusGeometry(0.0050, 0.0014, 8, 18);
+      geometries.push(buckleGeo);
+      const buckle = new THREE.Mesh(buckleGeo, accentMat);
+      buckle.position.set(bucklePos.x + side * 0.0022, bucklePos.y, bucklePos.z);
+      buckle.rotation.y = Math.PI / 2;
+      buckle.scale.set(1.15, 0.85, 0.55);
+      attachToBone(bone, buckle);
+    } else if (isSneaker) {
+      // Smooth curved padded sneaker tongue hugging the instep
+      addSurfaceStrap(
+        12,
+        (s) => THREE.MathUtils.lerp(0.56, 0.24, s),
+        () => Math.PI * 0.5,
+        footW * 0.72,
+        0.0065,
+        0.0025,
+        leatherMat
+      );
+
+      // Padded ankle collar rim hugging the heel & side quarters around the tongue
+      const collarPts: THREE.Vector3[] = [];
+      for (let k = 0; k <= 22; k++) {
+        const u = -1 + (k / 22) * 2;
+        const tCol = 0.08 + 0.26 * (u * u);
+        const sec = evalFootCrossSection(tCol);
+        const sx = Math.sin(u * Math.PI * 0.5);
+        const cxCol = sec.asymX + sx * Math.min(sec.w * 0.88, lm.ankleR * 1.06);
+        const cyCol = -lm.ankleY + sec.hTop - 0.002;
+        collarPts.push(new THREE.Vector3(cxCol, cyCol, sec.z));
+      }
+      const collarCurve = new THREE.CatmullRomCurve3(collarPts, false);
+      const collarGeo = new THREE.TubeGeometry(collarCurve, 26, 0.0046, 8, false);
+      geometries.push(collarGeo);
+      const collarMesh = new THREE.Mesh(collarGeo, accentMat);
+      collarMesh.castShadow = true;
+      attachToBone(bone, collarMesh);
+
+      // 4 crisp curved white athletic lace cords hugging the vamp surface
+      for (let bIdx = 0; bIdx < 4; bIdx++) {
+        const tLace = 0.37 + bIdx * 0.06;
+        addSurfaceTube(
+          10,
+          () => tLace,
+          (s) => THREE.MathUtils.lerp(0.27 * Math.PI, 0.73 * Math.PI, s),
+          0.0021,
+          0.0055,
+          accentMat
+        );
+      }
+    } else if (isLoafer) {
+      addSculptedRoundedHeel(0.012);
+
+      // Classic curved penny-loafer vamp strap hugging the upper seamlessly
+      addSurfaceStrap(
+        14,
+        () => 0.44,
+        (s) => THREE.MathUtils.lerp(0.06 * Math.PI, 0.94 * Math.PI, s),
+        0.022 * hScale,
+        0.0038,
+        0.0014,
+        leatherMat
+      );
+
+      // Smooth curved moccasin apron U-seam hugging the fore-vamp
+      addSurfaceTube(
+        18,
+        (s) => 0.47 + Math.sin(s * Math.PI) * 0.31,
+        (s) => THREE.MathUtils.lerp(0.22 * Math.PI, 0.78 * Math.PI, s),
+        0.0022,
+        0.0012,
+        accentMat
+      );
+    } else if (isKhussa) {
+      // Delicate gold zari piping hugging the low curved khussa heel & side collar rim
+      const khussaCollarPts: THREE.Vector3[] = [];
+      for (let k = 0; k <= 22; k++) {
+        const u = -1 + (k / 22) * 2;
+        const tCol = 0.07 + 0.32 * (u * u);
+        const sec = evalFootCrossSection(tCol);
+        const sx = Math.sin(u * Math.PI * 0.5);
+        const kx = sec.asymX + sx * sec.w * 0.86;
+        const ky = -lm.ankleY + sec.hTop - 0.001;
+        khussaCollarPts.push(new THREE.Vector3(kx, ky, sec.z));
+      }
+      const zariCollarGeo = new THREE.TubeGeometry(
+        new THREE.CatmullRomCurve3(khussaCollarPts, false),
+        24,
+        0.0021,
+        8,
+        false
+      );
+      geometries.push(zariCollarGeo);
+      const zariCollar = new THREE.Mesh(zariCollarGeo, accentMat);
+      zariCollar.castShadow = true;
+      attachToBone(bone, zariCollar);
+
+      // Subtle curved center zari embroidery arc hugging the vamp up onto the upturned nok
+      addSurfaceTube(
+        16,
+        (s) => THREE.MathUtils.lerp(0.45, 0.93, s),
+        () => Math.PI * 0.5,
+        0.0019,
+        0.0012,
+        accentMat
+      );
+      addSurfaceTube(
+        12,
+        (s) => 0.54 + Math.sin(s * Math.PI) * 0.08,
+        (s) => THREE.MathUtils.lerp(0.28 * Math.PI, 0.72 * Math.PI, s),
+        0.0018,
+        0.0012,
+        accentMat
+      );
+    } else if (isOxford) {
+      addSculptedRoundedHeel(0.013);
+
+      // Sleek curved Oxford vamp/lace bridge hugging the instep
+      addSurfaceStrap(
+        12,
+        (s) => THREE.MathUtils.lerp(0.55, 0.34, s),
+        () => Math.PI * 0.5,
+        footW * 0.58,
+        0.0036,
+        0.0014,
+        leatherMat
+      );
+
+      // 3 subtle curved dress lace cords flush on the bridge
+      for (let bIdx = 0; bIdx < 3; bIdx++) {
+        const tLace = 0.38 + bIdx * 0.055;
+        addSurfaceTube(
+          10,
+          () => tLace,
+          (s) => THREE.MathUtils.lerp(0.32 * Math.PI, 0.68 * Math.PI, s),
+          0.0016,
+          0.0036,
+          accentMat
+        );
+      }
+
+      // Crisp curved almond toe-cap welt arc hugging the toe cleanly
+      addSurfaceTube(
+        14,
+        (s) => 0.72 + Math.sin(s * Math.PI) * 0.025,
+        (s) => THREE.MathUtils.lerp(0.06 * Math.PI, 0.94 * Math.PI, s),
+        0.0016,
+        0.0010,
+        accentMat
+      );
+    } else if (isHeels) {
+      const heelBlockGeo = new THREE.CylinderGeometry(footW * 0.26, footW * 0.16, 0.032, 16);
+      geometries.push(heelBlockGeo);
+      const heelBlock = new THREE.Mesh(heelBlockGeo, leatherMat);
+      heelBlock.position.set(0, -lm.ankleY + 0.016, -footLen * 0.21);
+      attachToBone(bone, heelBlock);
+    }
   }
 
-  return { meshes, materials: [leatherMat, soleMat], geometries };
+  return {
+    meshes,
+    materials: ownedMaterials,
+    geometries,
+    cleanup: () => {
+      boneChildren.forEach((child) => {
+        child.parent?.remove(child);
+      });
+    },
+  };
 }
 
 /**
@@ -1252,8 +1859,11 @@ export function buildAvatarRig(
   const bodyMesh = buildSkinnedHumanoidBody(lm, skeleton, bodySkinMaterial);
   root.add(bodyMesh);
 
-  const footwear = buildFootwearSkinnedMeshes(lm, skeleton, shoeColorHex);
-  footwear.meshes.forEach((m) => root.add(m));
+  const footwear = buildFootwearSkinnedMeshes(lm, skeleton, shoeColorHex, 'oxford', bodySkinMaterial);
+  const defaultFootwearGroup = new THREE.Group();
+  defaultFootwearGroup.name = 'default_footwear_group';
+  footwear.meshes.forEach((m) => defaultFootwearGroup.add(m));
+  root.add(defaultFootwearGroup);
 
   const headPack = buildFacelessMannequinHead(lm, headSkinMaterial);
   headBone.add(headPack.group);
@@ -1270,6 +1880,9 @@ export function buildAvatarRig(
     hipsBone,
     headBone,
     garmentContainer,
+    setDefaultFootwearVisible: (visible: boolean) => {
+      defaultFootwearGroup.visible = visible;
+    },
     landmarks: lm,
     bodySkinMaterial,
     headSkinMaterial,

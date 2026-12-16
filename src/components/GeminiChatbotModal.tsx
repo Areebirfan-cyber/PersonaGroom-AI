@@ -13,21 +13,32 @@ import {
   Paperclip,
   RotateCcw,
 } from 'lucide-react';
-import { Language, Gender, StylePreference, AgeGroup, UploadedImageAttachment, AIProviderId } from '../types';
+import { Language, Gender, StyleSelection, AgeGroup, UploadedImageAttachment, AIProviderId } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { saveChatMessageToFirestore } from '../lib/firestoreData';
 import { MAX_CHAT_IMAGES, processImageFiles } from '../lib/imageUpload';
 import { triggerHaptic } from '../lib/haptics';
-import { executeChatWithFailover } from '../services/chatFailover';
+import {
+  executeChatStreamWithFailover,
+  sanitizeFriendlyErrorMessage,
+} from '../services/chatFailover';
+import { getCachedGeoCoordsSync } from '../services/groomingApis';
 import { MAX_CHAT_MESSAGE_LENGTH, sanitizeInput } from '../lib/security';
+import {
+  extractAndStripAgentState,
+  ParsedAgentState,
+  stripAgentStateTags,
+} from '../utils/agentState';
+import { StreamingMarkdown } from './StreamingMarkdown';
 
 interface Props {
   isOpen: boolean;
   onClose: () => void;
   language: Language;
   gender: Gender;
-  stylePreference: StylePreference;
+  stylePreference?: StyleSelection | null;
   ageGroup: AgeGroup;
+  onAgentStateSync?: (agentState: ParsedAgentState, info?: { userText?: string }) => void;
 }
 
 interface ChatMessageItem {
@@ -43,6 +54,7 @@ interface ChatMessageItem {
   mapsSources?: { title: string; url: string; snippet?: string }[];
   searchQueries?: string[];
   timestamp: string;
+  isStreaming?: boolean;
 }
 
 export const GeminiChatbotModal: React.FC<Props> = ({
@@ -52,6 +64,7 @@ export const GeminiChatbotModal: React.FC<Props> = ({
   gender,
   stylePreference,
   ageGroup,
+  onAgentStateSync,
 }) => {
   const { user } = useAuth();
   const [role, setRole] = useState<'trends' | 'places' | 'architect' | 'speed'>('trends');
@@ -60,23 +73,12 @@ export const GeminiChatbotModal: React.FC<Props> = ({
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [replacingIndex, setReplacingIndex] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
-  const [messages, setMessages] = useState<ChatMessageItem[]>([
-    {
-      id: 'init-1',
-      role: 'assistant',
-      text:
-        language === 'hi'
-          ? 'नमस्ते! मैं आपका PersonaGroom फ़ैशन व ट्रेंड स्टाइलिस्ट हूँ। आप किसी भी इवेंट, आउटफिट, बाज़ार या 1–4 फोटो अपलोड करके सलाह ले सकते हैं!'
-          : language === 'ur'
-          ? 'السلام علیکم! میں آپ کا پرسونا گروم اسٹائلسٹ ہوں۔ کسی بھی تقریب، لباس یا خریداری کے بارے میں پوچھیں یا 1 سے 4 تصاویر اپ لوڈ کریں!'
-          : 'Assalam-o-Alaikum! Main aap ka dedicated PersonaGroom Stylist hoon. Kis event, outfit, bazaar ya uploaded photo ke bare mein mashwara chahte hain?',
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    },
-  ]);
+  const [messages, setMessages] = useState<ChatMessageItem[]>([]);
 
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const replaceInputRef = useRef<HTMLInputElement | null>(null);
+  const lastSendAtRef = useRef<number>(0);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -113,13 +115,16 @@ export const GeminiChatbotModal: React.FC<Props> = ({
   const handleSend = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const queryText = sanitizeInput(input, MAX_CHAT_MESSAGE_LENGTH);
+    const nowMs = Date.now();
     if ((!queryText && attachedImages.length === 0) || loading) return;
+    if (nowMs - lastSendAtRef.current < 2000) return;
+    lastSendAtRef.current = nowMs;
 
     const effectiveText =
       queryText ||
       (attachedImages.length > 1
-        ? `Please compare and review these ${attachedImages.length} outfit/grooming photos carefully.`
-        : 'Please inspect this attached photo carefully for styling, color, and grooming feedback.');
+        ? `Look at these ${attachedImages.length} outfit or grooming photos and give me simple, friendly advice.`
+        : 'Look at this photo and give me simple advice on my clothes, colors, and grooming.');
 
     const imagePayload = attachedImages.map((img) => img.dataUrl);
 
@@ -142,62 +147,109 @@ export const GeminiChatbotModal: React.FC<Props> = ({
       saveChatMessageToFirestore(user.uid, userMsg as any);
     }
 
+    let streamMsgId: string | null = null;
     try {
+      // 0ms non-blocking location coords lookup from cache
       let userLocation: { latitude: number; longitude: number } | undefined;
-      if (role === 'places' && typeof navigator !== 'undefined' && navigator.geolocation) {
-        try {
-          const pos = await new Promise<GeolocationPosition>((resolve, reject) =>
-            navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 2500 })
-          );
+      if (role === 'places') {
+        const cachedGeo = getCachedGeoCoordsSync();
+        if (typeof cachedGeo?.lat === 'number' && typeof cachedGeo?.lon === 'number') {
           userLocation = {
-            latitude: pos.coords.latitude,
-            longitude: pos.coords.longitude,
+            latitude: cachedGeo.lat,
+            longitude: cachedGeo.lon,
           };
-        } catch {
-          // Proceed cleanly without coordinates if user declines geolocation
         }
       }
 
-      const data = await executeChatWithFailover(
+      const candidateBotId = 'msg_bot_' + Date.now();
+      const timestampNow = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+      const data = await executeChatStreamWithFailover(
         {
           messages: nextMessages.map((m) => ({ role: m.role, text: m.text })),
           images: imagePayload,
           role,
-          gender,
-          ageGroup,
-          stylePreference,
+          gender: gender && gender !== 'auto' ? gender : undefined,
+          ageGroup: ageGroup && ageGroup !== 'auto' ? ageGroup : undefined,
+          stylePreference: stylePreference && stylePreference !== 'auto' ? stylePreference : undefined,
           language,
           userLocation,
         },
-        { timeoutMs: 25000 }
+        {
+          timeoutMs: 45000,
+          onChunk: (accumulatedText) => {
+            const visibleSoFar = stripAgentStateTags(accumulatedText);
+            if (!streamMsgId) {
+              streamMsgId = candidateBotId;
+              setLoading(false);
+              setMessages((prev) => [
+                ...prev,
+                {
+                  id: candidateBotId,
+                  role: 'assistant',
+                  text: visibleSoFar,
+                  timestamp: timestampNow,
+                  isStreaming: true,
+                },
+              ]);
+            } else {
+              setMessages((prev) =>
+                prev.map((m) =>
+                  m.id === candidateBotId ? { ...m, text: visibleSoFar, isStreaming: true } : m
+                )
+              );
+            }
+          },
+        }
       );
 
+      if (!data || !data.reply) {
+        throw new Error('Unable to reach the styling assistant right now. Please retry.');
+      }
+
+      const { cleanText, agentState: tagState } = extractAndStripAgentState(String(data.reply));
+      const effectiveState: ParsedAgentState | null = data.agentState || tagState || null;
+      if (effectiveState && onAgentStateSync) {
+        onAgentStateSync(effectiveState, { userText: effectiveText });
+      }
+
       const botMsg: ChatMessageItem = {
-        id: 'msg_bot_' + Date.now(),
+        id: streamMsgId || candidateBotId,
         role: 'assistant',
-        text: data.reply || 'Aap ke outfit ke liye classic kurta aur Peshawari chappal behtareen rahay ga.',
+        text: cleanText,
         disclaimer: data.disclaimer,
         groundingSources: data.groundingSources || [],
         mapsSources: data.mapsSources || [],
         searchQueries: data.searchQueries || [],
-        timestamp: data.timestamp || new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        timestamp: data.timestamp || timestampNow,
+        isStreaming: false,
       };
 
-      setMessages((prev) => [...prev, botMsg]);
+      if (streamMsgId) {
+        setMessages((prev) => prev.map((m) => (m.id === streamMsgId ? botMsg : m)));
+      } else {
+        setMessages((prev) => [...prev, botMsg]);
+      }
       triggerHaptic('responseComplete');
 
       if (user) {
         saveChatMessageToFirestore(user.uid, botMsg as any, undefined, botMsg.groundingSources);
       }
-    } catch {
-      const retryMsg: ChatMessageItem = {
-        id: 'msg_err_' + Date.now(),
-        role: 'assistant',
-        text: 'Maaf kijiye ga, hamara styling studio is waqt masroof hai. Barah-e-karam dobara koshish karein.',
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      };
-      setMessages((prev) => [...prev, retryMsg]);
-      triggerHaptic('error');
+    } catch (err: any) {
+      if (streamMsgId) {
+        setMessages((prev) =>
+          prev.map((m) => (m.id === streamMsgId ? { ...m, isStreaming: false } : m))
+        );
+      } else {
+        const retryMsg: ChatMessageItem = {
+          id: 'msg_err_' + Date.now(),
+          role: 'assistant',
+          text: sanitizeFriendlyErrorMessage(err?.message),
+          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        };
+        setMessages((prev) => [...prev, retryMsg]);
+        triggerHaptic('error');
+      }
     } finally {
       setLoading(false);
     }
@@ -214,9 +266,9 @@ export const GeminiChatbotModal: React.FC<Props> = ({
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="font-display text-base font-bold text-white">Trends &amp; Vision Stylist</h3>
+                <h3 className="font-display text-sm font-bold text-white">Trends &amp; Vision Stylist</h3>
               </div>
-              <p className="text-[11px] text-slate-400">
+              <p className="text-sm text-slate-400">
                 Live Couture Intelligence, Search, Google Maps &amp; Up to 4 Photo Uploads
               </p>
             </div>
@@ -232,61 +284,68 @@ export const GeminiChatbotModal: React.FC<Props> = ({
 
         {/* Role Switcher Toolbar */}
         <div className="flex items-center gap-1.5 border-b border-slate-800 bg-slate-950/40 px-5 py-2 overflow-x-auto">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 shrink-0 mr-1">
+          <span className="text-sm font-bold uppercase tracking-wider text-slate-400 shrink-0 mr-1">
             Stylist Role:
           </span>
 
           <button
             onClick={() => setRole('trends')}
-            className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition cursor-pointer shrink-0 ${
+            className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-sm font-medium transition cursor-pointer shrink-0 ${
               role === 'trends'
                 ? 'bg-purple-600 text-white border border-purple-400 shadow-sm'
                 : 'bg-slate-800/80 text-slate-300 hover:bg-slate-700'
             }`}
           >
             <Search size={12} className="text-amber-400" />
-            <span>Trend Specialist (Google Search)</span>
+            <span>Latest Styles (Google Search)</span>
           </button>
 
           <button
             onClick={() => setRole('places')}
-            className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition cursor-pointer shrink-0 ${
+            className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-sm font-medium transition cursor-pointer shrink-0 ${
               role === 'places'
                 ? 'bg-purple-600 text-white border border-purple-400 shadow-sm'
                 : 'bg-slate-800/80 text-slate-300 hover:bg-slate-700'
             }`}
           >
             <MapPin size={12} className="text-emerald-400" />
-            <span>Boutiques &amp; Bazaars (Google Maps)</span>
+            <span>Shops &amp; Tailors (Google Maps)</span>
           </button>
 
           <button
             onClick={() => setRole('architect')}
-            className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition cursor-pointer shrink-0 ${
+            className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-sm font-medium transition cursor-pointer shrink-0 ${
               role === 'architect'
                 ? 'bg-purple-600 text-white border border-purple-400 shadow-sm'
                 : 'bg-slate-800/80 text-slate-300 hover:bg-slate-700'
             }`}
           >
             <Crown size={12} className="text-yellow-400" />
-            <span>Couture Architect</span>
+            <span>Outfit &amp; Tailor Helper</span>
           </button>
 
           <button
             onClick={() => setRole('speed')}
-            className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium transition cursor-pointer shrink-0 ${
+            className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-sm font-medium transition cursor-pointer shrink-0 ${
               role === 'speed'
                 ? 'bg-purple-600 text-white border border-purple-400 shadow-sm'
                 : 'bg-slate-800/80 text-slate-300 hover:bg-slate-700'
             }`}
           >
             <Zap size={12} className="text-cyan-400" />
-            <span>Quick Dispatcher</span>
+            <span>Quick Answers</span>
           </button>
         </div>
 
         {/* Scrollable Message Thread (capped to latest 40 messages in DOM) */}
         <div className="flex-1 overflow-y-auto p-4 space-y-4">
+          {messages.length === 0 && !loading && (
+            <div className="flex h-full flex-col items-center justify-center text-center px-6 py-10 text-sm text-slate-400 space-y-1.5">
+              <p className="font-semibold text-slate-200">Trends &amp; Vision Stylist Ready</p>
+              <p>Ask about current trends, local Pakistani markets, tailoring details, or attach 1–4 photos.</p>
+            </div>
+          )}
+
           {messages.slice(-40).map((m) => (
             <div
               key={m.id}
@@ -302,10 +361,10 @@ export const GeminiChatbotModal: React.FC<Props> = ({
                 {m.role === 'assistant' && (
                   <div className="flex flex-wrap items-center gap-2 mb-1.5 border-b border-slate-700/60 pb-1">
                     <Sparkles size={12} className="text-purple-400" />
-                    <span className="text-[10px] font-semibold text-purple-300">
+                    <span className="text-sm font-semibold text-purple-300">
                       PersonaGroom Trends Stylist
                     </span>
-                    <span className="text-[9px] text-slate-400 ml-auto">{m.timestamp}</span>
+                    <span className="text-sm text-slate-400 ml-auto">{m.timestamp}</span>
                   </div>
                 )}
 
@@ -322,10 +381,19 @@ export const GeminiChatbotModal: React.FC<Props> = ({
                   </div>
                 )}
 
-                <p className="whitespace-pre-wrap leading-relaxed">{m.text}</p>
+                {m.role === 'assistant' ? (
+                  <StreamingMarkdown
+                    text={stripAgentStateTags(m.text)}
+                    isRtl={/[\u0600-\u06FF]/.test(m.text)}
+                    isStreaming={Boolean(m.isStreaming)}
+                    className="text-slate-100"
+                  />
+                ) : (
+                  <p className="whitespace-pre-wrap leading-relaxed">{stripAgentStateTags(m.text)}</p>
+                )}
 
                 {m.disclaimer && (
-                  <p className="mt-2 rounded-lg border border-amber-500/30 bg-amber-950/30 px-2.5 py-1.5 text-[11px] text-amber-200 leading-relaxed">
+                  <p className="mt-2 rounded-lg border border-amber-500/30 bg-amber-950/30 px-2.5 py-1.5 text-sm text-amber-200 leading-relaxed">
                     {m.disclaimer}
                   </p>
                 )}
@@ -333,7 +401,7 @@ export const GeminiChatbotModal: React.FC<Props> = ({
                 {/* Google Search Grounding Sources */}
                 {m.groundingSources && m.groundingSources.length > 0 && (
                   <div className="mt-3 pt-2.5 border-t border-slate-700/70">
-                    <div className="flex items-center gap-1 text-[11px] font-semibold text-amber-300 mb-1.5">
+                    <div className="flex items-center gap-1 text-sm font-semibold text-amber-300 mb-1.5">
                       <Search size={11} />
                       <span>Google Search Live Sources:</span>
                     </div>
@@ -344,7 +412,7 @@ export const GeminiChatbotModal: React.FC<Props> = ({
                           href={src.url}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="flex items-center gap-1 rounded-md bg-slate-900/90 border border-slate-700 px-2 py-0.5 text-[10px] text-slate-300 hover:text-white hover:border-amber-400/50 transition"
+                          className="flex items-center gap-1 rounded-md bg-slate-900/90 border border-slate-700 px-2 py-0.5 text-sm text-slate-300 hover:text-white hover:border-amber-400/50 transition"
                         >
                           <span className="truncate max-w-[160px]">{src.title}</span>
                           <ExternalLink size={9} className="opacity-70" />
@@ -357,7 +425,7 @@ export const GeminiChatbotModal: React.FC<Props> = ({
                 {/* Google Maps Grounded Place Links */}
                 {m.mapsSources && m.mapsSources.length > 0 && (
                   <div className="mt-3 pt-2.5 border-t border-slate-700/70">
-                    <div className="flex items-center gap-1 text-[11px] font-semibold text-emerald-300 mb-1.5">
+                    <div className="flex items-center gap-1 text-sm font-semibold text-emerald-300 mb-1.5">
                       <MapPin size={11} />
                       <span>Verified Locations on Google Maps:</span>
                     </div>
@@ -369,7 +437,7 @@ export const GeminiChatbotModal: React.FC<Props> = ({
                           target="_blank"
                           rel="noopener noreferrer"
                           title={mp.snippet || mp.title}
-                          className="flex items-center gap-1 rounded-md bg-slate-900/90 border border-emerald-500/40 px-2 py-0.5 text-[10px] text-emerald-200 hover:text-white hover:border-emerald-400 transition"
+                          className="flex items-center gap-1 rounded-md bg-slate-900/90 border border-emerald-500/40 px-2 py-0.5 text-sm text-emerald-200 hover:text-white hover:border-emerald-400 transition"
                         >
                           <MapPin size={9} className="text-emerald-400 shrink-0" />
                           <span className="truncate max-w-[180px]">{mp.title}</span>
@@ -382,13 +450,13 @@ export const GeminiChatbotModal: React.FC<Props> = ({
               </div>
 
               {m.role === 'user' && (
-                <span className="text-[9px] text-slate-500 mt-1 mr-1">{m.timestamp}</span>
+                <span className="text-sm text-slate-500 mt-1 mr-1">{m.timestamp}</span>
               )}
             </div>
           ))}
 
           {loading && (
-            <div className="flex items-center gap-2 rounded-xl bg-slate-800/70 border border-slate-700 p-3 max-w-[70%] text-slate-300 text-xs">
+            <div className="flex items-center gap-2 rounded-xl bg-slate-800/70 border border-slate-700 p-3 max-w-[70%] text-slate-300 text-sm">
               <RefreshCw size={13} className="animate-spin text-purple-400" />
               <span>Crafting your look...</span>
             </div>
@@ -400,7 +468,7 @@ export const GeminiChatbotModal: React.FC<Props> = ({
         {/* Input Bar with Multi-Image Support */}
         <form onSubmit={handleSend} className="border-t border-slate-800 bg-slate-950/90 p-3 space-y-2">
           {uploadError && (
-            <div className="flex items-center justify-between rounded-lg border border-rose-500/40 bg-rose-950/40 px-3 py-1.5 text-[11px] text-rose-200">
+            <div className="flex items-center justify-between rounded-lg border border-rose-500/40 bg-rose-950/40 px-3 py-1.5 text-sm text-rose-200">
               <span>{uploadError}</span>
               <button type="button" onClick={() => setUploadError(null)} className="ml-2 text-rose-300 hover:text-white">
                 <X size={12} />
@@ -434,7 +502,7 @@ export const GeminiChatbotModal: React.FC<Props> = ({
                   </button>
                 </div>
               ))}
-              <span className="text-[10px] text-slate-400">
+              <span className="text-sm text-slate-400">
                 {attachedImages.length}/{MAX_CHAT_IMAGES} photos
               </span>
             </div>
@@ -479,12 +547,12 @@ export const GeminiChatbotModal: React.FC<Props> = ({
               maxLength={MAX_CHAT_MESSAGE_LENGTH}
               placeholder={
                 role === 'trends'
-                  ? 'Ask about trends, upload 1–4 photos to compare, or ask bazaar prices...'
+                  ? 'Ask what is popular right now, upload 1–4 photos, or ask market prices...'
                   : role === 'places'
-                  ? 'Ask for best boutiques, tailors or markets near you...'
+                  ? 'Ask for good clothing shops, tailors, or markets near you...'
                   : role === 'architect'
-                  ? 'Ask about bespoke cuts, kalidar flare, or fabric pairings...'
-                  : 'Quick styling question or attach photos...'
+                  ? 'Ask about simple cuts, cloth choices, or matching colors...'
+                  : 'Ask any quick clothing or grooming question...'
               }
               className="flex-1 bg-transparent text-sm text-white placeholder:text-slate-500 outline-none"
             />

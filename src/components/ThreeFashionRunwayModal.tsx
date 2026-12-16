@@ -5,9 +5,10 @@ import { FashionStudio } from './studio3d/FashionStudio';
 interface Props {
   isOpen: boolean;
   onClose: () => void;
-  gender: Gender;
-  stylePreference: StylePreference;
+  gender: Gender | null;
+  stylePreference: StylePreference | null;
   activeColorHex?: string;
+  secondaryColorHex?: string;
   lookTitle?: string;
   garmentHint?: string;
   fabricHint?: string;
@@ -19,6 +20,7 @@ export const ThreeFashionRunwayModal: React.FC<Props> = ({
   gender,
   stylePreference,
   activeColorHex,
+  secondaryColorHex,
   lookTitle,
   garmentHint,
   fabricHint,
@@ -30,6 +32,7 @@ export const ThreeFashionRunwayModal: React.FC<Props> = ({
       initialGender={gender}
       stylePreference={stylePreference}
       activeColorHex={activeColorHex}
+      secondaryColorHex={secondaryColorHex}
       lookTitle={lookTitle}
       garmentHint={garmentHint}
       fabricHint={fabricHint}

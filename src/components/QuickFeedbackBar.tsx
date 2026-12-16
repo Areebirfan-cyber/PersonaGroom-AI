@@ -30,7 +30,19 @@ export const QuickFeedbackBar: React.FC<QuickFeedbackBarProps> = ({
     Boolean(initialSentiment || initialCorrection)
   );
 
-  const isUrdu = language === 'ur';
+  const isUrdu = [
+    'ur',
+    'punjabi',
+    'sindhi',
+    'pashto',
+    'balochi',
+    'saraiki',
+    'hindko',
+    'kashmiri',
+    'brahui',
+    'shina',
+    'balti',
+  ].includes(language);
 
   const commitFeedback = (nextSentiment: 'up' | 'down' | null, nextCorrection: string) => {
     setSentiment(nextSentiment);
@@ -58,21 +70,21 @@ export const QuickFeedbackBar: React.FC<QuickFeedbackBarProps> = ({
     <form
       onSubmit={handleFormSubmit}
       dir={isUrdu ? 'rtl' : 'ltr'}
-      className="mt-2 liquid-glass-subcard rounded-xl border px-3 py-2 flex flex-col sm:flex-row sm:items-center gap-2 transition"
+      className="mt-2.5 liquid-glass-subcard rounded-xl border px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center gap-2.5 transition"
     >
-      <div className="flex items-center gap-1.5 shrink-0">
+      <div className="flex items-center gap-2 shrink-0">
         <button
           type="button"
           onClick={() => handleThumbClick('up')}
           aria-label="Thumbs up"
           title="Helpful / Like this style"
-          className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition cursor-pointer ${
+          className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-medium transition cursor-pointer ${
             sentiment === 'up'
-              ? 'border-emerald-500/60 bg-emerald-500/20 text-emerald-600 dark:text-emerald-300'
-              : 'border-border bg-secondary/60 text-muted-foreground hover:text-foreground hover:border-primary/40'
+              ? 'border-emerald-500/60 bg-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+              : 'border-border bg-secondary/60 text-foreground hover:border-primary/40'
           }`}
         >
-          <ThumbsUp size={13} strokeWidth={1.75} />
+          <ThumbsUp size={15} strokeWidth={1.75} />
           <span>Helpful</span>
         </button>
 
@@ -81,18 +93,18 @@ export const QuickFeedbackBar: React.FC<QuickFeedbackBarProps> = ({
           onClick={() => handleThumbClick('down')}
           aria-label="Thumbs down"
           title="Needs adjustment"
-          className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition cursor-pointer ${
+          className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-medium transition cursor-pointer ${
             sentiment === 'down'
-              ? 'border-rose-500/60 bg-rose-500/20 text-rose-600 dark:text-rose-300'
-              : 'border-border bg-secondary/60 text-muted-foreground hover:text-foreground hover:border-primary/40'
+              ? 'border-rose-500/60 bg-rose-500/20 text-rose-700 dark:text-rose-300'
+              : 'border-border bg-secondary/60 text-foreground hover:border-primary/40'
           }`}
         >
-          <ThumbsDown size={13} strokeWidth={1.75} />
+          <ThumbsDown size={15} strokeWidth={1.75} />
           <span>Adjust</span>
         </button>
       </div>
 
-      <div className="flex flex-1 items-center gap-1.5 min-w-0">
+      <div className="flex flex-1 items-center gap-2 min-w-0">
         <input
           type="text"
           value={correction}
@@ -103,18 +115,18 @@ export const QuickFeedbackBar: React.FC<QuickFeedbackBarProps> = ({
           placeholder={
             language === 'hi'
               ? 'आपको क्या पसंद आया या क्या बदलवाना चाहेंगे?'
-              : language === 'ur'
+              : isUrdu
               ? 'آپ کو کیا پسند آیا یا کیا تبدیلی چاہیں گے؟'
               : 'What did you like or want changed?'
           }
-          className="w-full min-w-0 rounded-full border border-border bg-card/80 px-3 py-1 text-xs text-foreground placeholder:text-muted-foreground/75 focus:border-primary/60 focus:outline-none"
+          className="w-full min-w-0 rounded-full border border-border bg-card/85 px-3.5 py-1.5 text-sm text-foreground placeholder:text-muted-foreground/75 focus:border-primary/60 focus:outline-none"
         />
         <button
           type="submit"
           disabled={!correction.trim() && !sentiment}
-          className="shrink-0 inline-flex items-center gap-1 rounded-full border border-primary/40 bg-primary/15 px-3 py-1 text-[11px] font-semibold text-primary hover:bg-primary/25 transition disabled:opacity-40 cursor-pointer"
+          className="shrink-0 inline-flex items-center gap-1.5 rounded-full border border-primary/40 bg-primary/15 px-3.5 py-1.5 text-sm font-semibold text-primary hover:bg-primary/25 transition disabled:opacity-40 cursor-pointer"
         >
-          {savedNotice ? <Check size={11} /> : <Sparkles size={11} />}
+          {savedNotice ? <Check size={14} /> : <Sparkles size={14} />}
           <span>{savedNotice ? 'Saved' : 'Remember'}</span>
         </button>
       </div>

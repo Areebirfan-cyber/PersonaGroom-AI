@@ -1,73 +1,110 @@
 import React, { useState } from 'react';
-import { Palette } from 'lucide-react';
 import { COLOR_PRESETS, MANNEQUIN_TONE_PRESETS } from './types';
 
 interface ColorSelectorProps {
   upperColor: string;
   lowerColor: string;
+  shoeColor: string;
+  accessoryColor: string;
   mannequinToneHex: string;
   hasSeparateBottom: boolean;
   onChangeUpper: (hex: string) => void;
   onChangeLower: (hex: string) => void;
+  onChangeShoeColor: (hex: string) => void;
+  onChangeAccessoryColor: (hex: string) => void;
   onChangeMannequinTone: (hex: string) => void;
 }
 
 export const ColorSelector: React.FC<ColorSelectorProps> = ({
   upperColor,
   lowerColor,
+  shoeColor,
+  accessoryColor,
   mannequinToneHex,
   hasSeparateBottom,
   onChangeUpper,
   onChangeLower,
+  onChangeShoeColor,
+  onChangeAccessoryColor,
   onChangeMannequinTone,
 }) => {
-  const [targetLayer, setTargetLayer] = useState<'upper' | 'lower'>('upper');
-  const activeHex = targetLayer === 'upper' ? upperColor : lowerColor;
+  const [targetLayer, setTargetLayer] = useState<'upper' | 'lower' | 'shoes' | 'accessory'>('upper');
+  const effectiveLayer = !hasSeparateBottom && targetLayer === 'lower' ? 'upper' : targetLayer;
+  const activeHex =
+    effectiveLayer === 'upper'
+      ? upperColor
+      : effectiveLayer === 'lower'
+      ? lowerColor
+      : effectiveLayer === 'shoes'
+      ? shoeColor
+      : accessoryColor;
+
   const applyColor = (hex: string) => {
-    if (targetLayer === 'upper') {
+    if (effectiveLayer === 'upper') {
       onChangeUpper(hex);
-    } else {
+    } else if (effectiveLayer === 'lower') {
       onChangeLower(hex);
+    } else if (effectiveLayer === 'shoes') {
+      onChangeShoeColor(hex);
+    } else {
+      onChangeAccessoryColor(hex);
     }
   };
 
   return (
     <div className="space-y-3">
-      <div className="flex items-center justify-between gap-2">
-        <span className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-zinc-300">
-          <Palette size={13} className="text-purple-400" />
-          <span>Colorway</span>
-        </span>
-
-        {hasSeparateBottom && (
-          <div className="inline-flex rounded-lg border border-zinc-800 bg-zinc-900 p-0.5">
-            <button
-              type="button"
-              onClick={() => setTargetLayer('upper')}
-              className={`rounded-md px-2 py-0.5 text-[11px] font-semibold transition cursor-pointer ${
-                targetLayer === 'upper'
-                  ? 'bg-purple-600 text-white'
-                  : 'text-zinc-400 hover:text-white'
-              }`}
-            >
-              Main
-            </button>
-            <button
-              type="button"
-              onClick={() => setTargetLayer('lower')}
-              className={`rounded-md px-2 py-0.5 text-[11px] font-semibold transition cursor-pointer ${
-                targetLayer === 'lower'
-                  ? 'bg-purple-600 text-white'
-                  : 'text-zinc-400 hover:text-white'
-              }`}
-            >
-              Lower / Trim
-            </button>
-          </div>
-        )}
+      {/* 4 Bilingual Target Pills */}
+      <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-zinc-800 bg-zinc-950/70 p-1">
+        <button
+          type="button"
+          onClick={() => setTargetLayer('upper')}
+          className={`rounded-lg px-2 py-1.5 text-xs font-semibold transition cursor-pointer ${
+            effectiveLayer === 'upper'
+              ? 'bg-purple-600 text-[#F9FAFB] shadow-sm'
+              : 'text-zinc-300 hover:bg-zinc-900 hover:text-white'
+          }`}
+        >
+          Top | قمیض
+        </button>
+        <button
+          type="button"
+          disabled={!hasSeparateBottom}
+          onClick={() => setTargetLayer('lower')}
+          className={`rounded-lg px-2 py-1.5 text-xs font-semibold transition ${
+            !hasSeparateBottom
+              ? 'text-zinc-600 cursor-not-allowed'
+              : effectiveLayer === 'lower'
+              ? 'bg-purple-600 text-[#F9FAFB] shadow-sm cursor-pointer'
+              : 'text-zinc-300 hover:bg-zinc-900 hover:text-white cursor-pointer'
+          }`}
+        >
+          Bottom | شلوار/پینٹ
+        </button>
+        <button
+          type="button"
+          onClick={() => setTargetLayer('shoes')}
+          className={`rounded-lg px-2 py-1.5 text-xs font-semibold transition cursor-pointer ${
+            effectiveLayer === 'shoes'
+              ? 'bg-purple-600 text-[#F9FAFB] shadow-sm'
+              : 'text-zinc-300 hover:bg-zinc-900 hover:text-white'
+          }`}
+        >
+          Shoes | جوتے
+        </button>
+        <button
+          type="button"
+          onClick={() => setTargetLayer('accessory')}
+          className={`rounded-lg px-2 py-1.5 text-xs font-semibold transition cursor-pointer ${
+            effectiveLayer === 'accessory'
+              ? 'bg-purple-600 text-[#F9FAFB] shadow-sm'
+              : 'text-zinc-300 hover:bg-zinc-900 hover:text-white'
+          }`}
+        >
+          Accessory | لوازمات
+        </button>
       </div>
 
-      {/* 12 Requested Color Presets */}
+      {/* 12 Color Swatches */}
       <div className="grid grid-cols-6 gap-2">
         {COLOR_PRESETS.map((preset) => {
           const isSelected = activeHex.toLowerCase() === preset.hex.toLowerCase();
@@ -79,7 +116,7 @@ export const ColorSelector: React.FC<ColorSelectorProps> = ({
               title={preset.name}
               aria-label={preset.name}
               style={{ backgroundColor: preset.hex }}
-              className={`h-8 w-full rounded-lg border-2 transition cursor-pointer ${
+              className={`h-7 w-full rounded-lg border-2 transition cursor-pointer ${
                 isSelected
                   ? 'border-white ring-2 ring-purple-500 scale-105 shadow-md'
                   : 'border-zinc-700 hover:border-zinc-400'
@@ -90,10 +127,10 @@ export const ColorSelector: React.FC<ColorSelectorProps> = ({
       </div>
 
       {/* Custom Color Picker + Hex Field */}
-      <div className="flex items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-900/70 px-2.5 py-2">
-        <span className="text-xs font-medium text-zinc-400">Custom Color</span>
+      <div className="flex items-center justify-between gap-2 rounded-xl border border-zinc-800 bg-zinc-950/70 px-3 py-1.5">
+        <span className="text-xs font-medium text-zinc-300">Custom | خاص رنگ</span>
         <div className="flex items-center gap-2">
-          <label className="relative flex h-7 w-7 cursor-pointer items-center justify-center overflow-hidden rounded-lg border border-zinc-700 bg-black">
+          <label className="relative flex h-6 w-6 cursor-pointer items-center justify-center overflow-hidden rounded-lg border border-zinc-700 bg-black">
             <input
               type="color"
               value={/^#[0-9a-f]{6}$/i.test(activeHex) ? activeHex : '#14171f'}
@@ -102,7 +139,7 @@ export const ColorSelector: React.FC<ColorSelectorProps> = ({
               aria-label="Custom Color Picker"
             />
             <span
-              className="h-4 w-4 rounded-sm border border-white/30"
+              className="h-3.5 w-3.5 rounded-sm border border-white/30"
               style={{ backgroundColor: activeHex }}
             />
           </label>
@@ -120,8 +157,8 @@ export const ColorSelector: React.FC<ColorSelectorProps> = ({
       </div>
 
       {/* Human Skin Tone */}
-      <div className="flex items-center justify-between gap-2 pt-1">
-        <span className="text-[11px] font-medium text-zinc-400">Skin Tone</span>
+      <div className="flex items-center justify-between gap-2 pt-0.5">
+        <span className="text-xs font-medium text-zinc-300">Skin | رنگت</span>
         <div className="flex items-center gap-1.5">
           {MANNEQUIN_TONE_PRESETS.map((tone) => (
             <button
@@ -142,3 +179,4 @@ export const ColorSelector: React.FC<ColorSelectorProps> = ({
     </div>
   );
 };
+

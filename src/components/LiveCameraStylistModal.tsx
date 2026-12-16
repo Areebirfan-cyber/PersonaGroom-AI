@@ -49,7 +49,7 @@ export const LiveCameraStylistModal: React.FC<Props> = ({
   onAnalyzePhoto,
   onTryOnPhoto,
 }) => {
-  const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
+  const [facingMode, setFacingMode] = useState<'environment' | 'user'>('user');
   const [status, setStatus] = useState<CameraStatus>('idle');
   const [errorKind, setErrorKind] = useState<CameraErrorKind | null>(null);
   const [errorMessage, setErrorMessage] = useState<string>('');
@@ -130,17 +130,17 @@ export const LiveCameraStylistModal: React.FC<Props> = ({
       const candidateConstraints: MediaStreamConstraints[] = [
         {
           video: {
-            facingMode: { exact: requestedFacing },
-            width: { ideal: 1280 },
-            height: { ideal: 1700 },
+            facingMode: requestedFacing === 'user' ? 'user' : { exact: 'environment' },
+            width: { ideal: 1024 },
+            height: { ideal: 1365 },
           },
           audio: false,
         },
         {
           video: {
             facingMode: { ideal: requestedFacing },
-            width: { ideal: 1280 },
-            height: { ideal: 1700 },
+            width: { ideal: 1024 },
+            height: { ideal: 1365 },
           },
           audio: false,
         },
@@ -279,45 +279,89 @@ export const LiveCameraStylistModal: React.FC<Props> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
 
+  const compressDataUrlToJpeg800 = useCallback((rawUrl: string): Promise<string> => {
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const scale = img.width > 800 ? 800 / img.width : 1;
+          const targetW = Math.max(1, Math.round(img.width * scale));
+          const targetH = Math.max(1, Math.round(img.height * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = targetW;
+          canvas.height = targetH;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) {
+            resolve(rawUrl);
+            return;
+          }
+          ctx.drawImage(img, 0, 0, targetW, targetH);
+          resolve(canvas.toDataURL('image/jpeg', 0.7));
+        } catch {
+          resolve(rawUrl);
+        } finally {
+          img.onload = null;
+          img.onerror = null;
+          img.src = '';
+        }
+      };
+      img.onerror = () => {
+        img.onload = null;
+        img.onerror = null;
+        img.src = '';
+        resolve(rawUrl);
+      };
+      img.src = rawUrl;
+    });
+  }, []);
+
   const executeCapture = useCallback(() => {
-    const videoEl = videoRef.current;
-    if (!videoEl || videoEl.videoWidth === 0 || videoEl.videoHeight === 0) {
+    try {
+      const videoEl = videoRef.current;
+      if (!videoEl || videoEl.videoWidth === 0 || videoEl.videoHeight === 0) {
+        setErrorKind('unknown');
+        setErrorMessage('Camera frame is not ready yet. Please wait a moment and try again.');
+        return;
+      }
+
+      const rawW = videoEl.videoWidth;
+      const rawH = videoEl.videoHeight;
+      const scale = rawW > 800 ? 800 / rawW : 1;
+      const targetW = Math.max(1, Math.round(rawW * scale));
+      const targetH = Math.max(1, Math.round(rawH * scale));
+
+      const canvas = document.createElement('canvas');
+      canvas.width = targetW;
+      canvas.height = targetH;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        setErrorKind('unknown');
+        setErrorMessage('Unable to capture video frame on this browser. Please upload a photo from gallery instead.');
+        return;
+      }
+
+      // Match the live mirrored preview when using front camera
+      if (facingMode === 'user') {
+        ctx.translate(targetW, 0);
+        ctx.scale(-1, 1);
+      }
+
+      ctx.drawImage(videoEl, 0, 0, targetW, targetH);
+
+      const jpegDataUrl = canvas.toDataURL('image/jpeg', 0.7);
+      triggerHaptic('outfitReady');
+
+      stopCameraStream();
+      setCapturedDataUrl(null);
+      onAnalyzePhoto(jpegDataUrl);
+      onClose();
+    } catch {
+      stopCameraStream();
+      setStatus('error');
       setErrorKind('unknown');
-      setErrorMessage('Camera frame is not ready yet. Please wait a moment and try again.');
-      return;
+      setErrorMessage('Unable to process camera capture. Please upload a photo from your gallery instead.');
     }
-
-    const rawW = videoEl.videoWidth;
-    const rawH = videoEl.videoHeight;
-    const maxDim = 1280;
-    const scale = Math.min(1, maxDim / Math.max(rawW, rawH));
-    const targetW = Math.max(1, Math.round(rawW * scale));
-    const targetH = Math.max(1, Math.round(rawH * scale));
-
-    const canvas = document.createElement('canvas');
-    canvas.width = targetW;
-    canvas.height = targetH;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-
-    // Mirror captured frame cleanly if front selfie mirror is active
-    if (facingMode === 'user') {
-      ctx.translate(targetW, 0);
-      ctx.scale(-1, 1);
-    }
-
-    ctx.drawImage(videoEl, 0, 0, targetW, targetH);
-
-    const jpegDataUrl = canvas.toDataURL('image/jpeg', 0.9);
-    setFlashActive(true);
-    window.setTimeout(() => setFlashActive(false), 180);
-    triggerHaptic('imageReady');
-
-    setCapturedDataUrl(jpegDataUrl);
-    setCaptureDimensions({ w: targetW, h: targetH });
-    stopCameraStream();
-    setStatus('preview');
-  }, [facingMode, stopCameraStream]);
+  }, [facingMode, onAnalyzePhoto, onClose, stopCameraStream]);
 
   const handleCaptureClick = () => {
     if (status !== 'live') return;
@@ -367,19 +411,26 @@ export const LiveCameraStylistModal: React.FC<Props> = ({
 
   const handleFallbackUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
-    if (files && files.length > 0) {
-      const { attachments, errors } = await processImageFiles(files, 0, true);
-      if (attachments.length > 0) {
-        stopCameraStream();
-        setCapturedDataUrl(attachments[0].dataUrl);
-        setCaptureDimensions(null);
-        setErrorKind(null);
-        setErrorMessage('');
-        setStatus('preview');
-      } else if (errors.length > 0) {
-        setErrorKind('unknown');
-        setErrorMessage(errors[0]);
+    try {
+      if (files && files.length > 0) {
+        const { attachments, errors } = await processImageFiles(files, 0, true);
+        if (attachments.length > 0) {
+          const compressed = await compressDataUrlToJpeg800(attachments[0].dataUrl);
+          stopCameraStream();
+          setCapturedDataUrl(null);
+          setErrorKind(null);
+          setErrorMessage('');
+          triggerHaptic('outfitReady');
+          onAnalyzePhoto(compressed);
+          onClose();
+        } else if (errors.length > 0) {
+          setErrorKind('unknown');
+          setErrorMessage(errors[0]);
+        }
       }
+    } catch {
+      setErrorKind('unknown');
+      setErrorMessage('Unable to read that photo. Please try a JPG or PNG image.');
     }
     e.target.value = '';
   };
@@ -392,16 +443,39 @@ export const LiveCameraStylistModal: React.FC<Props> = ({
 
   if (!isOpen) return null;
 
-  const isUrdu = language === 'ur';
+  const isUrdu = [
+    'ur',
+    'punjabi',
+    'sindhi',
+    'pashto',
+    'balochi',
+    'saraiki',
+    'hindko',
+    'kashmiri',
+    'brahui',
+    'shina',
+    'balti',
+  ].includes(language);
+  const isBilingual = language === 'en_ur';
   const labels = {
-    title: isUrdu ? 'لائیو کیمرہ اسٹائلسٹ' : 'Live Camera Stylist',
+    title: isUrdu
+      ? 'لائیو اسٹائلسٹ کیمرہ'
+      : isBilingual
+      ? 'Live Camera | لائیو کیمرہ'
+      : 'Live Stylist Camera',
     subtitle: isUrdu
-      ? 'اپنے پورے لباس کی تصویر کھینچیں اور فوری AI فیشن تجزیہ حاصل کریں'
-      : 'Capture a full-outfit photo with your front or rear camera for instant AI styling feedback',
-    capture: isUrdu ? 'تصویر کھینچیں' : 'Capture Photo',
-    retake: isUrdu ? 'دوبارہ کھینچیں' : 'Retake',
-    analyze: isUrdu ? 'AI اسٹائلسٹ سے تجزیہ کروائیں' : 'Analyze Outfit with AI',
-    attach: isUrdu ? 'چیٹ میں شامل کریں' : 'Attach to Chat',
+      ? 'اپنے لباس اور انداز کا فوری AI اسٹائل و گرومنگ تجزیہ کروائیں'
+      : isBilingual
+      ? 'Instant AI outfit & grooming audit | فوری اسٹائل اور گرومنگ تجزیہ'
+      : 'Live preview for instant AI outfit, color, grooming & Darzi tailoring analysis',
+    capture: isUrdu
+      ? 'تصویر کھینچیں اور تجزیہ کروائیں'
+      : isBilingual
+      ? 'Capture & Analyze | تصویر کھینچیں'
+      : 'Capture & Analyze My Look',
+    retake: isUrdu ? 'دوبارہ کھینچیں' : isBilingual ? 'Retake | دوبارہ' : 'Retake',
+    analyze: isUrdu ? 'AI اسٹائلسٹ سے تجزیہ کروائیں' : isBilingual ? 'Analyze Look | تجزیہ کریں' : 'Analyze Outfit with AI',
+    attach: isUrdu ? 'چیٹ میں شامل کریں' : isBilingual ? 'Attach | شامل کریں' : 'Attach to Chat',
   };
 
   return (
@@ -409,44 +483,47 @@ export const LiveCameraStylistModal: React.FC<Props> = ({
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-2 sm:p-4 backdrop-blur-md"
       role="dialog"
       aria-modal="true"
-      aria-label="Live Camera Stylist"
+      aria-label="Live Stylist Camera"
+      onClick={handleCloseModal}
     >
-      <div className="liquid-glass-card animate-fade-in-up motion-reduce:animate-none relative flex max-h-[94dvh] sm:max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-border bg-card/95 text-foreground shadow-2xl">
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="liquid-glass-card animate-fade-in-up motion-reduce:animate-none relative flex max-h-[94dvh] sm:max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-border bg-card/95 text-foreground shadow-2xl"
+      >
         {/* Header */}
         <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3.5 sm:px-6 sm:py-4 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-primary/35 bg-primary/15 text-primary">
-              <Camera size={18} strokeWidth={1.75} />
+              <Camera size={20} strokeWidth={1.75} />
             </span>
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h2 className="font-display text-lg sm:text-xl font-bold tracking-tight text-foreground truncate">
+                <h2 className="font-display text-sm sm:text-sm font-bold tracking-tight text-foreground truncate">
                   {labels.title}
                 </h2>
-                <span className="hidden sm:inline-flex rounded-full border border-primary/30 bg-primary/12 px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-primary">
-                  {status === 'preview' ? 'Captured Preview' : facingMode === 'user' ? 'Front Mirror' : 'Rear Camera'}
+                <span className="hidden sm:inline-flex rounded-full border border-primary/30 bg-primary/12 px-3 py-0.5 text-sm font-semibold text-primary">
+                  {status === 'preview' ? 'Preview' : facingMode === 'user' ? 'Front Mirror' : 'Rear Camera'}
                 </span>
               </div>
-              <p className="text-xs text-muted-foreground truncate">{labels.subtitle}</p>
+              <p className="text-sm text-muted-foreground truncate">{labels.subtitle}</p>
             </div>
           </div>
 
           <button
             type="button"
             onClick={handleCloseModal}
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-border bg-secondary/70 text-muted-foreground hover:border-primary/45 hover:text-foreground transition cursor-pointer"
-            aria-label="Close Live Camera Stylist"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border bg-secondary/70 text-muted-foreground hover:border-primary/45 hover:text-foreground transition cursor-pointer"
+            aria-label="Close Live Stylist Camera"
           >
-            <X size={17} strokeWidth={1.75} />
+            <X size={18} strokeWidth={1.75} />
           </button>
         </div>
 
-        {/* Hidden native camera / file upload fallback */}
+        {/* Hidden gallery photo upload fallback */}
         <input
           ref={uploadInputRef}
           type="file"
           accept="image/jpeg,image/png,image/webp"
-          capture="environment"
           hidden
           onChange={handleFallbackUpload}
         />
@@ -455,7 +532,7 @@ export const LiveCameraStylistModal: React.FC<Props> = ({
         <div className="flex-1 min-h-0 overflow-y-auto p-3.5 sm:p-6 space-y-3.5">
           {/* Non-blocking Notice / Error Toast inside Live/Preview View */}
           {(cameraNotice || (errorMessage && status !== 'error')) && (
-            <div className="flex items-center justify-between gap-2 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2 text-xs font-medium text-amber-300">
+            <div className="flex items-center justify-between gap-2 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-sm font-medium text-amber-300">
               <span>{errorMessage || cameraNotice}</span>
               <button
                 type="button"
@@ -466,7 +543,7 @@ export const LiveCameraStylistModal: React.FC<Props> = ({
                 className="shrink-0 rounded-lg p-1 hover:bg-white/10 cursor-pointer"
                 aria-label="Dismiss notice"
               >
-                <X size={13} />
+                <X size={14} />
               </button>
             </div>
           )}
@@ -478,15 +555,15 @@ export const LiveCameraStylistModal: React.FC<Props> = ({
                   type="button"
                   onClick={handleFlipCamera}
                   disabled={status === 'requesting'}
-                  className="liquid-glass-pill inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-xs font-semibold text-foreground hover:border-primary/50 hover:text-primary disabled:opacity-45 cursor-pointer"
+                  className="liquid-glass-pill inline-flex items-center gap-1.5 rounded-full border border-border px-3.5 py-1.5 text-sm font-semibold text-foreground hover:border-primary/50 hover:text-primary disabled:opacity-45 cursor-pointer"
                   title={
                     videoDeviceCount > 1
                       ? 'Switch between Front and Rear cameras'
                       : 'Toggle Front / Rear camera preference'
                   }
                 >
-                  <SwitchCamera size={14} strokeWidth={1.75} />
-                  <span>{facingMode === 'environment' ? 'Use Front Camera' : 'Use Rear Camera'}</span>
+                  <SwitchCamera size={15} strokeWidth={1.75} />
+                  <span>{facingMode === 'environment' ? 'Front Camera' : 'Rear Camera'}</span>
                 </button>
 
                 <button
@@ -497,28 +574,28 @@ export const LiveCameraStylistModal: React.FC<Props> = ({
                     setTimerSeconds(next);
                     triggerHaptic('light');
                   }}
-                  className={`liquid-glass-pill inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold cursor-pointer ${
+                  className={`liquid-glass-pill inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm font-semibold cursor-pointer ${
                     timerSeconds > 0
                       ? 'border-primary/50 bg-primary/15 text-primary'
                       : 'border-border text-muted-foreground hover:text-foreground'
                   }`}
                   title="Self-timer for full-body stand or mirror shots"
                 >
-                  <Timer size={14} strokeWidth={1.75} />
+                  <Timer size={15} strokeWidth={1.75} />
                   <span>{timerSeconds === 0 ? 'Timer: Off' : `Timer: ${timerSeconds}s`}</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => setShowGuide((g) => !g)}
-                  className={`liquid-glass-pill inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold cursor-pointer ${
+                  className={`liquid-glass-pill inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm font-semibold cursor-pointer ${
                     showGuide
                       ? 'border-primary/50 bg-primary/15 text-primary'
                       : 'border-border text-muted-foreground hover:text-foreground'
                   }`}
                   title="Toggle full-outfit framing guide"
                 >
-                  <Grid3X3 size={14} strokeWidth={1.75} />
+                  <Grid3X3 size={15} strokeWidth={1.75} />
                   <span>Framing Guide</span>
                 </button>
               </div>
@@ -526,9 +603,9 @@ export const LiveCameraStylistModal: React.FC<Props> = ({
               <button
                 type="button"
                 onClick={() => uploadInputRef.current?.click()}
-                className="liquid-glass-pill inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-xs font-semibold text-muted-foreground hover:border-primary/45 hover:text-foreground cursor-pointer"
+                className="liquid-glass-pill inline-flex items-center gap-1.5 rounded-full border border-border px-3.5 py-1.5 text-sm font-semibold text-foreground hover:border-primary/45 hover:text-primary cursor-pointer"
               >
-                <Upload size={13} strokeWidth={1.75} />
+                <Upload size={15} strokeWidth={1.75} />
                 <span>Upload Photo</span>
               </button>
             </div>
@@ -550,7 +627,7 @@ export const LiveCameraStylistModal: React.FC<Props> = ({
             {/* Full-Outfit Framing Silhouette Guide Overlay */}
             {status === 'live' && showGuide && (
               <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-between p-4 sm:p-5">
-                <div className="flex w-full items-center justify-between text-[10px] font-semibold uppercase tracking-widest text-white/75">
+                <div className="flex w-full items-center justify-between text-sm font-semibold uppercase tracking-widest text-white/75">
                   <span className="rounded-full bg-black/50 px-2.5 py-0.5 backdrop-blur-sm border border-white/15">
                     Head &amp; Shoulders
                   </span>
@@ -566,8 +643,8 @@ export const LiveCameraStylistModal: React.FC<Props> = ({
                   <div className="absolute -bottom-px -right-px h-5 w-5 rounded-br-2xl border-b-2 border-r-2 border-primary" />
                 </div>
 
-                <span className="rounded-full bg-black/50 px-3 py-0.5 text-[10px] font-medium text-white/80 backdrop-blur-sm border border-white/15">
-                  Keep shoes &amp; full silhouette inside frame
+                <span className="rounded-full bg-black/50 px-3 py-0.5 text-sm font-medium text-white/80 backdrop-blur-sm border border-white/15">
+                  Keep shoes &amp; full outfit inside frame
                 </span>
               </div>
             )}
@@ -575,10 +652,10 @@ export const LiveCameraStylistModal: React.FC<Props> = ({
             {/* Self-Timer Countdown Overlay */}
             {countdown !== null && (
               <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center bg-black/35 backdrop-blur-[2px]">
-                <span className="flex h-20 w-20 items-center justify-center rounded-full border-2 border-primary bg-black/70 font-display text-4xl font-bold text-white shadow-xl">
+                <span className="flex h-20 w-20 items-center justify-center rounded-full border-2 border-primary bg-black/70 font-display text-sm font-bold text-white shadow-xl">
                   {countdown}
                 </span>
-                <span className="mt-2 text-xs font-semibold uppercase tracking-widest text-white/90">
+                <span className="mt-2 text-sm font-semibold uppercase tracking-widest text-white/90">
                   Hold Pose...
                 </span>
               </div>
@@ -595,7 +672,7 @@ export const LiveCameraStylistModal: React.FC<Props> = ({
                 </span>
                 <div className="space-y-1">
                   <p className="text-sm font-semibold">Starting Live Camera...</p>
-                  <p className="text-xs text-white/70 max-w-xs">
+                  <p className="text-sm text-white/80 max-w-xs">
                     Please allow camera permission when prompted by your browser.
                   </p>
                 </div>
@@ -618,24 +695,24 @@ export const LiveCameraStylistModal: React.FC<Props> = ({
                       ? 'Camera Busy'
                       : 'Camera Unavailable'}
                   </p>
-                  <p className="text-xs leading-relaxed text-white/75">{errorMessage}</p>
+                  <p className="text-sm leading-relaxed text-white/80">{errorMessage}</p>
                 </div>
                 <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                   <button
                     type="button"
                     onClick={() => startCamera(facingMode)}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-gradient-brand px-4 py-2 text-xs font-semibold text-primary-foreground shadow-sm transition hover:opacity-92 cursor-pointer"
+                    className="inline-flex items-center gap-1.5 rounded-full bg-gradient-brand px-4 py-2 text-sm font-semibold text-primary-foreground shadow-sm transition hover:opacity-92 cursor-pointer"
                   >
-                    <RefreshCw size={13} />
+                    <RefreshCw size={15} />
                     <span>Retry Camera</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => uploadInputRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-4 py-2 text-xs font-semibold text-white hover:bg-white/20 transition cursor-pointer"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-4 py-2 text-sm font-semibold text-white hover:bg-white/20 transition cursor-pointer"
                   >
-                    <Upload size={13} />
-                    <span>Upload Outfit Photo</span>
+                    <Upload size={15} />
+                    <span>Upload Photo from Gallery</span>
                   </button>
                 </div>
               </div>
@@ -650,7 +727,7 @@ export const LiveCameraStylistModal: React.FC<Props> = ({
                   className="h-full w-full object-contain"
                 />
                 {captureDimensions && (
-                  <span className="absolute bottom-3 left-3 rounded-full border border-white/20 bg-black/65 px-2.5 py-0.5 text-[10px] font-semibold text-white/85 backdrop-blur-sm tabular-nums">
+                  <span className="absolute bottom-3 left-3 rounded-full border border-white/20 bg-black/65 px-2.5 py-0.5 text-sm font-semibold text-white/90 backdrop-blur-sm tabular-nums">
                     {captureDimensions.w} × {captureDimensions.h}
                   </span>
                 )}
@@ -667,18 +744,18 @@ export const LiveCameraStylistModal: React.FC<Props> = ({
                 <button
                   type="button"
                   onClick={handleRetake}
-                  className="liquid-glass-pill inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-border px-4 py-2 text-xs font-semibold text-foreground hover:border-primary/50 hover:text-primary cursor-pointer"
+                  className="liquid-glass-pill inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-border px-4 py-2 text-sm font-semibold text-foreground hover:border-primary/50 hover:text-primary cursor-pointer"
                 >
-                  <RotateCcw size={14} strokeWidth={1.75} />
+                  <RotateCcw size={15} strokeWidth={1.75} />
                   <span>{labels.retake}</span>
                 </button>
 
                 <a
                   href={capturedDataUrl}
                   download={`personagroom-live-outfit-${Date.now()}.jpg`}
-                  className="liquid-glass-pill inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-border px-3.5 py-2 text-xs font-semibold text-muted-foreground hover:border-primary/45 hover:text-foreground"
+                  className="liquid-glass-pill inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-border px-4 py-2 text-sm font-semibold text-foreground hover:border-primary/45"
                 >
-                  <Download size={14} strokeWidth={1.75} />
+                  <Download size={15} strokeWidth={1.75} />
                   <span>Save Photo</span>
                 </a>
               </div>
@@ -691,9 +768,9 @@ export const LiveCameraStylistModal: React.FC<Props> = ({
                     onAttachPhoto(capturedDataUrl);
                     handleCloseModal();
                   }}
-                  className="liquid-glass-pill inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-border px-4 py-2 text-xs font-semibold text-foreground hover:border-primary/50 hover:text-primary cursor-pointer"
+                  className="liquid-glass-pill inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-border px-4 py-2 text-sm font-semibold text-foreground hover:border-primary/50 hover:text-primary cursor-pointer"
                 >
-                  <Check size={14} strokeWidth={1.75} />
+                  <Check size={15} strokeWidth={1.75} />
                   <span>{labels.attach}</span>
                 </button>
 
@@ -705,9 +782,9 @@ export const LiveCameraStylistModal: React.FC<Props> = ({
                       onTryOnPhoto(capturedDataUrl);
                       handleCloseModal();
                     }}
-                    className="liquid-glass-pill inline-flex min-h-[42px] items-center gap-1.5 rounded-full border border-primary/40 bg-primary/12 px-4 py-2 text-xs font-semibold text-primary hover:bg-primary/20 cursor-pointer"
+                    className="liquid-glass-pill inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-primary/40 bg-primary/12 px-4 py-2 text-sm font-semibold text-primary hover:bg-primary/20 cursor-pointer"
                   >
-                    <Shirt size={14} strokeWidth={1.75} />
+                    <Shirt size={15} strokeWidth={1.75} />
                     <span>Try On Outfits</span>
                   </button>
                 )}
@@ -719,26 +796,26 @@ export const LiveCameraStylistModal: React.FC<Props> = ({
                     onAnalyzePhoto(capturedDataUrl);
                     handleCloseModal();
                   }}
-                  className="inline-flex min-h-[42px] flex-1 sm:flex-none justify-center items-center gap-1.5 rounded-full bg-gradient-brand px-5 py-2 text-xs font-semibold text-primary-foreground shadow-sm transition hover:opacity-92 cursor-pointer"
+                  className="inline-flex min-h-[44px] flex-1 sm:flex-none justify-center items-center gap-1.5 rounded-full bg-gradient-brand px-5 py-2 text-sm font-semibold text-[#F9FAFB] shadow-sm transition hover:opacity-92 cursor-pointer"
                 >
-                  <Sparkles size={14} strokeWidth={1.75} />
+                  <Sparkles size={16} strokeWidth={1.75} />
                   <span>{labels.analyze}</span>
                 </button>
               </div>
             </div>
           ) : (
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
-              <p className="text-[11px] text-muted-foreground">
+              <p className="text-sm text-muted-foreground">
                 {status === 'live'
-                  ? 'Stand in good lighting so your full outfit silhouette and colors are clear.'
-                  : 'Use live mobile/desktop camera or upload an existing outfit photo.'}
+                  ? 'Stand in good lighting so your outfit and colors are clear.'
+                  : 'Use live camera or upload an existing outfit photo.'}
               </p>
 
               <div className="flex items-center gap-2 sm:ml-auto">
                 <button
                   type="button"
                   onClick={handleCloseModal}
-                  className="liquid-glass-pill inline-flex min-h-[44px] items-center rounded-full border border-border px-4 py-2 text-xs font-semibold text-muted-foreground hover:text-foreground cursor-pointer"
+                  className="liquid-glass-pill inline-flex min-h-[44px] items-center rounded-full border border-border px-4 py-2 text-sm font-semibold text-foreground hover:border-primary/40 cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -747,9 +824,9 @@ export const LiveCameraStylistModal: React.FC<Props> = ({
                   type="button"
                   onClick={handleCaptureClick}
                   disabled={status !== 'live'}
-                  className="inline-flex min-h-[44px] flex-1 sm:flex-none justify-center items-center gap-2 rounded-full bg-gradient-brand px-5 py-2 text-xs font-semibold text-primary-foreground shadow-md transition hover:opacity-92 disabled:opacity-40 cursor-pointer"
+                  className="inline-flex min-h-[44px] flex-1 sm:flex-none justify-center items-center gap-2 rounded-full bg-gradient-brand px-5 py-2 text-sm font-semibold text-[#F9FAFB] shadow-md transition hover:opacity-92 disabled:opacity-40 cursor-pointer"
                 >
-                  <Camera size={15} strokeWidth={1.75} />
+                  <Sparkles size={16} strokeWidth={1.75} />
                   <span>{countdown !== null ? `Cancel Timer (${countdown}s)` : labels.capture}</span>
                 </button>
               </div>

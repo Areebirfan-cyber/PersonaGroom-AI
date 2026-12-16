@@ -46,13 +46,13 @@ export const StylistMemoryModal: React.FC<StylistMemoryModalProps> = ({
               <Brain size={24} />
             </div>
             <div>
-              <h2 className="font-display text-xl font-bold text-foreground flex items-center gap-2">
+              <h2 className="font-display text-sm font-bold text-foreground flex items-center gap-2">
                 <span>{t.stylistMemoryTitle}</span>
-                <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-[11px] font-semibold text-primary">
+                <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-sm font-semibold text-primary">
                   Active Learning Engine
                 </span>
               </h2>
-              <p className="text-xs text-muted-foreground mt-0.5">
+              <p className="text-sm text-muted-foreground mt-0.5">
                 {t.stylistMemorySubtitle}
               </p>
             </div>
@@ -70,20 +70,20 @@ export const StylistMemoryModal: React.FC<StylistMemoryModalProps> = ({
         {/* Analytics & Satisfaction Stats Banner */}
         <div className="my-5 grid grid-cols-1 sm:grid-cols-3 gap-3">
           <div className="rounded-xl border border-border bg-secondary/30 p-3.5 flex flex-col items-center justify-center text-center">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+            <span className="text-sm font-bold uppercase tracking-wider text-muted-foreground">
               {t.totalRatedLooks}
             </span>
-            <span className="mt-1 font-display text-2xl font-bold text-foreground">
+            <span className="mt-1 font-display text-sm font-bold text-foreground">
               {profile.totalRatings}
             </span>
-            <span className="text-[10px] text-muted-foreground">Recorded Consultations</span>
+            <span className="text-sm text-muted-foreground">Recorded Consultations</span>
           </div>
 
           <div className="rounded-xl border border-border bg-secondary/30 p-3.5 flex flex-col items-center justify-center text-center">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+            <span className="text-sm font-bold uppercase tracking-wider text-muted-foreground">
               {t.satisfactionRate}
             </span>
-            <span className="mt-1 font-display text-2xl font-bold text-emerald-600 dark:text-emerald-400">
+            <span className="mt-1 font-display text-sm font-bold text-emerald-600 dark:text-emerald-400">
               {profile.totalRatings > 0 ? `${profile.satisfactionRate}%` : 'N/A'}
             </span>
             <div className="mt-1 w-full bg-border rounded-full h-1.5 overflow-hidden">
@@ -95,15 +95,15 @@ export const StylistMemoryModal: React.FC<StylistMemoryModalProps> = ({
           </div>
 
           <div className="rounded-xl border border-border bg-secondary/30 p-3.5 flex flex-col items-center justify-center text-center">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+            <span className="text-sm font-bold uppercase tracking-wider text-muted-foreground">
               Average Rating
             </span>
-            <div className="mt-1 flex items-center gap-1 font-display text-2xl font-bold text-amber-500">
+            <div className="mt-1 flex items-center gap-1 font-display text-sm font-bold text-amber-500">
               <Star size={20} className="fill-amber-400 text-amber-400" />
               <span>{profile.totalRatings > 0 ? `${profile.averageScore}` : '0.0'}</span>
-              <span className="text-xs text-muted-foreground font-normal">/ 5.0</span>
+              <span className="text-sm text-muted-foreground font-normal">/ 5.0</span>
             </div>
-            <span className="text-[10px] text-muted-foreground">Quality Score</span>
+            <span className="text-sm text-muted-foreground">Quality Score</span>
           </div>
         </div>
 
@@ -112,7 +112,7 @@ export const StylistMemoryModal: React.FC<StylistMemoryModalProps> = ({
           <div className="rounded-xl border border-dashed border-border p-8 text-center my-4">
             <Award className="mx-auto h-10 w-10 text-muted-foreground/40 mb-2" />
             <h3 className="text-sm font-semibold text-foreground">No Rated Consultations Yet</h3>
-            <p className="text-xs text-muted-foreground mt-1 max-w-sm mx-auto">
+            <p className="text-sm text-muted-foreground mt-1 max-w-sm mx-auto">
               Rate any styling suggestion with 1 to 5 stars to train PersonaGroom AI. The agent will
               automatically learn your favorite fabrics, color preferences, and tailoring cuts.
             </p>
@@ -121,12 +121,12 @@ export const StylistMemoryModal: React.FC<StylistMemoryModalProps> = ({
           <div className="space-y-5">
             {/* What AI Learned About You */}
             <div className="rounded-xl border border-border bg-card p-4 shadow-xs">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-foreground mb-3 flex items-center gap-1.5">
+              <h3 className="text-sm font-bold uppercase tracking-wider text-foreground mb-3 flex items-center gap-1.5">
                 <Sparkles size={14} className="text-primary" />
                 <span>Learned Personal Styling Taste</span>
               </h3>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-sm">
                 {/* Praised Elements */}
                 <div className="rounded-lg bg-emerald-500/10 border border-emerald-500/20 p-3">
                   <div className="flex items-center gap-1.5 font-bold text-emerald-700 dark:text-emerald-400 mb-1.5">
@@ -134,7 +134,7 @@ export const StylistMemoryModal: React.FC<StylistMemoryModalProps> = ({
                     <span>Favored Elements & Preferences</span>
                   </div>
                   {profile.likedElements.length > 0 ? (
-                    <ul className="space-y-1 text-muted-foreground text-[11px]">
+                    <ul className="space-y-1 text-muted-foreground text-sm">
                       {profile.likedElements.map((item, idx) => (
                         <li key={idx} className="flex items-start gap-1.5">
                           <CheckCircle2 size={12} className="text-emerald-500 mt-0.5 shrink-0" />
@@ -143,7 +143,7 @@ export const StylistMemoryModal: React.FC<StylistMemoryModalProps> = ({
                       ))}
                     </ul>
                   ) : (
-                    <p className="text-[11px] text-muted-foreground italic">
+                    <p className="text-sm text-muted-foreground italic">
                       Give 4-5 stars on your favorite looks to add favored cuts & fabrics here.
                     </p>
                   )}
@@ -156,7 +156,7 @@ export const StylistMemoryModal: React.FC<StylistMemoryModalProps> = ({
                     <span>Avoidances & Critiques</span>
                   </div>
                   {profile.dislikedElements.length > 0 ? (
-                    <ul className="space-y-1 text-muted-foreground text-[11px]">
+                    <ul className="space-y-1 text-muted-foreground text-sm">
                       {profile.dislikedElements.map((item, idx) => (
                         <li key={idx} className="flex items-start gap-1.5">
                           <span className="text-rose-500 shrink-0 font-bold">•</span>
@@ -165,7 +165,7 @@ export const StylistMemoryModal: React.FC<StylistMemoryModalProps> = ({
                       ))}
                     </ul>
                   ) : (
-                    <p className="text-[11px] text-muted-foreground italic">
+                    <p className="text-sm text-muted-foreground italic">
                       Give 1-3 stars on outfits that don't suit you to teach the AI what to avoid.
                     </p>
                   )}
@@ -175,7 +175,7 @@ export const StylistMemoryModal: React.FC<StylistMemoryModalProps> = ({
               {/* Tag Breakdown */}
               {profile.topLikedTags.length > 0 && (
                 <div className="mt-3 pt-3 border-t border-border/50">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block mb-1.5">
+                  <span className="text-sm font-bold uppercase tracking-wider text-muted-foreground block mb-1.5">
                     Top Praise Themes:
                   </span>
                   <div className="flex flex-wrap gap-1.5">
@@ -184,11 +184,11 @@ export const StylistMemoryModal: React.FC<StylistMemoryModalProps> = ({
                       return (
                         <span
                           key={tag}
-                          className="inline-flex items-center gap-1.5 rounded-full bg-secondary border border-border px-2.5 py-0.5 text-xs text-foreground font-medium"
+                          className="inline-flex items-center gap-1.5 rounded-full bg-secondary border border-border px-2.5 py-0.5 text-sm text-foreground font-medium"
                         >
                           <StudioIcon name={config?.iconKey || 'sparkles'} size={12} className="text-primary" />
                           <span>{config?.label[language] || config?.label.en || tag}</span>
-                          <span className="text-[10px] text-primary font-bold">×{count}</span>
+                          <span className="text-sm text-primary font-bold">×{count}</span>
                         </span>
                       );
                     })}
@@ -199,14 +199,14 @@ export const StylistMemoryModal: React.FC<StylistMemoryModalProps> = ({
               {/* User Notes */}
               {profile.recentNotes.length > 0 && (
                 <div className="mt-3 pt-3 border-t border-border/50">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block mb-1.5">
+                  <span className="text-sm font-bold uppercase tracking-wider text-muted-foreground block mb-1.5">
                     Direct Stylist Instructions You Shared:
                   </span>
                   <div className="space-y-1">
                     {profile.recentNotes.map((note, idx) => (
                       <div
                         key={idx}
-                        className="rounded bg-secondary/40 px-2.5 py-1 text-[11px] text-foreground italic border-l-2 border-primary"
+                        className="rounded bg-secondary/40 px-2.5 py-1 text-sm text-foreground italic border-l-2 border-primary"
                       >
                         "{note}"
                       </div>
@@ -218,14 +218,14 @@ export const StylistMemoryModal: React.FC<StylistMemoryModalProps> = ({
 
             {/* Ratings History List */}
             <div>
-              <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-2">
+              <h3 className="text-sm font-bold uppercase tracking-wider text-muted-foreground mb-2">
                 Recent Rated Consultations ({ratings.length})
               </h3>
               <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
                 {ratings.slice().reverse().map((r) => (
                   <div
                     key={r.id}
-                    className="rounded-lg border border-border bg-secondary/20 p-2.5 text-xs flex flex-wrap items-center justify-between gap-2"
+                    className="rounded-lg border border-border bg-secondary/20 p-2.5 text-sm flex flex-wrap items-center justify-between gap-2"
                   >
                     <div className="space-y-0.5 max-w-[70%]">
                       <div className="flex items-center gap-1.5">
@@ -234,21 +234,21 @@ export const StylistMemoryModal: React.FC<StylistMemoryModalProps> = ({
                             <Star key={i} size={12} className="fill-amber-400 text-amber-400" />
                           ))}
                         </div>
-                        <span className="font-semibold text-foreground text-[11px]">
+                        <span className="font-semibold text-foreground text-sm">
                           {r.score}/5 · {r.stylePreference.toUpperCase()}
                         </span>
-                        <span className="text-[10px] text-muted-foreground">
+                        <span className="text-sm text-muted-foreground">
                           {new Date(r.createdAt).toLocaleDateString([], {
                             month: 'short',
                             day: 'numeric',
                           })}
                         </span>
                       </div>
-                      <p className="text-[11px] text-muted-foreground truncate">
+                      <p className="text-sm text-muted-foreground truncate">
                         {r.adviceHighlights.top}
                       </p>
                       {r.comment && (
-                        <p className="text-[10px] text-foreground italic">"{r.comment}"</p>
+                        <p className="text-sm text-foreground italic">"{r.comment}"</p>
                       )}
                     </div>
 
@@ -258,7 +258,7 @@ export const StylistMemoryModal: React.FC<StylistMemoryModalProps> = ({
                         return (
                           <span
                             key={tId}
-                            className="inline-flex items-center gap-1 rounded-full bg-secondary px-2 py-0.5 text-[10px] text-muted-foreground"
+                            className="inline-flex items-center gap-1 rounded-full bg-secondary px-2 py-0.5 text-sm text-muted-foreground"
                           >
                             <StudioIcon name={conf?.iconKey || 'sparkles'} size={10} className="text-primary" />
                             <span>{conf?.label[language] || tId}</span>
@@ -282,7 +282,7 @@ export const StylistMemoryModal: React.FC<StylistMemoryModalProps> = ({
                   onResetMemory();
                 }
               }}
-              className="flex items-center gap-1.5 text-xs text-rose-500 hover:text-rose-600 transition"
+              className="flex items-center gap-1.5 text-sm text-rose-500 hover:text-rose-600 transition"
             >
               <Trash2 size={13} />
               <span>{t.clearMemory}</span>
@@ -293,7 +293,7 @@ export const StylistMemoryModal: React.FC<StylistMemoryModalProps> = ({
 
           <button
             onClick={onClose}
-            className="rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground hover:bg-primary/90 transition shadow-xs"
+            className="rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground hover:bg-primary/90 transition shadow-xs"
           >
             Done
           </button>

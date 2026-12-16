@@ -22,15 +22,16 @@ export interface BruteForceLockoutState {
 }
 
 export const MAX_FAILED_LOGIN_ATTEMPTS = 5;
-export const LOCKOUT_DURATION_MS = 60_000;
+export const LOCKOUT_DURATION_MS = 15_000;
 
 const SESSION_LOGS_KEY = 'pg_auth_session_logs_v1';
-const SESSION_LOCKOUT_KEY = 'pg_auth_lockout_state_v1';
+const SESSION_LOCKOUT_MAP_KEY = 'pg_auth_lockout_by_email_v1';
 const MAX_SESSION_LOG_ENTRIES = 50;
 
-// In-memory session store (mirrored safely to sessionStorage so refresh within the same tab retains protection)
+type EmailLockoutRecord = { failedAttempts: number; lockoutUntil: number };
+
 let inMemoryAuthLogs: AuthLogEntry[] | null = null;
-let inMemoryLockout: { failedAttempts: number; lockoutUntil: number } | null = null;
+let inMemoryLockoutMap: Record<string, EmailLockoutRecord> | null = null;
 
 function maskIdentifier(raw?: string | null): string {
   const clean = sanitizeInput(raw || '', 254).toLowerCase();
@@ -43,6 +44,10 @@ function maskIdentifier(raw?: string | null): string {
     return `${prefix}***@${domain}`;
   }
   return clean.length <= 3 ? '***' : `${clean.slice(0, 2)}***`;
+}
+
+function normalizeEmailKey(email?: string | null): string {
+  return sanitizeInput(email || '', 254).toLowerCase() || '_default';
 }
 
 function hydrateLogsFromSession(): AuthLogEntry[] {
@@ -72,43 +77,56 @@ function persistLogs(logs: AuthLogEntry[]): void {
   }
 }
 
-function hydrateLockoutFromSession(): { failedAttempts: number; lockoutUntil: number } {
-  if (inMemoryLockout !== null) return inMemoryLockout;
+function hydrateLockoutMapFromSession(): Record<string, EmailLockoutRecord> {
+  if (inMemoryLockoutMap !== null) return inMemoryLockoutMap;
   try {
-    const raw = safeSessionGet(SESSION_LOCKOUT_KEY);
+    const raw = safeSessionGet(SESSION_LOCKOUT_MAP_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      inMemoryLockout = {
-        failedAttempts: Math.max(0, Number(parsed?.failedAttempts) || 0),
-        lockoutUntil: Math.max(0, Number(parsed?.lockoutUntil) || 0),
-      };
-      return inMemoryLockout;
+      if (parsed && typeof parsed === 'object') {
+        const cleanMap: Record<string, EmailLockoutRecord> = {};
+        for (const [key, val] of Object.entries(parsed)) {
+          const rec = val as EmailLockoutRecord;
+          cleanMap[key] = {
+            failedAttempts: Math.max(0, Number(rec?.failedAttempts) || 0),
+            lockoutUntil: Math.max(0, Number(rec?.lockoutUntil) || 0),
+          };
+        }
+        inMemoryLockoutMap = cleanMap;
+        return inMemoryLockoutMap;
+      }
     }
   } catch {
     // ignore malformed session lockout storage
   }
-  inMemoryLockout = { failedAttempts: 0, lockoutUntil: 0 };
-  return inMemoryLockout;
+  inMemoryLockoutMap = {};
+  return inMemoryLockoutMap;
 }
 
-function persistLockout(state: { failedAttempts: number; lockoutUntil: number }): void {
-  inMemoryLockout = state;
+function persistLockoutMap(map: Record<string, EmailLockoutRecord>): void {
+  inMemoryLockoutMap = map;
   try {
-    if (state.failedAttempts === 0 && state.lockoutUntil === 0) {
-      safeSessionRemove(SESSION_LOCKOUT_KEY);
+    if (Object.keys(map).length === 0) {
+      safeSessionRemove(SESSION_LOCKOUT_MAP_KEY);
     } else {
-      safeSessionSet(SESSION_LOCKOUT_KEY, JSON.stringify(state));
+      safeSessionSet(SESSION_LOCKOUT_MAP_KEY, JSON.stringify(map));
     }
   } catch {
     // ignore storage error
   }
 }
 
-function buildLockoutSnapshot(raw: { failedAttempts: number; lockoutUntil: number }): BruteForceLockoutState {
+function buildLockoutSnapshot(
+  emailKey: string,
+  map: Record<string, EmailLockoutRecord>
+): BruteForceLockoutState {
   const now = Date.now();
+  const raw = map[emailKey] || { failedAttempts: 0, lockoutUntil: 0 };
+
   if (raw.lockoutUntil > 0 && now >= raw.lockoutUntil) {
-    const reset = { failedAttempts: 0, lockoutUntil: 0 };
-    persistLockout(reset);
+    const nextMap = { ...map };
+    delete nextMap[emailKey];
+    persistLockoutMap(nextMap);
     return {
       failedAttempts: 0,
       maxAttempts: MAX_FAILED_LOGIN_ATTEMPTS,
@@ -117,6 +135,7 @@ function buildLockoutSnapshot(raw: { failedAttempts: number; lockoutUntil: numbe
       remainingSeconds: 0,
     };
   }
+
   const remainingSeconds = raw.lockoutUntil > now ? Math.ceil((raw.lockoutUntil - now) / 1000) : 0;
   return {
     failedAttempts: raw.failedAttempts,
@@ -127,19 +146,57 @@ function buildLockoutSnapshot(raw: { failedAttempts: number; lockoutUntil: numbe
   };
 }
 
+export function getEmailLockoutState(email?: string | null): BruteForceLockoutState {
+  const emailKey = normalizeEmailKey(email);
+  const map = hydrateLockoutMapFromSession();
+  return buildLockoutSnapshot(emailKey, map);
+}
+
 export function getBruteForceLockoutState(): BruteForceLockoutState {
-  const raw = hydrateLockoutFromSession();
-  return buildLockoutSnapshot(raw);
+  const map = hydrateLockoutMapFromSession();
+  const keys = Object.keys(map);
+  if (keys.length === 0) {
+    return {
+      failedAttempts: 0,
+      maxAttempts: MAX_FAILED_LOGIN_ATTEMPTS,
+      lockoutUntil: 0,
+      isLockedOut: false,
+      remainingSeconds: 0,
+    };
+  }
+  const latestKey = keys.sort(
+    (a, b) => (map[b]?.lockoutUntil || 0) - (map[a]?.lockoutUntil || 0)
+  )[0];
+  return buildLockoutSnapshot(latestKey, map);
 }
 
 export function getSessionAuthLogs(): AuthLogEntry[] {
   return [...hydrateLogsFromSession()];
 }
 
+export function clearEmailLockout(email?: string | null): BruteForceLockoutState {
+  const emailKey = normalizeEmailKey(email);
+  const nextMap = { ...hydrateLockoutMapFromSession() };
+  delete nextMap[emailKey];
+  persistLockoutMap(nextMap);
+  return {
+    failedAttempts: 0,
+    maxAttempts: MAX_FAILED_LOGIN_ATTEMPTS,
+    lockoutUntil: 0,
+    isLockedOut: false,
+    remainingSeconds: 0,
+  };
+}
+
 export function clearBruteForceLockout(): BruteForceLockoutState {
-  const reset = { failedAttempts: 0, lockoutUntil: 0 };
-  persistLockout(reset);
-  return buildLockoutSnapshot(reset);
+  persistLockoutMap({});
+  return {
+    failedAttempts: 0,
+    maxAttempts: MAX_FAILED_LOGIN_ATTEMPTS,
+    lockoutUntil: 0,
+    isLockedOut: false,
+    remainingSeconds: 0,
+  };
 }
 
 export function logAuthAttempt(params: {
@@ -149,6 +206,7 @@ export function logAuthAttempt(params: {
   reason?: string;
 }): { entry: AuthLogEntry; lockoutState: BruteForceLockoutState } {
   const nowMs = Date.now();
+  const emailKey = normalizeEmailKey(params.identifier);
   const entry: AuthLogEntry = {
     id: `authlog_${nowMs}_${Math.random().toString(36).slice(2, 7)}`,
     timestamp: new Date(nowMs).toISOString(),
@@ -160,17 +218,33 @@ export function logAuthAttempt(params: {
   };
 
   const logs = [...hydrateLogsFromSession(), entry];
+  const nextMap = { ...hydrateLockoutMapFromSession() };
+  let currentLock = nextMap[emailKey] || { failedAttempts: 0, lockoutUntil: 0 };
 
-  // Update brute-force protection state based on structured auth events
-  let currentLock = hydrateLockoutFromSession();
-  // Expire elapsed lockout before evaluating new attempt
   if (currentLock.lockoutUntil > 0 && nowMs >= currentLock.lockoutUntil) {
     currentLock = { failedAttempts: 0, lockoutUntil: 0 };
   }
 
-  if (params.outcome === 'success' && (params.method === 'email' || params.method === 'google')) {
-    currentLock = { failedAttempts: 0, lockoutUntil: 0 };
-  } else if (params.outcome === 'failure' && params.method === 'email') {
+  if (
+    params.outcome === 'success' &&
+    (params.method === 'email' || params.method === 'google' || params.method === 'password_reset')
+  ) {
+    delete nextMap[emailKey];
+    persistLogs(logs);
+    persistLockoutMap(nextMap);
+    return {
+      entry,
+      lockoutState: {
+        failedAttempts: 0,
+        maxAttempts: MAX_FAILED_LOGIN_ATTEMPTS,
+        lockoutUntil: 0,
+        isLockedOut: false,
+        remainingSeconds: 0,
+      },
+    };
+  }
+
+  if (params.outcome === 'failure' && params.method === 'email') {
     const nextFailed = currentLock.failedAttempts + 1;
     if (nextFailed >= MAX_FAILED_LOGIN_ATTEMPTS) {
       const lockoutUntil = nowMs + LOCKOUT_DURATION_MS;
@@ -182,18 +256,19 @@ export function logAuthAttempt(params: {
         method: 'email',
         outcome: 'lockout_triggered',
         identifierMasked: entry.identifierMasked,
-        reason: 'max_failed_attempts_exceeded_60s',
+        reason: 'max_failed_attempts_exceeded_15s',
       });
     } else {
       currentLock = { failedAttempts: nextFailed, lockoutUntil: 0 };
     }
+    nextMap[emailKey] = currentLock;
   }
 
   persistLogs(logs);
-  persistLockout(currentLock);
+  persistLockoutMap(nextMap);
 
   return {
     entry,
-    lockoutState: buildLockoutSnapshot(currentLock),
+    lockoutState: buildLockoutSnapshot(emailKey, nextMap),
   };
 }

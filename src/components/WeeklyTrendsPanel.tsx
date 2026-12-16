@@ -25,14 +25,14 @@ export interface WeeklyTrendsResponse {
   editorialInsights: string[];
   sources: Array<{ title: string; url: string }>;
   searchQueries?: string[];
-  season?: string;
+  season?: string | null;
   updatedAt?: string;
   fromCache?: boolean;
 }
 
 interface WeeklyTrendsPanelProps {
-  season: Season;
-  gender: Gender;
+  season: Season | null;
+  gender: Gender | null;
   onConsultTrend: (params: {
     category: 'wedding' | 'seasonal';
     trend: WeeklyTrendColor;
@@ -118,20 +118,20 @@ const CURATED_SEASONAL_COLORS: WeeklyTrendColor[] = [
   },
 ];
 
-function getCuratedTrendsPayload(season: Season): WeeklyTrendsResponse {
+function getCuratedTrendsPayload(season: Season | null): WeeklyTrendsResponse {
   const dateLabel = new Date().toLocaleDateString('en-US', {
     month: 'short',
     day: 'numeric',
     year: 'numeric',
   });
   return {
-    weekLabel: `${dateLabel} Couture Edit`,
-    headline: 'Pakistani couture pairs jewel heritage shades with crisp luminous neutrals.',
+    weekLabel: `${dateLabel} Style Picks`,
+    headline: 'Popular Pakistani wedding colors mix rich jewel shades with clean cream and white.',
     weddingColors: CURATED_WEDDING_COLORS,
     seasonalColors: CURATED_SEASONAL_COLORS,
     editorialInsights: [
-      'Clean matte textures with tonal resham and restrained antique gold borders define current Lahore & Karachi runways.',
-      'Tailored mandarin ban collars paired with crisp ankle-length trousers keep both festive and seasonal looks sharp.',
+      'Clean matte fabrics with matching threadwork and light antique gold borders are very popular right now.',
+      'Neat ban collars (stand-up collars) with comfortable ankle-length trousers keep both party and daily looks sharp.',
     ],
     sources: [],
     season,
@@ -139,7 +139,7 @@ function getCuratedTrendsPayload(season: Season): WeeklyTrendsResponse {
   };
 }
 
-function safeExtractTrendsPayload(raw: string, season: Season): WeeklyTrendsResponse | null {
+function safeExtractTrendsPayload(raw: string, season: Season | null): WeeklyTrendsResponse | null {
   try {
     const direct = JSON.parse(raw);
     if (direct && (Array.isArray(direct.weddingColors) || Array.isArray(direct.seasonalColors))) {
@@ -164,7 +164,7 @@ function safeExtractTrendsPayload(raw: string, season: Season): WeeklyTrendsResp
   return null;
 }
 
-function normalizeTrendsPayload(raw: any, season: Season): WeeklyTrendsResponse {
+function normalizeTrendsPayload(raw: any, season: Season | null): WeeklyTrendsResponse {
   const fallback = getCuratedTrendsPayload(season);
   const normalizeList = (arr: any[], defaults: WeeklyTrendColor[]) => {
     const src = Array.isArray(arr) && arr.length > 0 ? arr : defaults;
@@ -197,9 +197,11 @@ function normalizeTrendsPayload(raw: any, season: Season): WeeklyTrendsResponse 
   };
 }
 
-function readCachedTrends(season: Season, gender: Gender): { data: WeeklyTrendsResponse; fresh: boolean } | null {
+function readCachedTrends(season: Season | null, gender: Gender | null): { data: WeeklyTrendsResponse; fresh: boolean } | null {
   try {
-    const raw = localStorage.getItem(`${TRENDS_STORAGE_PREFIX}${season}_${gender}`);
+    const keySeason = season || 'all';
+    const keyGender = gender || 'all';
+    const raw = localStorage.getItem(`${TRENDS_STORAGE_PREFIX}${keySeason}_${keyGender}`);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (!parsed?.data) return null;
@@ -211,10 +213,12 @@ function readCachedTrends(season: Season, gender: Gender): { data: WeeklyTrendsR
   }
 }
 
-function writeCachedTrends(season: Season, gender: Gender, data: WeeklyTrendsResponse): void {
+function writeCachedTrends(season: Season | null, gender: Gender | null, data: WeeklyTrendsResponse): void {
   try {
+    const keySeason = season || 'all';
+    const keyGender = gender || 'all';
     localStorage.setItem(
-      `${TRENDS_STORAGE_PREFIX}${season}_${gender}`,
+      `${TRENDS_STORAGE_PREFIX}${keySeason}_${keyGender}`,
       JSON.stringify({ timestamp: Date.now(), data })
     );
   } catch {
@@ -252,13 +256,15 @@ export const WeeklyTrendsPanel: React.FC<WeeklyTrendsPanelProps> = ({
 
       setIsLoading(true);
       try {
+        const apiSeason = !season || season === 'auto' ? 'festive' : season;
+        const apiGender = !gender || gender === 'auto' ? 'unisex' : gender;
         const res = await fetch('/api/agent/weekly-trends', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           signal: controller.signal,
           body: JSON.stringify({
-            season,
-            gender,
+            season: apiSeason,
+            gender: apiGender,
             forceRefresh,
           }),
         });
@@ -298,18 +304,18 @@ export const WeeklyTrendsPanel: React.FC<WeeklyTrendsPanelProps> = ({
   return (
     <section
       aria-label="Weekly Fashion Trends"
-      className="rounded-2xl border border-primary/25 bg-card/75 backdrop-blur-xl p-3 space-y-2.5 shadow-sm"
+      className="rounded-2xl border border-primary/25 bg-card/85 backdrop-blur-xl p-3.5 space-y-3 shadow-sm"
     >
       {/* Panel Header */}
       <div className="flex items-center justify-between gap-2">
         <button
           type="button"
           onClick={() => setIsExpanded((prev) => !prev)}
-          className="flex items-center gap-1.5 min-w-0 text-left cursor-pointer"
+          className="flex items-center gap-2 min-w-0 text-left cursor-pointer"
         >
-          <TrendingUp size={13} className="text-primary shrink-0" strokeWidth={2} />
-          <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-primary truncate">
-            Weekly Fashion Trends
+          <TrendingUp size={16} className="text-primary shrink-0" strokeWidth={2} />
+          <span className="text-sm font-bold text-primary truncate">
+            Weekly Trends | ہفتہ وار ٹرینڈز
           </span>
         </button>
 
@@ -320,17 +326,17 @@ export const WeeklyTrendsPanel: React.FC<WeeklyTrendsPanelProps> = ({
             disabled={isLoading}
             title="Refresh weekly fashion trends"
             aria-label="Refresh weekly fashion trends"
-            className="rounded-lg p-1 text-muted-foreground hover:bg-secondary hover:text-primary transition cursor-pointer disabled:opacity-45"
+            className="rounded-lg p-1.5 text-muted-foreground hover:bg-secondary hover:text-primary transition cursor-pointer disabled:opacity-45"
           >
-            <RefreshCw size={12} className={isLoading ? 'animate-spin' : ''} />
+            <RefreshCw size={14} className={isLoading ? 'animate-spin' : ''} />
           </button>
           <button
             type="button"
             onClick={() => setIsExpanded((prev) => !prev)}
             aria-label={isExpanded ? 'Collapse Weekly Fashion Trends' : 'Expand Weekly Fashion Trends'}
-            className="rounded-lg p-1 text-muted-foreground hover:bg-secondary hover:text-foreground transition cursor-pointer"
+            className="rounded-lg p-1.5 text-muted-foreground hover:bg-secondary hover:text-foreground transition cursor-pointer"
           >
-            {isExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+            {isExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
           </button>
         </div>
       </div>
@@ -338,14 +344,14 @@ export const WeeklyTrendsPanel: React.FC<WeeklyTrendsPanelProps> = ({
       {/* Collapsed Quick Preview */}
       {!isExpanded && (
         <div className="flex items-center justify-between gap-2 pt-0.5">
-          <span className="text-[11px] text-muted-foreground truncate">{trends.weekLabel}</span>
+          <span className="text-sm text-muted-foreground truncate">{trends.weekLabel}</span>
           <div className="flex items-center gap-1 shrink-0">
             {[...(trends.weddingColors || []), ...(trends.seasonalColors || [])]
               .slice(0, 5)
               .map((c, idx) => (
                 <span
                   key={`${c.name}-${idx}`}
-                  className="h-3.5 w-3.5 rounded-full border border-white/25 shadow-xs"
+                  className="h-4 w-4 rounded-full border border-white/25 shadow-xs"
                   style={{ backgroundColor: c.hex }}
                   title={c.name}
                 />
@@ -356,16 +362,16 @@ export const WeeklyTrendsPanel: React.FC<WeeklyTrendsPanelProps> = ({
 
       {/* Expanded Body */}
       {isExpanded && (
-        <div className="space-y-2.5">
+        <div className="space-y-3">
           {/* Sub-header & Week Headline */}
           {trends.weekLabel && (
             <div className="space-y-1">
-              <div className="flex items-center justify-between gap-2 text-[10px] text-muted-foreground">
-                <span className="font-semibold text-foreground/85 truncate">{trends.weekLabel}</span>
-                <span className="shrink-0 capitalize">{season} Edit</span>
+              <div className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
+                <span className="font-semibold text-foreground truncate">{trends.weekLabel}</span>
+                <span className="shrink-0 capitalize">{!season || season === 'auto' ? 'All-Season' : season} Edit</span>
               </div>
               {trends.headline && (
-                <p className="text-[11px] text-muted-foreground leading-snug">{trends.headline}</p>
+                <p className="text-sm text-muted-foreground leading-relaxed">{trends.headline}</p>
               )}
             </div>
           )}
@@ -374,17 +380,17 @@ export const WeeklyTrendsPanel: React.FC<WeeklyTrendsPanelProps> = ({
           <div
             role="tablist"
             aria-label="Trend Color Category"
-            className="grid grid-cols-2 gap-1 rounded-xl bg-secondary/70 border border-border/70 p-0.5 text-[11px]"
+            className="grid grid-cols-2 gap-1.5 rounded-xl bg-secondary/70 border border-border/70 p-1 text-sm"
           >
             <button
               type="button"
               role="tab"
               aria-selected={activeTab === 'wedding'}
               onClick={() => setActiveTab('wedding')}
-              className={`rounded-lg py-1 font-semibold transition cursor-pointer ${
+              className={`rounded-lg py-1.5 font-semibold transition cursor-pointer ${
                 activeTab === 'wedding'
-                  ? 'bg-primary text-primary-foreground shadow-xs'
-                  : 'text-muted-foreground hover:text-foreground'
+                  ? 'bg-primary text-[#F9FAFB] shadow-xs'
+                  : 'text-foreground hover:bg-secondary'
               }`}
             >
               Wedding Colors
@@ -394,10 +400,10 @@ export const WeeklyTrendsPanel: React.FC<WeeklyTrendsPanelProps> = ({
               role="tab"
               aria-selected={activeTab === 'seasonal'}
               onClick={() => setActiveTab('seasonal')}
-              className={`rounded-lg py-1 font-semibold transition cursor-pointer ${
+              className={`rounded-lg py-1.5 font-semibold transition cursor-pointer ${
                 activeTab === 'seasonal'
-                  ? 'bg-primary text-primary-foreground shadow-xs'
-                  : 'text-muted-foreground hover:text-foreground'
+                  ? 'bg-primary text-[#F9FAFB] shadow-xs'
+                  : 'text-foreground hover:bg-secondary'
               }`}
             >
               Seasonal Colors
@@ -406,7 +412,7 @@ export const WeeklyTrendsPanel: React.FC<WeeklyTrendsPanelProps> = ({
 
           {/* Color Swatch List */}
           {activeList.length > 0 && (
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               {activeList.map((item, idx) => (
                 <button
                   key={`${item.name}-${idx}`}
@@ -417,27 +423,27 @@ export const WeeklyTrendsPanel: React.FC<WeeklyTrendsPanelProps> = ({
                       trend: item,
                     })
                   }
-                  className="group w-full flex items-start gap-2.5 rounded-xl border border-border/80 bg-background/45 p-2 text-left hover:border-primary/50 hover:bg-secondary/60 transition cursor-pointer"
+                  className="group w-full flex items-start gap-2.5 rounded-xl border border-border/80 bg-background/55 p-2.5 text-left hover:border-primary/50 hover:bg-secondary/60 transition cursor-pointer"
                 >
                   <span
-                    className="mt-0.5 h-7 w-7 rounded-lg border border-white/25 shadow-sm shrink-0"
+                    className="mt-0.5 h-8 w-8 rounded-lg border border-white/25 shadow-sm shrink-0"
                     style={{ backgroundColor: item.hex }}
                     aria-hidden="true"
                   />
                   <div className="min-w-0 flex-1 space-y-0.5">
                     <div className="flex items-center justify-between gap-1.5">
-                      <span className="text-xs font-semibold text-foreground truncate group-hover:text-primary transition-colors">
+                      <span className="text-sm font-semibold text-foreground truncate group-hover:text-primary transition-colors">
                         {item.name}
                       </span>
                       <ArrowUpRight
-                        size={12}
+                        size={14}
                         className="text-muted-foreground group-hover:text-primary shrink-0 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
                       />
                     </div>
-                    <p className="text-[10px] font-medium text-primary/90 truncate">
+                    <p className="text-sm font-medium text-primary truncate">
                       {item.occasion} · {item.fabric}
                     </p>
-                    <p className="text-[10px] text-muted-foreground leading-snug line-clamp-2">
+                    <p className="text-sm text-muted-foreground leading-snug line-clamp-2">
                       {item.pairing}
                     </p>
                   </div>
@@ -448,15 +454,15 @@ export const WeeklyTrendsPanel: React.FC<WeeklyTrendsPanelProps> = ({
 
           {/* Editorial High-Fashion Insights */}
           {trends.editorialInsights && trends.editorialInsights.length > 0 && (
-            <div className="border-t border-border/60 pt-2 space-y-1">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                High-Fashion Runway Notes
+            <div className="border-t border-border/60 pt-2.5 space-y-1.5">
+              <p className="text-sm font-bold text-foreground">
+                Runway Notes
               </p>
               <ul className="space-y-1">
                 {trends.editorialInsights.map((insight, idx) => (
                   <li
                     key={idx}
-                    className="flex items-start gap-1.5 text-[10px] text-muted-foreground leading-relaxed"
+                    className="flex items-start gap-1.5 text-sm text-muted-foreground leading-relaxed"
                   >
                     <span className="text-primary font-semibold shrink-0" aria-hidden="true">
                       ·
@@ -470,9 +476,9 @@ export const WeeklyTrendsPanel: React.FC<WeeklyTrendsPanelProps> = ({
 
           {/* Grounded Google Search Sources */}
           {trends.sources && trends.sources.length > 0 && (
-            <div className="border-t border-border/60 pt-2 space-y-1">
-              <p className="text-[9px] font-semibold uppercase tracking-wider text-muted-foreground/85">
-                Editorial References
+            <div className="border-t border-border/60 pt-2.5 space-y-1.5">
+              <p className="text-sm font-semibold text-muted-foreground">
+                References
               </p>
               <div className="flex flex-col gap-1">
                 {trends.sources.slice(0, 3).map((src, idx) => (
@@ -481,9 +487,9 @@ export const WeeklyTrendsPanel: React.FC<WeeklyTrendsPanelProps> = ({
                     href={src.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 text-[10px] text-primary hover:underline truncate"
+                    className="inline-flex items-center gap-1.5 text-sm text-primary hover:underline truncate"
                   >
-                    <ExternalLink size={10} className="shrink-0" />
+                    <ExternalLink size={12} className="shrink-0" />
                     <span className="truncate">{src.title}</span>
                   </a>
                 ))}

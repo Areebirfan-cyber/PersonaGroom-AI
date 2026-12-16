@@ -1,19 +1,44 @@
 export type TryOnFit = 'Tailored Slim' | 'Classic Regular' | 'Relaxed Festive';
 
+export interface TryOnStylingPreview {
+  headline: string;
+  previewSummary: string;
+  fitVerdict: string;
+  fabricBreakdown: string;
+  stylingNotes: string[];
+  colorBreakdown: Array<{
+    role: string;
+    name: string;
+    hex: string;
+  }>;
+  fallbackNotice: string;
+}
+
 export interface VirtualTryOnRequest {
   personImage: string;
   outfitImage?: string | null;
   outfitDescription?: string;
   fit?: TryOnFit;
+  language?: string;
+  gender?: string;
 }
 
 export interface VirtualTryOnResult {
-  imageUrl: string;
+  mode: 'image' | 'styling_preview';
+  imageUrl?: string;
+  stylingPreview?: TryOnStylingPreview;
+}
+
+export interface CompressedTryOnPhoto {
+  dataUrl: string;
+  width: number;
+  height: number;
+  sizeKb: number;
 }
 
 const BUSY_TRYON_MESSAGE =
   'Fitting studio is momentarily busy—please tap Try On again in a few seconds';
-const MIN_TRYON_BYTES = 45 * 1024; // Reject malformed tiny or placeholder banners
+const MIN_TRYON_BYTES = 35 * 1024;
 
 function isYellowWarningPixel(r: number, g: number, b: number): boolean {
   return r > 230 && g > 185 && b < 125;
@@ -24,6 +49,66 @@ function estimateDataUrlBytes(dataUrl: string): number {
   if (commaIdx === -1) return 0;
   const b64 = dataUrl.slice(commaIdx + 1).replace(/\s+/g, '');
   return Math.floor((b64.length * 3) / 4);
+}
+
+/**
+ * Instant client-side HTML5 <canvas> compression (max 800px, JPEG 0.8)
+ * so photo uploads finish in under 1 second.
+ */
+export async function compressTryOnFileWithCanvas(
+  file: File,
+  maxDim = 800,
+  quality = 0.8
+): Promise<CompressedTryOnPhoto> {
+  const normalizedType = (file.type || '').toLowerCase();
+  const extAllowed = /\.(jpe?g|png|webp|heic|heif)$/i.test(file.name || '');
+  if (!normalizedType.startsWith('image/') && !extAllowed) {
+    throw new Error('Please upload a JPG, PNG, or WEBP photo.');
+  }
+  if (file.size > 12 * 1024 * 1024) {
+    throw new Error('Photo exceeds 12MB limit. Please choose a smaller image.');
+  }
+
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Could not decode photo.'));
+      el.src = objectUrl;
+    });
+
+    const srcW = Math.max(1, img.naturalWidth || img.width || 1);
+    const srcH = Math.max(1, img.naturalHeight || img.height || 1);
+    const scale = Math.min(1, maxDim / Math.max(srcW, srcH));
+    const targetW = Math.max(1, Math.round(srcW * scale));
+    const targetH = Math.max(1, Math.round(srcH * scale));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      throw new Error('Canvas compression unavailable.');
+    }
+
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, targetW, targetH);
+    ctx.drawImage(img, 0, 0, targetW, targetH);
+
+    const dataUrl = canvas.toDataURL('image/jpeg', quality);
+    canvas.width = 0;
+    canvas.height = 0;
+
+    return {
+      dataUrl,
+      width: targetW,
+      height: targetH,
+      sizeKb: Math.max(1, Math.round(estimateDataUrlBytes(dataUrl) / 1024)),
+    };
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
 }
 
 function loadImageElement(src: string, timeoutMs = 12000): Promise<HTMLImageElement> {
@@ -120,9 +205,8 @@ async function validateTryOnOutputImage(imageUrl: string): Promise<string> {
     throw new Error('Rejected warning placeholder');
   }
 
-  // Normalize large PNGs to crisp JPEG for snappy display and lightweight downloads
   if (imageUrl.startsWith('data:') && imageUrl.length > 900_000) {
-    return canvas.toDataURL('image/jpeg', 0.92);
+    return canvas.toDataURL('image/jpeg', 0.9);
   }
 
   return imageUrl;
@@ -144,7 +228,7 @@ class ClientValidationError extends Error {
 
 async function performTryOnRequest(
   payload: VirtualTryOnRequest,
-  timeoutMs = 32000
+  timeoutMs = 36000
 ): Promise<VirtualTryOnResult> {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
@@ -158,6 +242,8 @@ async function performTryOnRequest(
         outfitImage: payload.outfitImage || undefined,
         outfitDescription: payload.outfitDescription?.trim() || undefined,
         fit: payload.fit || 'Classic Regular',
+        language: payload.language || 'en',
+        gender: payload.gender || 'auto',
       }),
       signal: controller.signal,
     });
@@ -173,15 +259,26 @@ async function performTryOnRequest(
     }
 
     if (resp.status === 429 || resp.status === 503 || resp.status === 504 || resp.status === 408) {
-      throw new RetryableTryOnError(BUSY_TRYON_MESSAGE);
+      throw new RetryableTryOnError(data?.error || BUSY_TRYON_MESSAGE);
     }
 
-    if (!resp.ok || !data?.imageUrl) {
-      throw new RetryableTryOnError(BUSY_TRYON_MESSAGE);
+    if (!resp.ok) {
+      throw new RetryableTryOnError(data?.error || BUSY_TRYON_MESSAGE);
     }
 
-    const validatedUrl = await validateTryOnOutputImage(String(data.imageUrl));
-    return { imageUrl: validatedUrl };
+    if (data?.mode === 'styling_preview' && data?.stylingPreview) {
+      return {
+        mode: 'styling_preview',
+        stylingPreview: data.stylingPreview as TryOnStylingPreview,
+      };
+    }
+
+    if (data?.imageUrl) {
+      const validatedUrl = await validateTryOnOutputImage(String(data.imageUrl));
+      return { mode: 'image', imageUrl: validatedUrl };
+    }
+
+    throw new RetryableTryOnError(BUSY_TRYON_MESSAGE);
   } catch (err: any) {
     if (err instanceof ClientValidationError) {
       throw err;
@@ -198,28 +295,23 @@ async function performTryOnRequest(
   }
 }
 
-/**
- * Virtual Try-On client service with 100% silent single retry on transient errors/429/timeouts.
- * Never surfaces model names, third-party provider text, or raw API traces.
- */
 export async function generateVirtualTryOn(
   payload: VirtualTryOnRequest
 ): Promise<VirtualTryOnResult> {
   try {
-    return await performTryOnRequest(payload, 32000);
+    return await performTryOnRequest(payload, 36000);
   } catch (err: any) {
     if (err instanceof ClientValidationError) {
       throw err;
     }
-    // Silent automatic retry once after brief pause
-    await new Promise((resolve) => window.setTimeout(resolve, 1100));
+    await new Promise((resolve) => window.setTimeout(resolve, 900));
     try {
-      return await performTryOnRequest(payload, 32000);
+      return await performTryOnRequest(payload, 36000);
     } catch (retryErr: any) {
       if (retryErr instanceof ClientValidationError) {
         throw retryErr;
       }
-      throw new Error(BUSY_TRYON_MESSAGE);
+      throw new Error(retryErr?.message || BUSY_TRYON_MESSAGE);
     }
   }
 }

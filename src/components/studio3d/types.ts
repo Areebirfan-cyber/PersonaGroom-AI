@@ -13,9 +13,64 @@ export type FabricType =
   | 'polyester'
   | 'velvet'
   | 'leather'
-  | 'satin';
+  | 'satin'
+  | 'chiffon';
 
 export type CameraPreset = 'front' | 'side' | 'back' | 'three-quarter';
+
+export type FootwearStyle =
+  | 'sneakers'
+  | 'oxford'
+  | 'loafers'
+  | 'peshawari-chappal'
+  | 'khussa'
+  | 'heels';
+
+export interface FootwearOption {
+  id: FootwearStyle;
+  name: string;
+  defaultColor: string;
+  description: string;
+}
+
+export const FOOTWEAR_OPTIONS: FootwearOption[] = [
+  {
+    id: 'sneakers',
+    name: 'Casual Sneakers',
+    defaultColor: '#1e293b',
+    description: 'Sporty low-top sneakers with contrast cup-sole & laces.',
+  },
+  {
+    id: 'oxford',
+    name: 'Formal Oxford Shoes',
+    defaultColor: '#14171f',
+    description: 'Tapered dress shoes with stacked leather heel & welt.',
+  },
+  {
+    id: 'loafers',
+    name: 'Leather Loafers',
+    defaultColor: '#5c3a21',
+    description: 'Slip-on penny loafers with saddle strap & moccasin toe.',
+  },
+  {
+    id: 'peshawari-chappal',
+    name: 'Peshawari Chappal',
+    defaultColor: '#5c3a21',
+    description: 'Crossed twin-strap Pakistani leather sandals with brass buckle.',
+  },
+  {
+    id: 'khussa',
+    name: 'Traditional Khussa',
+    defaultColor: '#7f1d1d',
+    description: 'Handcrafted curved-toe khussa with gold zari vamp trim.',
+  },
+  {
+    id: 'heels',
+    name: 'Block Heels',
+    defaultColor: '#7f1d1d',
+    description: 'Sculpted block heels with sleek almond toe & contoured arch.',
+  },
+];
 
 export type GarmentSlot = 'suit' | 'top' | 'bottom' | 'full';
 
@@ -40,7 +95,8 @@ export type GarmentGeometryArchetype =
   | 'evening-gown'
   | 'abaya'
   | 'skirt'
-  | 'anarkali';
+  | 'anarkali'
+  | 'gharara';
 
 export interface GarmentDefinition {
   id: string;
@@ -70,22 +126,83 @@ export interface BodyMeasurements {
 
 export const DEFAULT_MEASUREMENTS: Record<AvatarGender, BodyMeasurements> = {
   male: {
-    heightCm: 180,
-    shoulderCm: 46,
-    chestCm: 98,
-    waistCm: 80,
-    hipCm: 95,
-    sleeveCm: 63,
-    trouserCm: 104,
+    heightCm: 172.72, // 68 in (5'8")
+    shoulderCm: 44.45, // 17.5 in
+    chestCm: 96.52, // 38 in
+    waistCm: 81.28, // 32 in
+    hipCm: 93.98, // 37 in
+    sleeveCm: 62.23, // 24.5 in
+    trouserCm: 101.6, // 40 in
   },
   female: {
-    heightCm: 168,
-    shoulderCm: 38.5,
-    chestCm: 88,
-    waistCm: 67,
-    hipCm: 94,
-    sleeveCm: 58,
-    trouserCm: 99,
+    heightCm: 162.56, // 64 in (5'4")
+    shoulderCm: 36.83, // 14.5 in
+    chestCm: 86.36, // 34 in
+    waistCm: 71.12, // 28 in
+    hipCm: 96.52, // 38 in
+    sleeveCm: 57.15, // 22.5 in
+    trouserCm: 96.52, // 38 in
+  },
+};
+
+export type ActiveInchMeasurementKey = 'heightCm' | 'shoulderCm' | 'waistCm' | 'hipCm';
+
+export interface InchMeasurementMeta {
+  key: ActiveInchMeasurementKey;
+  label: string;
+  minIn: number;
+  maxIn: number;
+  stepIn: number;
+  isHeight?: boolean;
+}
+
+export const INCH_MEASUREMENT_META: InchMeasurementMeta[] = [
+  { key: 'heightCm', label: 'Height | قد', minIn: 58, maxIn: 76, stepIn: 1, isHeight: true },
+  { key: 'shoulderCm', label: 'Shoulder | کندھے', minIn: 13, maxIn: 22, stepIn: 0.5 },
+  { key: 'waistCm', label: 'Waist | کمر', minIn: 24, maxIn: 46, stepIn: 0.5 },
+  { key: 'hipCm', label: 'Hip | ہپس', minIn: 30, maxIn: 48, stepIn: 0.5 },
+];
+
+export function cmToInches(cm: number, stepIn = 0.5): number {
+  const raw = cm / 2.54;
+  return Number((Math.round(raw / stepIn) * stepIn).toFixed(1));
+}
+
+export function inchesToCm(inches: number): number {
+  return Number((inches * 2.54).toFixed(2));
+}
+
+export function formatFeetInches(totalInches: number): string {
+  const rounded = Math.round(totalInches);
+  const feet = Math.floor(rounded / 12);
+  const rem = rounded % 12;
+  return `${feet}'${rem}"`;
+}
+
+export interface InchSizePreset {
+  heightIn: number;
+  shoulderIn: number;
+  waistIn: number;
+  hipIn: number;
+}
+
+export const SIZE_MEASUREMENT_PRESETS_IN: Record<
+  AvatarGender,
+  Record<Exclude<SizeCode, 'XXL'>, InchSizePreset>
+> = {
+  male: {
+    XS: { heightIn: 65, shoulderIn: 16, waistIn: 28, hipIn: 34 },
+    S: { heightIn: 66, shoulderIn: 16.5, waistIn: 30, hipIn: 35.5 },
+    M: { heightIn: 68, shoulderIn: 17.5, waistIn: 32, hipIn: 37 },
+    L: { heightIn: 70, shoulderIn: 18.5, waistIn: 34.5, hipIn: 39.5 },
+    XL: { heightIn: 72, shoulderIn: 19.5, waistIn: 37.5, hipIn: 42 },
+  },
+  female: {
+    XS: { heightIn: 61, shoulderIn: 13.5, waistIn: 25, hipIn: 35 },
+    S: { heightIn: 62, shoulderIn: 14, waistIn: 26.5, hipIn: 36.5 },
+    M: { heightIn: 64, shoulderIn: 14.5, waistIn: 28, hipIn: 38 },
+    L: { heightIn: 66, shoulderIn: 15.5, waistIn: 30.5, hipIn: 40.5 },
+    XL: { heightIn: 68, shoulderIn: 16.5, waistIn: 33.5, hipIn: 43.5 },
   },
 };
 
@@ -93,20 +210,20 @@ export const MEASUREMENT_LIMITS: Record<
   keyof BodyMeasurements,
   { label: string; unit: string; min: number; max: number; step: number }
 > = {
-  heightCm: { label: 'Height', unit: 'cm', min: 152, max: 198, step: 1 },
-  shoulderCm: { label: 'Shoulder Width', unit: 'cm', min: 34, max: 56, step: 0.5 },
+  heightCm: { label: 'Height', unit: 'cm', min: 147, max: 193, step: 1 },
+  shoulderCm: { label: 'Shoulder Width', unit: 'cm', min: 33, max: 56, step: 0.5 },
   chestCm: { label: 'Chest', unit: 'cm', min: 76, max: 124, step: 1 },
-  waistCm: { label: 'Waist', unit: 'cm', min: 58, max: 112, step: 1 },
-  hipCm: { label: 'Hip', unit: 'cm', min: 80, max: 124, step: 1 },
+  waistCm: { label: 'Waist', unit: 'cm', min: 61, max: 117, step: 1 },
+  hipCm: { label: 'Hip', unit: 'cm', min: 76, max: 122, step: 1 },
   sleeveCm: { label: 'Sleeve Length', unit: 'cm', min: 50, max: 72, step: 0.5 },
   trouserCm: { label: 'Trouser Length', unit: 'cm', min: 86, max: 116, step: 1 },
 };
 
 export const FIT_OPTIONS: { id: FitType; label: string; easeDesc: string }[] = [
-  { id: 'slim', label: 'Slim Fit', easeDesc: 'Tailored body-contouring cut with clean drape' },
-  { id: 'regular', label: 'Regular Fit', easeDesc: 'Classic sartorial balance with natural ease' },
-  { id: 'relaxed', label: 'Relaxed Fit', easeDesc: 'Comfortable room through chest & waist' },
-  { id: 'oversized', label: 'Oversized Fit', easeDesc: 'Generous modern editorial drape' },
+  { id: 'slim', label: 'Slim | سلم فٹ', easeDesc: 'سمارٹ اور جسم کے مطابق فٹنگ' },
+  { id: 'regular', label: 'Regular | نارمل', easeDesc: 'روزمرہ آرام دہ اور متوازن فٹنگ' },
+  { id: 'relaxed', label: 'Relaxed | کھلا آرام دہ', easeDesc: 'کھلا اور ہوا دار آرام دہ اسٹائل' },
+  { id: 'oversized', label: 'Oversized | کھلا اسٹائل', easeDesc: 'ماڈرن کھلا اور ڈھیلا ڈھالا انداز' },
 ];
 
 export const SIZE_OPTIONS: { id: SizeCode; scale: number }[] = [
@@ -121,6 +238,7 @@ export const SIZE_OPTIONS: { id: SizeCode; scale: number }[] = [
 export interface FabricSpec {
   id: FabricType;
   label: string;
+  urduNote: string;
   weightGsm: string;
   finish: string;
   drape: string;
@@ -135,37 +253,40 @@ export interface FabricSpec {
 export const FABRIC_SPECS: Record<FabricType, FabricSpec> = {
   wool: {
     id: 'wool',
-    label: 'Wool',
-    weightGsm: '300 GSM Super 120s',
-    finish: 'Matte worsted weave',
-    drape: 'Structured Savile Row hold',
+    label: 'Wool / Karandi',
+    urduNote: 'سردیوں کا گرم کپڑا',
+    weightGsm: 'سردیوں کا گرم کپڑا',
+    finish: 'سردیوں کا گرم کپڑا',
+    drape: 'Structured cozy fall',
     roughness: 0.85,
     metalness: 0.01,
     sheen: 0.32,
     sheenRoughness: 0.72,
     clearcoat: 0,
-    bumpScale: 0.011,
+    bumpScale: 0.012,
   },
   cotton: {
     id: 'cotton',
-    label: 'Cotton',
-    weightGsm: '180 GSM Giza Poplin',
-    finish: 'Soft breathable matte',
-    drape: 'Crisp natural structure',
-    roughness: 0.82,
+    label: 'Cotton / Lawn',
+    urduNote: 'گرمیوں کا نرم کپڑا',
+    weightGsm: 'گرمیوں کا نرم کپڑا',
+    finish: 'گرمیوں کا نرم کپڑا',
+    drape: 'Crisp everyday comfort',
+    roughness: 0.78,
     metalness: 0.01,
     sheen: 0.16,
     sheenRoughness: 0.82,
     clearcoat: 0,
-    bumpScale: 0.008,
+    bumpScale: 0.009,
   },
   denim: {
     id: 'denim',
-    label: 'Denim',
-    weightGsm: '380 GSM Selvedge Twill',
-    finish: 'Diagonal twill & stitching',
+    label: 'Denim / Jeans',
+    urduNote: 'مضبوط کیژول کپڑا',
+    weightGsm: 'مضبوط کیژول کپڑا',
+    finish: 'مضبوط کیژول کپڑا',
     drape: 'Rugged structured hold',
-    roughness: 0.88,
+    roughness: 0.86,
     metalness: 0.02,
     sheen: 0.18,
     sheenRoughness: 0.8,
@@ -174,48 +295,52 @@ export const FABRIC_SPECS: Record<FabricType, FabricSpec> = {
   },
   silk: {
     id: 'silk',
-    label: 'Silk',
-    weightGsm: '125 GSM Mulberry',
-    finish: 'Lustrous smooth highlights',
-    drape: 'Fluid couture movement',
-    roughness: 0.3,
+    label: 'Boski / Silk',
+    urduNote: 'شادی بیاہ کا نرم کپڑا',
+    weightGsm: 'شادی بیاہ کا نرم کپڑا',
+    finish: 'شادی بیاہ کا نرم کپڑا',
+    drape: 'Smooth festive fall',
+    roughness: 0.35,
     metalness: 0.08,
     sheen: 0.82,
     sheenRoughness: 0.28,
     clearcoat: 0.14,
-    bumpScale: 0.003,
+    bumpScale: 0.0035,
   },
   linen: {
     id: 'linen',
-    label: 'Linen',
-    weightGsm: '165 GSM Belgian Flax',
-    finish: 'Organic cross-slub weave',
-    drape: 'Airy summer structure',
-    roughness: 0.9,
+    label: 'Khaddar / Linen',
+    urduNote: 'ہلکا سردیوں کا کپڑا',
+    weightGsm: 'ہلکا سردیوں کا کپڑا',
+    finish: 'ہلکا سردیوں کا کپڑا',
+    drape: 'Clean relaxed hang',
+    roughness: 0.85,
     metalness: 0.0,
-    sheen: 0.12,
-    sheenRoughness: 0.9,
+    sheen: 0.14,
+    sheenRoughness: 0.88,
     clearcoat: 0,
-    bumpScale: 0.014,
+    bumpScale: 0.015,
   },
   polyester: {
     id: 'polyester',
-    label: 'Polyester',
-    weightGsm: '210 GSM Performance Twill',
-    finish: 'Smooth technical micro-sheen',
-    drape: 'Wrinkle-resistant tailored fall',
+    label: 'Wash & Wear',
+    urduNote: 'روزمرہ آسان کپڑا',
+    weightGsm: 'روزمرہ آسان کپڑا',
+    finish: 'روزمرہ آسان کپڑا',
+    drape: 'Neat all-day fall',
     roughness: 0.46,
     metalness: 0.04,
     sheen: 0.42,
     sheenRoughness: 0.45,
     clearcoat: 0.06,
-    bumpScale: 0.004,
+    bumpScale: 0.0045,
   },
   velvet: {
     id: 'velvet',
     label: 'Velvet',
-    weightGsm: '340 GSM Silk-Pile',
-    finish: 'Deep plush rim luster',
+    urduNote: 'شادی کا شاہی کپڑا',
+    weightGsm: 'شادی کا شاہی کپڑا',
+    finish: 'شادی کا شاہی کپڑا',
     drape: 'Regal heavyweight fall',
     roughness: 0.78,
     metalness: 0.02,
@@ -226,11 +351,12 @@ export const FABRIC_SPECS: Record<FabricType, FabricSpec> = {
   },
   leather: {
     id: 'leather',
-    label: 'Leather',
-    weightGsm: 'Full-Grain Lambskin',
-    finish: 'Supple glossy pebble grain',
+    label: 'Leather / Jacket',
+    urduNote: 'چمڑے کا جیکٹ کپڑا',
+    weightGsm: 'چمڑے کا جیکٹ کپڑا',
+    finish: 'چمڑے کا جیکٹ کپڑا',
     drape: 'Architectural molded edge',
-    roughness: 0.3,
+    roughness: 0.32,
     metalness: 0.12,
     sheen: 0.16,
     sheenRoughness: 0.38,
@@ -239,16 +365,31 @@ export const FABRIC_SPECS: Record<FabricType, FabricSpec> = {
   },
   satin: {
     id: 'satin',
-    label: 'Satin',
-    weightGsm: '145 GSM Duchess',
-    finish: 'Liquid high-gloss sheen',
+    label: 'Raw Silk / Jamawar',
+    urduNote: 'پارٹی ویئر کپڑا',
+    weightGsm: 'پارٹی ویئر کپڑا',
+    finish: 'پارٹی ویئر کپڑا',
     drape: 'Eveningwear luminous flow',
-    roughness: 0.18,
-    metalness: 0.14,
+    roughness: 0.24,
+    metalness: 0.12,
     sheen: 0.88,
-    sheenRoughness: 0.2,
-    clearcoat: 0.3,
-    bumpScale: 0.002,
+    sheenRoughness: 0.22,
+    clearcoat: 0.28,
+    bumpScale: 0.0025,
+  },
+  chiffon: {
+    id: 'chiffon',
+    label: 'Chiffon / Organza',
+    urduNote: 'ہلکا فینسی کپڑا',
+    weightGsm: 'ہلکا فینسی کپڑا',
+    finish: 'ہلکا فینسی کپڑا',
+    drape: 'Airy festive drape',
+    roughness: 0.44,
+    metalness: 0.04,
+    sheen: 0.72,
+    sheenRoughness: 0.34,
+    clearcoat: 0.08,
+    bumpScale: 0.003,
   },
 };
 
@@ -478,52 +619,184 @@ export const MALE_GARMENTS: GarmentDefinition[] = [
   {
     id: 'male-sherwani',
     gender: 'male',
-    name: 'Traditional Pakistani Sherwani',
+    name: 'Wedding Sherwani',
     categoryGroup: 'Traditional Pakistani',
     slot: 'suit',
     archetype: 'sherwani',
     recommendedFabric: 'velvet',
     defaultUpperColor: '#047857',
     defaultLowerColor: '#f4efe6',
-    description: 'Royal velvet Sherwani with embroidered mandarin collar, gold buttons & churidar.',
+    description: 'شادی اور بارات کے لیے',
+    available: true,
+  },
+  {
+    id: 'male-pathani-suit',
+    gender: 'male',
+    name: 'Pathani Suit',
+    categoryGroup: 'Traditional Pakistani',
+    slot: 'suit',
+    archetype: 'shalwar-kameez',
+    recommendedFabric: 'cotton',
+    defaultUpperColor: '#14171f',
+    defaultLowerColor: '#14171f',
+    description: 'روایتی اسٹائل',
+    available: true,
+  },
+  {
+    id: 'male-prince-coat',
+    gender: 'male',
+    name: 'Prince Coat Suit',
+    categoryGroup: 'Traditional Pakistani',
+    slot: 'suit',
+    archetype: 'blazer',
+    recommendedFabric: 'velvet',
+    defaultUpperColor: '#1e3a8a',
+    defaultLowerColor: '#f4efe6',
+    defaultBottomId: 'male-formal-trousers',
+    description: 'ولیمہ اور پارٹی کے لیے',
     available: true,
   },
 ];
 
 export const FEMALE_GARMENTS: GarmentDefinition[] = [
   {
-    id: 'female-formal-suit',
+    id: 'female-kurta',
     gender: 'female',
-    name: 'Formal Suit',
-    categoryGroup: 'Suits & Tailoring',
-    slot: 'suit',
-    archetype: 'formal-suit',
-    recommendedFabric: 'wool',
-    defaultUpperColor: '#14171f',
-    defaultLowerColor: '#14171f',
+    name: 'Lawn Kurta & Trousers',
+    categoryGroup: 'Pakistani Women’s Couture',
+    slot: 'top',
+    archetype: 'kurta',
+    recommendedFabric: 'cotton',
+    defaultUpperColor: '#047857',
+    defaultLowerColor: '#f8fafc',
     defaultBottomId: 'female-trousers',
-    description: 'Contoured notched-lapel women’s blazer, silk blouse, tie/scarf accent & tailored trousers.',
+    description: 'Breathable summer lawn kurta with embroidered neckline, side slits & tailored cigarette trousers.',
+    available: true,
+  },
+  {
+    id: 'female-shalwar-kameez',
+    gender: 'female',
+    name: 'Shalwar Kameez with Dupatta',
+    categoryGroup: 'Pakistani Women’s Couture',
+    slot: 'suit',
+    archetype: 'shalwar-kameez',
+    recommendedFabric: 'silk',
+    defaultUpperColor: '#14532d',
+    defaultLowerColor: '#f4efe6',
+    description: 'Embroidered Pakistani Kameez paired with pleated Shalwar & draped zari dupatta.',
+    available: true,
+  },
+  {
+    id: 'female-pakistani-anarkali',
+    gender: 'female',
+    name: 'Long Anarkali Frock',
+    categoryGroup: 'Pakistani Women’s Couture',
+    slot: 'full',
+    archetype: 'anarkali',
+    recommendedFabric: 'velvet',
+    defaultUpperColor: '#7f1d1d',
+    defaultLowerColor: '#f4efe6',
+    description: 'Kalidar flared Anarkali frock with gold zari border & draped shoulder dupatta.',
+    available: true,
+  },
+  {
+    id: 'female-gharara-suit',
+    gender: 'female',
+    name: 'Festive Gharara Suit',
+    categoryGroup: 'Pakistani Women’s Couture',
+    slot: 'suit',
+    archetype: 'gharara',
+    recommendedFabric: 'silk',
+    defaultUpperColor: '#b91c1c',
+    defaultLowerColor: '#f4efe6',
+    description: 'Short embroidered kurti paired with flared ruffled gharara & festive zari dupatta.',
+    available: true,
+  },
+  {
+    id: 'female-lehenga-choli',
+    gender: 'female',
+    name: 'Bridal / Party Lehenga Choli',
+    categoryGroup: 'Pakistani Women’s Couture',
+    slot: 'suit',
+    archetype: 'gharara',
+    recommendedFabric: 'velvet',
+    defaultUpperColor: '#7f1d1d',
+    defaultLowerColor: '#d4af37',
+    description: 'Embellished velvet choli paired with flared bridal lehenga skirt & zari dupatta.',
+    available: true,
+  },
+  {
+    id: 'female-kurti-jeans',
+    gender: 'female',
+    name: 'Casual Kurti & Jeans',
+    categoryGroup: 'Modern Tailoring & Western',
+    slot: 'top',
+    archetype: 'tunic',
+    recommendedFabric: 'cotton',
+    defaultUpperColor: '#047857',
+    defaultLowerColor: '#1e3a8a',
+    defaultBottomId: 'female-jeans',
+    description: 'یونیورسٹی اور کیژول',
+    available: true,
+  },
+  {
+    id: 'female-velvet-suit',
+    gender: 'female',
+    name: 'Embroidered Velvet Suit',
+    categoryGroup: 'Pakistani Women’s Couture',
+    slot: 'suit',
+    archetype: 'shalwar-kameez',
+    recommendedFabric: 'velvet',
+    defaultUpperColor: '#7f1d1d',
+    defaultLowerColor: '#f4efe6',
+    description: 'سردیوں کی شادی',
+    available: true,
+  },
+  {
+    id: 'female-saree',
+    gender: 'female',
+    name: 'Elegant Saree',
+    categoryGroup: 'Pakistani Women’s Couture',
+    slot: 'full',
+    archetype: 'evening-gown',
+    recommendedFabric: 'silk',
+    defaultUpperColor: '#b91c1c',
+    defaultLowerColor: '#d4af37',
+    description: 'پارٹی اور تقریب',
+    available: true,
+  },
+  {
+    id: 'female-winter-coat',
+    gender: 'female',
+    name: 'Winter Shawl / Long Coat',
+    categoryGroup: 'Dresses & Abayas',
+    slot: 'full',
+    archetype: 'abaya',
+    recommendedFabric: 'wool',
+    defaultUpperColor: '#5c3a21',
+    defaultLowerColor: '#f4efe6',
+    description: 'سردیوں کا اسٹائل',
     available: true,
   },
   {
     id: 'female-blazer',
     gender: 'female',
-    name: 'Blazer',
-    categoryGroup: 'Suits & Tailoring',
+    name: 'Women’s Tailored Blazer & Pants',
+    categoryGroup: 'Modern Tailoring & Western',
     slot: 'top',
     archetype: 'blazer',
     recommendedFabric: 'wool',
-    defaultUpperColor: '#7f1d1d',
+    defaultUpperColor: '#1e3a8a',
     defaultLowerColor: '#14171f',
     defaultBottomId: 'female-trousers',
-    description: 'Tailored single-breasted blazer contoured over crisp blouse & trousers.',
+    description: 'Contoured notched-lapel women’s blazer layered over silk blouse & tailored trousers.',
     available: true,
   },
   {
     id: 'female-shirt',
     gender: 'female',
     name: 'Shirt',
-    categoryGroup: 'Shirts & Tops',
+    categoryGroup: 'Modern Tailoring & Western',
     slot: 'top',
     archetype: 'dress-shirt',
     recommendedFabric: 'silk',
@@ -537,7 +810,7 @@ export const FEMALE_GARMENTS: GarmentDefinition[] = [
     id: 'female-tshirt',
     gender: 'female',
     name: 'T-Shirt',
-    categoryGroup: 'Shirts & Tops',
+    categoryGroup: 'Modern Tailoring & Western',
     slot: 'top',
     archetype: 'tshirt',
     recommendedFabric: 'cotton',
@@ -551,7 +824,7 @@ export const FEMALE_GARMENTS: GarmentDefinition[] = [
     id: 'female-tunic',
     gender: 'female',
     name: 'Tunic',
-    categoryGroup: 'Shirts & Tops',
+    categoryGroup: 'Modern Tailoring & Western',
     slot: 'top',
     archetype: 'tunic',
     recommendedFabric: 'linen',
@@ -565,7 +838,7 @@ export const FEMALE_GARMENTS: GarmentDefinition[] = [
     id: 'female-sweater',
     gender: 'female',
     name: 'Sweater',
-    categoryGroup: 'Shirts & Tops',
+    categoryGroup: 'Modern Tailoring & Western',
     slot: 'top',
     archetype: 'sweater',
     recommendedFabric: 'wool',
@@ -651,7 +924,7 @@ export const FEMALE_GARMENTS: GarmentDefinition[] = [
     recommendedFabric: 'wool',
     defaultUpperColor: '#f8fafc',
     defaultLowerColor: '#14171f',
-    description: 'High-waisted cigarette trousers tailored cleanly over heels.',
+    description: 'High-waisted cigarette trousers tailored cleanly over footwear.',
     available: true,
   },
   {
@@ -665,46 +938,6 @@ export const FEMALE_GARMENTS: GarmentDefinition[] = [
     defaultUpperColor: '#14171f',
     defaultLowerColor: '#b91c1c',
     description: 'Flared A-line pleated midi skirt with structured waistband.',
-    available: true,
-  },
-  {
-    id: 'female-kurta',
-    gender: 'female',
-    name: 'Kurta',
-    categoryGroup: 'Traditional Pakistani',
-    slot: 'top',
-    archetype: 'kurta',
-    recommendedFabric: 'cotton',
-    defaultUpperColor: '#38bdf8',
-    defaultLowerColor: '#f8fafc',
-    defaultBottomId: 'female-trousers',
-    description: 'Tailored Pakistani straight kurta with side slits & embroidered neckline.',
-    available: true,
-  },
-  {
-    id: 'female-shalwar-kameez',
-    gender: 'female',
-    name: 'Shalwar Kameez',
-    categoryGroup: 'Traditional Pakistani',
-    slot: 'suit',
-    archetype: 'shalwar-kameez',
-    recommendedFabric: 'silk',
-    defaultUpperColor: '#14532d',
-    defaultLowerColor: '#f4efe6',
-    description: 'Embroidered Pakistani Kameez paired with pleated Shalwar & draped dupatta.',
-    available: true,
-  },
-  {
-    id: 'female-pakistani-anarkali',
-    gender: 'female',
-    name: 'Traditional Pakistani Couture',
-    categoryGroup: 'Traditional Pakistani',
-    slot: 'full',
-    archetype: 'anarkali',
-    recommendedFabric: 'velvet',
-    defaultUpperColor: '#7f1d1d',
-    defaultLowerColor: '#f4efe6',
-    description: 'Kalidar flared Anarkali pishwas with gold zari border & draped shoulder dupatta.',
     available: true,
   },
 ];

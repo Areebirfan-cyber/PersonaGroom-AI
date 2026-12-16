@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { AvatarGender, FABRIC_SPECS, FabricType } from './types';
 
 const bumpCache = new Map<string, THREE.CanvasTexture>();
+const roughnessCache = new Map<string, THREE.CanvasTexture>();
 const colorTexCache = new Map<string, THREE.CanvasTexture>();
 
 function makeProceduralTexture(
@@ -82,25 +83,29 @@ export function createHumanSkinMaterial(
     sheenColor: new THREE.Color('#f4b49a'),
     bumpMap: bump,
     bumpScale: isHead ? 0 : 0.00035,
-    envMapIntensity: 0.55,
+    envMapIntensity: 0.58,
   });
 }
 
+/**
+ * High-resolution 512x512 procedural Canvas bumpMap textures for authentic textile weave relief.
+ * Paired with world-metric UVs on garment geometry so weaves never stretch across panels.
+ */
 export function getFabricBumpTexture(fabric: FabricType): THREE.CanvasTexture {
   switch (fabric) {
     case 'denim':
       return makeProceduralTexture(
         bumpCache,
-        'denim-bump',
-        256,
+        'denim-bump-512',
+        512,
         (ctx, s) => {
           const img = ctx.createImageData(s, s);
           const d = img.data;
           for (let y = 0; y < s; y++) {
             for (let x = 0; x < s; x++) {
               const i = (y * s + x) * 4;
-              const twill = Math.sin((x + y * 1.45) * 0.95) * 34;
-              const yarn = Math.sin((x - y) * 1.7) * 9;
+              const twill = Math.sin((x + y * 1.5) * 0.78) * 34;
+              const yarn = Math.sin((x - y) * 1.35) * 10;
               const v = Math.max(0, Math.min(255, Math.round(128 + twill + yarn)));
               d[i] = v;
               d[i + 1] = v;
@@ -110,25 +115,25 @@ export function getFabricBumpTexture(fabric: FabricType): THREE.CanvasTexture {
           }
           ctx.putImageData(img, 0, 0);
         },
-        9,
-        11,
+        4,
+        4,
         false
       );
 
     case 'linen':
       return makeProceduralTexture(
         bumpCache,
-        'linen-bump',
-        256,
+        'linen-bump-512',
+        512,
         (ctx, s) => {
           const img = ctx.createImageData(s, s);
           const d = img.data;
           for (let y = 0; y < s; y++) {
             for (let x = 0; x < s; x++) {
               const i = (y * s + x) * 4;
-              const warp = Math.sin(x * 0.78) * 19;
-              const weft = Math.sin(y * 0.78) * 19;
-              const slub = Math.sin(x * 0.14 + Math.cos(y * 0.22)) * 16;
+              const warp = Math.sin(x * 0.68) * 20;
+              const weft = Math.sin(y * 0.68) * 20;
+              const slub = Math.sin(x * 0.12 + Math.cos(y * 0.18)) * 18;
               const v = Math.max(0, Math.min(255, Math.round(128 + warp + weft + slub)));
               d[i] = v;
               d[i + 1] = v;
@@ -138,25 +143,25 @@ export function getFabricBumpTexture(fabric: FabricType): THREE.CanvasTexture {
           }
           ctx.putImageData(img, 0, 0);
         },
-        7,
-        9,
+        4,
+        4,
         false
       );
 
     case 'wool':
       return makeProceduralTexture(
         bumpCache,
-        'wool-bump',
-        256,
+        'wool-bump-512',
+        512,
         (ctx, s) => {
           const img = ctx.createImageData(s, s);
           const d = img.data;
           for (let y = 0; y < s; y++) {
             for (let x = 0; x < s; x++) {
               const i = (y * s + x) * 4;
-              const zig = Math.sin((x % 32 < 16 ? x + y : -x + y) * 0.88) * 20;
-              const grain = ((x * 17 + y * 31) % 17) - 8;
-              const v = Math.max(0, Math.min(255, Math.round(128 + zig + grain)));
+              const herringbone = Math.sin((x % 32 < 16 ? x + y : -x + y) * 0.72) * 22;
+              const nap = Math.sin(x * 0.27) * Math.cos(y * 0.31) * 8 + (((x * 17 + y * 31) % 15) - 7);
+              const v = Math.max(0, Math.min(255, Math.round(128 + herringbone + nap)));
               d[i] = v;
               d[i + 1] = v;
               d[i + 2] = v;
@@ -165,26 +170,26 @@ export function getFabricBumpTexture(fabric: FabricType): THREE.CanvasTexture {
           }
           ctx.putImageData(img, 0, 0);
         },
-        8,
-        10,
+        4,
+        4,
         false
       );
 
     case 'leather':
       return makeProceduralTexture(
         bumpCache,
-        'leather-bump',
-        256,
+        'leather-bump-512',
+        512,
         (ctx, s) => {
           ctx.fillStyle = '#808080';
           ctx.fillRect(0, 0, s, s);
-          for (let i = 0; i < 650; i++) {
-            const x = (i * 73) % s;
-            const y = (i * 137) % s;
-            const r = 4 + (i % 5);
+          for (let i = 0; i < 1600; i++) {
+            const x = (i * 97) % s;
+            const y = (i * 173) % s;
+            const r = 4 + (i % 6);
             const grad = ctx.createRadialGradient(x, y, 0.5, x, y, r);
-            grad.addColorStop(0, '#a8a8a8');
-            grad.addColorStop(0.75, '#707070');
+            grad.addColorStop(0, '#aeaeae');
+            grad.addColorStop(0.75, '#6e6e6e');
             grad.addColorStop(1, 'rgba(128,128,128,0)');
             ctx.fillStyle = grad;
             ctx.beginPath();
@@ -192,23 +197,23 @@ export function getFabricBumpTexture(fabric: FabricType): THREE.CanvasTexture {
             ctx.fill();
           }
         },
-        5,
-        6,
+        3,
+        3,
         false
       );
 
     case 'velvet':
       return makeProceduralTexture(
         bumpCache,
-        'velvet-bump',
-        256,
+        'velvet-bump-512',
+        512,
         (ctx, s) => {
           const img = ctx.createImageData(s, s);
           const d = img.data;
           for (let y = 0; y < s; y++) {
             for (let x = 0; x < s; x++) {
               const i = (y * s + x) * 4;
-              const pile = Math.sin(x * 1.45) * Math.cos(y * 1.45) * 20;
+              const pile = Math.sin(x * 1.25) * Math.cos(y * 1.25) * 20;
               const v = Math.max(0, Math.min(255, Math.round(128 + pile)));
               d[i] = v;
               d[i + 1] = v;
@@ -218,25 +223,26 @@ export function getFabricBumpTexture(fabric: FabricType): THREE.CanvasTexture {
           }
           ctx.putImageData(img, 0, 0);
         },
-        10,
-        12,
+        5,
+        5,
         false
       );
 
     case 'polyester':
     case 'silk':
     case 'satin':
+    case 'chiffon':
       return makeProceduralTexture(
         bumpCache,
-        `${fabric}-bump`,
-        256,
+        `${fabric}-bump-512`,
+        512,
         (ctx, s) => {
           const img = ctx.createImageData(s, s);
           const d = img.data;
           for (let y = 0; y < s; y++) {
             for (let x = 0; x < s; x++) {
               const i = (y * s + x) * 4;
-              const weft = Math.sin(y * 1.25) * 7 + Math.sin(x * 0.5) * 4;
+              const weft = Math.sin(y * 1.15) * 8 + Math.sin(x * 0.45) * 4;
               const v = Math.max(0, Math.min(255, Math.round(128 + weft)));
               d[i] = v;
               d[i + 1] = v;
@@ -246,8 +252,8 @@ export function getFabricBumpTexture(fabric: FabricType): THREE.CanvasTexture {
           }
           ctx.putImageData(img, 0, 0);
         },
-        8,
-        10,
+        4,
+        4,
         false
       );
 
@@ -255,17 +261,18 @@ export function getFabricBumpTexture(fabric: FabricType): THREE.CanvasTexture {
     default:
       return makeProceduralTexture(
         bumpCache,
-        'cotton-bump',
-        256,
+        'cotton-bump-512',
+        512,
         (ctx, s) => {
           const img = ctx.createImageData(s, s);
           const d = img.data;
           for (let y = 0; y < s; y++) {
             for (let x = 0; x < s; x++) {
               const i = (y * s + x) * 4;
-              const warp = Math.sin(x * 1.1) * 14;
-              const weft = Math.sin(y * 1.1) * 14;
-              const v = Math.max(0, Math.min(255, Math.round(128 + warp + weft)));
+              const warp = Math.sin(x * 0.92) * 15;
+              const weft = Math.sin(y * 0.92) * 15;
+              const threadCross = Math.sin(x * 0.92 + y * 0.92) * 5;
+              const v = Math.max(0, Math.min(255, Math.round(128 + warp + weft + threadCross)));
               d[i] = v;
               d[i + 1] = v;
               d[i + 2] = v;
@@ -274,51 +281,108 @@ export function getFabricBumpTexture(fabric: FabricType): THREE.CanvasTexture {
           }
           ctx.putImageData(img, 0, 0);
         },
-        9,
-        11,
+        5,
+        5,
         false
       );
   }
 }
 
+/**
+ * High-resolution 512x512 procedural roughnessMap (linear NoColorSpace)
+ * so thread ridges catch studio rim & key light cleanly while preserving exact fabric spec roughness.
+ */
+export function getFabricRoughnessTexture(fabric: FabricType): THREE.CanvasTexture {
+  const key = `${fabric}-roughness-512`;
+  return makeProceduralTexture(
+    roughnessCache,
+    key,
+    512,
+    (ctx, s) => {
+      const img = ctx.createImageData(s, s);
+      const d = img.data;
+      for (let y = 0; y < s; y++) {
+        for (let x = 0; x < s; x++) {
+          const i = (y * s + x) * 4;
+          let val = 242;
+          if (fabric === 'silk' || fabric === 'satin' || fabric === 'chiffon') {
+            // Subtle directional sheen variation across warp threads
+            val = 225 + Math.sin(x * 0.45 + Math.sin(y * 0.15)) * 22;
+          } else if (fabric === 'wool' || fabric === 'linen') {
+            // Textured slub / herringbone roughness modulation
+            val = 232 + Math.sin((x + y) * 0.72) * 16 + (((x * 13 + y * 29) % 11) - 5);
+          } else if (fabric === 'denim') {
+            val = 230 + Math.sin((x + y * 1.5) * 0.78) * 18;
+          } else if (fabric === 'leather') {
+            val = 228 + Math.sin(x * 0.35) * Math.cos(y * 0.35) * 20;
+          } else {
+            // Cotton / Lawn fine weave micro-roughness
+            val = 238 + Math.sin(x * 0.92) * Math.sin(y * 0.92) * 14;
+          }
+          const v = Math.max(185, Math.min(255, Math.round(val)));
+          d[i] = v;
+          d[i + 1] = v;
+          d[i + 2] = v;
+          d[i + 3] = 255;
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+    },
+    fabric === 'cotton' ? 5 : 4,
+    fabric === 'cotton' ? 5 : 4,
+    false
+  );
+}
+
+/**
+ * Crisp 512x512 striped shirt texture designed for world-metric UVs so stripes
+ * stay vertical, razor-sharp, and identically proportioned on chest, sleeves & collar.
+ */
 export function getStripedShirtTexture(baseHex: string): THREE.CanvasTexture {
-  const key = `stripe-${baseHex}`;
+  const key = `stripe-512-${baseHex}`;
   return makeProceduralTexture(
     colorTexCache,
     key,
-    256,
+    512,
     (ctx, s) => {
       const base = new THREE.Color(baseHex);
-      const light = base.clone().lerp(new THREE.Color('#f1f5f9'), 0.72);
+      const light = base.clone().lerp(new THREE.Color('#f8fafc'), 0.78);
+      const mid = base.clone().lerp(new THREE.Color('#ffffff'), 0.25);
+
       ctx.fillStyle = `#${base.getHexString()}`;
       ctx.fillRect(0, 0, s, s);
-      const stripeW = s / 16;
-      ctx.fillStyle = `#${light.getHexString()}`;
-      for (let x = 0; x < s; x += stripeW * 2) {
-        ctx.fillRect(x, 0, stripeW * 0.42, s);
+
+      const pitch = s / 8; // 8 clean vertical stripe cycles per 512px tile
+      for (let x = 0; x < s; x += pitch) {
+        // Main crisp ivory/white vertical stripe
+        ctx.fillStyle = `#${light.getHexString()}`;
+        ctx.fillRect(x, 0, pitch * 0.22, s);
+        // Subtle fine pinstripe beside main stripe for tailored shirting look
+        ctx.fillStyle = `#${mid.getHexString()}`;
+        ctx.fillRect(x + pitch * 0.34, 0, pitch * 0.08, s);
       }
     },
-    4,
+    2,
     2,
     true
   );
 }
 
 export function getDenimAlbedoTexture(baseHex: string): THREE.CanvasTexture {
-  const key = `denim-alb-${baseHex}`;
+  const key = `denim-alb-512-${baseHex}`;
   return makeProceduralTexture(
     colorTexCache,
     key,
-    256,
+    512,
     (ctx, s) => {
       const base = new THREE.Color(baseHex);
-      const weftWhite = base.clone().lerp(new THREE.Color('#cbd5e1'), 0.25);
+      const weftWhite = base.clone().lerp(new THREE.Color('#cbd5e1'), 0.26);
       ctx.fillStyle = `#${base.getHexString()}`;
       ctx.fillRect(0, 0, s, s);
       ctx.strokeStyle = `#${weftWhite.getHexString()}`;
-      ctx.lineWidth = 1.1;
-      ctx.globalAlpha = 0.28;
-      for (let i = -s; i < s * 2; i += 6) {
+      ctx.lineWidth = 1.4;
+      ctx.globalAlpha = 0.26;
+      for (let i = -s; i < s * 2; i += 8) {
         ctx.beginPath();
         ctx.moveTo(i, 0);
         ctx.lineTo(i + s, s);
@@ -326,8 +390,8 @@ export function getDenimAlbedoTexture(baseHex: string): THREE.CanvasTexture {
       }
       ctx.globalAlpha = 1;
     },
-    5,
-    6,
+    3,
+    3,
     true
   );
 }
@@ -399,13 +463,15 @@ export function createFabricMaterial(
     photoTexture?: THREE.Texture | null;
     doubleSided?: boolean;
     polygonOffsetUnits?: number;
+    polygonOffsetFactor?: number;
     striped?: boolean;
   }
 ): THREE.MeshPhysicalMaterial {
   const spec = FABRIC_SPECS[fabric] || FABRIC_SPECS.cotton;
   const baseColor = new THREE.Color(hexColor);
-  const sheenColor = baseColor.clone().lerp(new THREE.Color('#ffffff'), 0.42);
+  const sheenColor = baseColor.clone().lerp(new THREE.Color('#ffffff'), 0.44);
   const bumpMap = getFabricBumpTexture(fabric);
+  const roughnessMap = getFabricRoughnessTexture(fabric);
 
   let albedoMap: THREE.Texture | null = null;
   if (options?.photoTexture) {
@@ -416,10 +482,13 @@ export function createFabricMaterial(
     albedoMap = getDenimAlbedoTexture(hexColor);
   }
 
+  const offsetUnits = options?.polygonOffsetUnits ?? 0;
+
   return new THREE.MeshPhysicalMaterial({
     color: albedoMap ? new THREE.Color('#ffffff') : baseColor,
     map: albedoMap,
     roughness: spec.roughness,
+    roughnessMap,
     metalness: spec.metalness,
     sheen: spec.sheen,
     sheenRoughness: spec.sheenRoughness,
@@ -430,22 +499,30 @@ export function createFabricMaterial(
     bumpScale: spec.bumpScale,
     envMapIntensity:
       fabric === 'satin' || fabric === 'leather'
-        ? 1.1
+        ? 1.05
         : fabric === 'silk' || fabric === 'polyester'
         ? 0.82
-        : 0.62,
+        : 0.6,
     side: options?.doubleSided ? THREE.DoubleSide : THREE.FrontSide,
-    polygonOffset: (options?.polygonOffsetUnits ?? 0) !== 0,
-    polygonOffsetFactor: options?.polygonOffsetUnits ? -1 : 0,
-    polygonOffsetUnits: options?.polygonOffsetUnits ?? 0,
+    polygonOffset: offsetUnits !== 0,
+    polygonOffsetFactor:
+      options?.polygonOffsetFactor ?? (offsetUnits !== 0 ? (offsetUnits < 0 ? -2 : 2) : 0),
+    polygonOffsetUnits: offsetUnits,
   });
 }
 
-export function createTrimMaterial(hexColor: string, metallic = true): THREE.MeshStandardMaterial {
+export function createTrimMaterial(
+  hexColor: string,
+  metallic = true,
+  polygonOffsetUnits = 0
+): THREE.MeshStandardMaterial {
   return new THREE.MeshStandardMaterial({
     color: new THREE.Color(hexColor),
-    roughness: metallic ? 0.26 : 0.54,
-    metalness: metallic ? 0.84 : 0.06,
-    envMapIntensity: metallic ? 1.2 : 0.6,
+    roughness: metallic ? 0.24 : 0.48,
+    metalness: metallic ? 0.84 : 0.08,
+    envMapIntensity: metallic ? 1.15 : 0.65,
+    polygonOffset: polygonOffsetUnits !== 0,
+    polygonOffsetFactor: polygonOffsetUnits !== 0 ? -2 : 0,
+    polygonOffsetUnits,
   });
 }

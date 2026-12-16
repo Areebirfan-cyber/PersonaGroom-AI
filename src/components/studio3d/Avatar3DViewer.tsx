@@ -9,6 +9,7 @@ import {
   CameraPreset,
   FabricType,
   FitType,
+  FootwearStyle,
   GarmentDefinition,
   SizeCode,
 } from './types';
@@ -36,6 +37,9 @@ interface Avatar3DViewerProps {
   fabric: FabricType;
   upperColor: string;
   lowerColor: string;
+  footwearStyle: FootwearStyle;
+  shoeColor: string;
+  accessoryColor?: string;
   size: SizeCode;
   fit: FitType;
   photoTextureUrl: string | null;
@@ -48,10 +52,10 @@ interface Avatar3DViewerProps {
 }
 
 const CAMERA_PRESET_POSITIONS: Record<CameraPreset, THREE.Vector3> = {
-  front: new THREE.Vector3(0, 1.05, 2.92),
-  side: new THREE.Vector3(2.92, 1.05, 0.0),
-  back: new THREE.Vector3(0, 1.05, -2.92),
-  'three-quarter': new THREE.Vector3(1.92, 1.12, 2.22),
+  front: new THREE.Vector3(0, 1.02, 3.55),
+  side: new THREE.Vector3(3.55, 1.02, 0.0),
+  back: new THREE.Vector3(0, 1.02, -3.55),
+  'three-quarter': new THREE.Vector3(2.24, 1.02, 2.75),
 };
 
 function createSoftContactShadowTexture(): THREE.CanvasTexture {
@@ -91,6 +95,9 @@ export const Avatar3DViewer = React.forwardRef<Avatar3DViewerHandle, Avatar3DVie
       fabric,
       upperColor,
       lowerColor,
+      footwearStyle,
+      shoeColor,
+      accessoryColor,
       size,
       fit,
       photoTextureUrl,
@@ -133,7 +140,7 @@ export const Avatar3DViewer = React.forwardRef<Avatar3DViewerHandle, Avatar3DVie
         const ctx = threeRef.current;
         if (!ctx) return;
         const offset = ctx.camera.position.clone().sub(ctx.controls.target);
-        const nextLen = THREE.MathUtils.clamp(offset.length() * 0.84, 1.3, 5.2);
+        const nextLen = THREE.MathUtils.clamp(offset.length() * 0.84, 1.3, 6.2);
         offset.setLength(nextLen);
         ctx.desiredCameraPos = ctx.controls.target.clone().add(offset);
       },
@@ -141,17 +148,20 @@ export const Avatar3DViewer = React.forwardRef<Avatar3DViewerHandle, Avatar3DVie
         const ctx = threeRef.current;
         if (!ctx) return;
         const offset = ctx.camera.position.clone().sub(ctx.controls.target);
-        const nextLen = THREE.MathUtils.clamp(offset.length() * 1.18, 1.3, 5.2);
+        const nextLen = THREE.MathUtils.clamp(offset.length() * 1.18, 1.3, 6.2);
         offset.setLength(nextLen);
         ctx.desiredCameraPos = ctx.controls.target.clone().add(offset);
       },
       resetCameraAndPose: () => {
         const ctx = threeRef.current;
         if (!ctx) return;
-        const targetY = (measurements.heightCm / 100) * 0.51;
-        ctx.desiredTarget = new THREE.Vector3(0, targetY, 0);
+        const aspect = ctx.camera.aspect || 1;
+        const distScale =
+          aspect < 0.72 ? THREE.MathUtils.clamp(0.72 / Math.max(aspect, 0.45), 1.0, 1.35) : 1.0;
         const frontPos = CAMERA_PRESET_POSITIONS.front.clone();
-        frontPos.y = targetY + 0.14;
+        frontPos.x *= distScale;
+        frontPos.z *= distScale;
+        ctx.desiredTarget = new THREE.Vector3(0, 0.92, 0);
         ctx.desiredCameraPos = frontPos;
         ctx.stageRoot.rotation.y = 0;
         ctx.animCtrl?.resetPose();
@@ -205,7 +215,7 @@ export const Avatar3DViewer = React.forwardRef<Avatar3DViewerHandle, Avatar3DVie
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.06;
       renderer.shadowMap.enabled = !isSoftwareGl;
-      renderer.shadowMap.type = THREE.PCFShadowMap;
+      renderer.shadowMap.type = isSoftwareGl ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 
       container.innerHTML = '';
       container.appendChild(renderer.domElement);
@@ -221,10 +231,9 @@ export const Avatar3DViewer = React.forwardRef<Avatar3DViewerHandle, Avatar3DVie
       renderer.domElement.addEventListener('webglcontextrestored', handleContextRestored);
 
       const scene = new THREE.Scene();
-      // Clean editorial neutral dark-slate fashion studio backdrop (zero neon!)
-      const studioBg = new THREE.Color('#181c24');
-      scene.background = studioBg;
-      scene.fog = new THREE.Fog('#181c24', 7.5, 16);
+      // Sleek editorial dark studio backdrop (#0e0f13)
+      scene.background = new THREE.Color('#0e0f13');
+      scene.fog = new THREE.Fog('#0e0f13', 7.5, 16);
 
       const pmrem = new THREE.PMREMGenerator(renderer);
       const roomEnv = new RoomEnvironment();
@@ -233,21 +242,22 @@ export const Avatar3DViewer = React.forwardRef<Avatar3DViewerHandle, Avatar3DVie
 
       const initialAspect =
         Math.max(container.clientWidth, 1) / Math.max(container.clientHeight, 1);
-      const camera = new THREE.PerspectiveCamera(35, initialAspect, 0.1, 40);
+      const camera = new THREE.PerspectiveCamera(40, initialAspect, 0.1, 40);
       const initDistScale =
-        initialAspect < 0.85
-          ? THREE.MathUtils.clamp(0.85 / Math.max(initialAspect, 0.48), 1.0, 1.38)
+        initialAspect < 0.72
+          ? THREE.MathUtils.clamp(0.72 / Math.max(initialAspect, 0.45), 1.0, 1.35)
           : 1.0;
-      camera.position
-        .copy(CAMERA_PRESET_POSITIONS['three-quarter'])
-        .multiplyScalar(initDistScale);
+      const initCamPos = CAMERA_PRESET_POSITIONS['three-quarter'].clone();
+      initCamPos.x *= initDistScale;
+      initCamPos.z *= initDistScale;
+      camera.position.copy(initCamPos);
 
       const controls = new OrbitControls(camera, renderer.domElement);
       controls.enableDamping = !isSoftwareGl;
       controls.dampingFactor = 0.065;
-      controls.target.set(0, 0.9, 0);
+      controls.target.set(0, 0.92, 0);
       controls.minDistance = 1.3;
-      controls.maxDistance = 5.2;
+      controls.maxDistance = 6.8;
       controls.minPolarAngle = 0.14;
       controls.maxPolarAngle = Math.PI * 0.51;
       controls.enablePan = false;
@@ -260,7 +270,7 @@ export const Avatar3DViewer = React.forwardRef<Avatar3DViewerHandle, Avatar3DVie
       };
       controls.addEventListener('start', stopTween);
 
-      // Balanced 3-Point Photography Studio Rig (Warm Key, Cool Fill, Rim Separation)
+      // Original 3-Point Dark Studio Rig (Warm Key, Cool Fill, Rim Separation)
       const hemi = new THREE.HemisphereLight('#f1f5f9', '#1e2430', 0.62);
       scene.add(hemi);
 
@@ -268,9 +278,10 @@ export const Avatar3DViewer = React.forwardRef<Avatar3DViewerHandle, Avatar3DVie
       keyLight.position.set(2.3, 3.6, 3.2);
       keyLight.castShadow = !isSoftwareGl;
       keyLight.shadow.mapSize.set(2048, 2048);
+      keyLight.shadow.radius = 3;
       keyLight.shadow.camera.near = 0.5;
       keyLight.shadow.camera.far = 12;
-      const d = 1.6;
+      const d = 1.65;
       keyLight.shadow.camera.left = -d;
       keyLight.shadow.camera.right = d;
       keyLight.shadow.camera.top = d + 0.65;
@@ -287,11 +298,11 @@ export const Avatar3DViewer = React.forwardRef<Avatar3DViewerHandle, Avatar3DVie
       rimLight.position.set(-0.6, 2.8, -3.2);
       scene.add(rimLight);
 
-      // Matte Studio Floor + Subtle Brushed Slate Turntable Plinth + Soft Contact Shadow
+      // Matte Dark Studio Floor + Slate Turntable Plinth + Soft Contact Shadow
       const floorGeo = new THREE.CircleGeometry(8.5, 64);
       floorGeo.rotateX(-Math.PI / 2);
       const floorMat = new THREE.MeshStandardMaterial({
-        color: '#141820',
+        color: '#101218',
         roughness: 0.78,
         metalness: 0.08,
       });
@@ -302,7 +313,7 @@ export const Avatar3DViewer = React.forwardRef<Avatar3DViewerHandle, Avatar3DVie
 
       const plinthGeo = new THREE.CylinderGeometry(1.02, 1.08, 0.024, 64);
       const plinthMat = new THREE.MeshStandardMaterial({
-        color: '#202633',
+        color: '#1b1f29',
         roughness: 0.55,
         metalness: 0.18,
       });
@@ -506,17 +517,19 @@ export const Avatar3DViewer = React.forwardRef<Avatar3DViewerHandle, Avatar3DVie
           fabric,
           upperColor,
           lowerColor,
+          footwearStyle,
+          shoeColor,
+          accessoryColor,
           size,
           fit,
           photoTexture: usePhotoTexture ? ctx.photoTexture : null,
         });
       }
 
-      const targetY = (measurements.heightCm / 100) * 0.51;
-      ctx.controls.target.set(0, targetY, 0);
+      ctx.controls.target.set(0, 0.92, 0);
     }, [gender, measurements, mannequinToneHex, customGlbAsset]);
 
-    // 3. Fast In-Place Outfit Swap (Preserves Camera Position & Active Walk Animation!)
+    // 3. Fast In-Place Outfit & Footwear Swap (Preserves Camera Position & Active Walk Animation!)
     useEffect(() => {
       const ctx = threeRef.current;
       if (!ctx || !ctx.avatarRig || customGlbAsset) return;
@@ -528,11 +541,14 @@ export const Avatar3DViewer = React.forwardRef<Avatar3DViewerHandle, Avatar3DVie
         fabric,
         upperColor,
         lowerColor,
+        footwearStyle,
+        shoeColor,
+        accessoryColor,
         size,
         fit,
         photoTexture: usePhotoTexture ? ctx.photoTexture : null,
       });
-    }, [garment, companionBottom, fabric, upperColor, lowerColor, size, fit, usePhotoTexture]);
+    }, [garment, companionBottom, fabric, upperColor, lowerColor, footwearStyle, shoeColor, accessoryColor, size, fit, usePhotoTexture]);
 
     // 4. Load Uploaded Photo Texture cleanly when enabled
     useEffect(() => {
@@ -553,6 +569,9 @@ export const Avatar3DViewer = React.forwardRef<Avatar3DViewerHandle, Avatar3DVie
             fabric,
             upperColor,
             lowerColor,
+            footwearStyle,
+            shoeColor,
+            accessoryColor,
             size,
             fit,
             photoTexture: null,
@@ -582,6 +601,9 @@ export const Avatar3DViewer = React.forwardRef<Avatar3DViewerHandle, Avatar3DVie
             fabric,
             upperColor,
             lowerColor,
+            footwearStyle,
+            shoeColor,
+            accessoryColor,
             size,
             fit,
             photoTexture: tex,
@@ -597,11 +619,10 @@ export const Avatar3DViewer = React.forwardRef<Avatar3DViewerHandle, Avatar3DVie
       const basePos = CAMERA_PRESET_POSITIONS[cameraPreset].clone();
       const aspect = ctx.camera.aspect || 1;
       const distScale =
-        aspect < 0.85 ? THREE.MathUtils.clamp(0.85 / Math.max(aspect, 0.48), 1.0, 1.38) : 1.0;
-      basePos.multiplyScalar(distScale);
-      const targetY = (measurements.heightCm / 100) * 0.51;
-      basePos.y = targetY + 0.14;
-      ctx.desiredTarget = new THREE.Vector3(0, targetY, 0);
+        aspect < 0.72 ? THREE.MathUtils.clamp(0.72 / Math.max(aspect, 0.45), 1.0, 1.35) : 1.0;
+      basePos.x *= distScale;
+      basePos.z *= distScale;
+      ctx.desiredTarget = new THREE.Vector3(0, 0.92, 0);
       ctx.desiredCameraPos = basePos;
     }, [cameraPreset, presetSequence]);
 
@@ -623,7 +644,7 @@ export const Avatar3DViewer = React.forwardRef<Avatar3DViewerHandle, Avatar3DVie
       return (
         <div className="flex h-full w-full items-center justify-center bg-[#11151d] p-4 sm:p-6 overflow-y-auto">
           <div className="w-full max-w-md rounded-2xl border border-amber-400/25 bg-zinc-900/90 p-5 sm:p-6 shadow-2xl backdrop-blur-xl text-center">
-            <div className="mx-auto mb-3 inline-flex items-center gap-1.5 rounded-full border border-amber-400/30 bg-amber-400/10 px-3 py-1 text-[10px] font-bold uppercase tracking-widest text-amber-300">
+            <div className="mx-auto mb-3 inline-flex items-center gap-1.5 rounded-full border border-amber-400/30 bg-amber-400/10 px-3 py-1 text-sm font-bold uppercase tracking-widest text-amber-300">
               <Sparkles size={12} />
               <span>Atelier Studio Silhouette Preview</span>
             </div>
@@ -673,22 +694,22 @@ export const Avatar3DViewer = React.forwardRef<Avatar3DViewerHandle, Avatar3DVie
             </div>
 
             <h3 className="text-sm font-bold text-white">{garment.name}</h3>
-            <p className="mt-1 text-[11px] text-zinc-400">
+            <p className="mt-1 text-sm text-zinc-400">
               {fabric.toUpperCase()} &bull; {fit.toUpperCase()} FIT &bull; SIZE {size}
             </p>
             <div className="mt-3 flex items-center justify-center gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-mono text-zinc-200">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-2.5 py-1 text-sm font-mono text-zinc-200">
                 <span className="h-3 w-3 rounded-full border border-white/30" style={{ backgroundColor: upperColor }} />
                 Upper {upperColor}
               </span>
               {!isFlaredSilhouette && (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-2.5 py-1 text-[11px] font-mono text-zinc-200">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-2.5 py-1 text-sm font-mono text-zinc-200">
                   <span className="h-3 w-3 rounded-full border border-white/30" style={{ backgroundColor: lowerColor }} />
                   Lower {lowerColor}
                 </span>
               )}
             </div>
-            <p className="mt-3 text-[10px] leading-relaxed text-zinc-500">
+            <p className="mt-3 text-sm leading-relaxed text-zinc-500">
               WebGL hardware context is disabled on this device ({webGlError}); showing calibrated 2D studio silhouette instead.
             </p>
           </div>

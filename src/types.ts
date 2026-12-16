@@ -1,13 +1,28 @@
 export type Theme = 'dark' | 'emerald' | 'light';
-export type Language = 'en' | 'roman' | 'ur' | 'hi';
-export type Gender = 'auto' | 'men' | 'women' | 'unisex';
-export type AgeGroup = 'auto' | 'teen' | 'uni' | 'pro' | 'mature';
+export type Language =
+  | 'en'
+  | 'roman'
+  | 'ur'
+  | 'en_ur'
+  | 'punjabi'
+  | 'sindhi'
+  | 'pashto'
+  | 'balochi'
+  | 'saraiki'
+  | 'hindko'
+  | 'kashmiri'
+  | 'brahui'
+  | 'shina'
+  | 'balti'
+  | 'hi';
+export type Gender = 'auto' | 'men' | 'women' | 'unisex' | null;
+export type AgeGroup = 'auto' | 'teen' | 'uni' | 'pro' | 'mature' | null;
 export type StylePreference = 'traditional' | 'minimalist' | 'fusion' | 'luxury';
-export type StyleSelection = 'auto' | StylePreference;
-export type SkinToneId = 'auto' | 'fair_cool' | 'wheatish_medium' | 'warm_olive' | 'deep_dusky';
-export type BudgetTierId = 'auto' | 'under_5k' | '5k_15k' | '15k_35k' | 'luxury_35k';
+export type StyleSelection = 'auto' | StylePreference | null;
+export type SkinToneId = 'auto' | 'fair_cool' | 'wheatish_medium' | 'warm_olive' | 'deep_dusky' | null;
+export type BudgetTierId = 'auto' | 'under_5k' | '5k_15k' | '15k_35k' | 'luxury_35k' | null;
 export type AdaptiveProfileField = 'gender' | 'skinTone' | 'budgetTier' | 'styleSelection';
-export type Season = 'summer' | 'winter' | 'monsoon' | 'festive';
+export type Season = 'auto' | 'summer' | 'winter' | 'monsoon' | 'festive' | null;
 export type SeasonOccasionFilter = 'all' | 'summer_humid' | 'winter_festive' | 'wedding_season' | 'uni_daily';
 export type FormatMode =
   | 'lookbook_cards'
@@ -79,10 +94,54 @@ export interface MapsSource {
   snippet?: string;
 }
 
+export interface RecommendedItem {
+  name: string;
+  badge?: string;
+  whyItWorks: string;
+  howToUseOrWear?: string;
+  estimatedPricePkr: string;
+  whereToBuy: string;
+  searchQuery: string;
+  mapsQuery: string;
+  colorHexes?: string[];
+  imageUrl?: string;
+}
+
+export interface LiveAreaWeatherInfo {
+  area: string;
+  tempC?: number | null;
+  condition: string;
+  seasonTag?: 'summer' | 'winter' | 'monsoon' | 'festive';
+  humidityPct?: number | null;
+  windKmh?: number | null;
+  pm25?: number | null;
+  usAqi?: number | null;
+  smogLevel?: 'Low' | 'Moderate' | 'High' | 'Hazardous' | null;
+  source: 'open-meteo' | 'wttr' | '7timer' | 'climate_fallback';
+  summary: string;
+}
+
+export interface UIStateMetadata {
+  detectedGender: 'Men' | 'Women' | 'Kids' | null;
+  detectedOccasion: 'Casual' | 'Wedding' | 'Formal' | 'Party' | 'Festive' | null;
+  detectedLanguage: string;
+  topicType: 'outfit' | 'grooming' | 'clarification';
+  defaultSelectedOptionIndex: number;
+  detectedAgeGroup?: 'Teens' | 'Young Adults' | 'Professionals' | 'Mature' | null;
+  detectedSkinTone?: SkinToneId | null;
+  detectedSkinType?: string | null;
+  detectedBudgetTier?: Exclude<BudgetTierId, 'auto'> | null;
+  detectedStyleMood?: StylePreference | null;
+  detectedSeason?: Exclude<Season, 'auto'> | null;
+  detectedArea?: string | null;
+}
+
 export interface StylingAdvice {
   responseType?: ResponseType;
+  uiState?: UIStateMetadata;
   intro: string;
   followUpQuestion?: string;
+  recommendedItems?: RecommendedItem[];
   photoObservations?: string[];
   groomingTips?: string[];
   top?: string;
@@ -130,12 +189,16 @@ export interface StylingAdvice {
   disclaimer?: string;
   usedWardrobeItemIds?: string[];
   formatMode?: FormatMode;
+  liveWeather?: LiveAreaWeatherInfo | null;
   detectedContext?: {
     gender?: string;
     ageGroup?: string;
     occasion?: string;
     climate?: string;
     budget?: string;
+    skinType?: string;
+    skinTone?: string;
+    area?: string;
     modeLabel?: string;
   };
   visualAuditVerdict?: {
@@ -143,6 +206,14 @@ export interface StylingAdvice {
     clashingOrHoldback?: string[];
     verdictSummary?: string;
     darziBlueprintIfUnstitched?: string;
+    detectedProfile?: {
+      gender?: string;
+      ageGroup?: string;
+      skinTone?: string;
+      skinToneLabel?: string;
+    };
+    groomingBeardSkincare?: string[];
+    outfitUpgradesAndDarzi?: string[];
   };
   curatedOptions?: CuratedOutfitOption[];
   comparisonTable?: {
@@ -152,11 +223,98 @@ export interface StylingAdvice {
   };
   liveCameraAnalysis?: LiveCameraOutfitAnalysis;
   adaptiveIntake?: AdaptiveIntakePrompt;
+  darziSlipData?: {
+    status?: 'populated' | 'empty';
+    outfitTitle: string;
+    color?: string;
+    embroideryFinish?: string;
+    colorHexes?: string[];
+    fitPreference: 'Slim' | 'Regular' | 'Relaxed';
+    fabricAndQuantity: string;
+    collarOrNeckline: string;
+    damanAndPatti: string;
+    sleevesAndCuffs: string;
+    bottomCut: string;
+    tailorNotes?: string;
+    clothCareTip?: string;
+    footwearMatch?: string;
+    estimatedBudgetPkr?: string;
+    gender?: string;
+    occasion?: string;
+  };
+  agentState?: {
+    area?: string | null;
+    gender?: string | null;
+    age_group?: string | null;
+    language?: string | null;
+    skin_tone?: string | null;
+    skin_type?: string | null;
+    budget?: string | null;
+    budget_tier?: string | null;
+    style_mood?: string | null;
+    season?: string | null;
+    occasion?: string | null;
+    topic_type?: 'outfit' | 'grooming' | 'clarification';
+    runway_3d?: {
+      garment?: string;
+      garment_type?: string;
+      title?: string;
+      look_title?: string;
+      fabric?: string;
+      gender?: string;
+      primaryColor?: string;
+      primary_color?: string;
+      primary_color_hex?: string;
+      primary_hex?: string;
+      secondaryColor?: string;
+      secondary_color?: string;
+      secondary_color_hex?: string;
+      secondary_hex?: string;
+      colors?: string[];
+    } | null;
+    runway?: {
+      garment?: string;
+      title?: string;
+      fabric?: string;
+      gender?: string;
+      primaryColor?: string;
+      secondaryColor?: string;
+      colors?: string[];
+    } | null;
+    darzi_slip?: {
+      status: 'populated' | 'empty';
+      outfitTitle?: string;
+      garment_type?: string;
+      fabric?: string;
+      color?: string;
+      embroideryFinish?: string;
+      embroidery_finish?: string;
+      colorHexes?: string[];
+      fitPreference?: 'Slim' | 'Regular' | 'Relaxed';
+      fit_silhouette?: string;
+      fabricAndQuantity?: string;
+      collarOrNeckline?: string;
+      collar_neck?: string;
+      damanAndPatti?: string;
+      sleevesAndCuffs?: string;
+      bottomCut?: string;
+      length_details?: string;
+      tailorNotes?: string;
+      clothCareTip?: string;
+      footwearMatch?: string;
+      estimatedBudgetPkr?: string;
+      gender?: string;
+      occasion?: string;
+    } | null;
+  };
 }
 
 export interface AdaptiveIntakePrompt {
   originalPrompt: string;
+  originalLanguage?: Language;
+  intakeKind?: 'outfit' | 'grooming';
   missingFields: AdaptiveProfileField[];
+  quickReplyChips?: string[];
   selectedGender?: 'men' | 'women';
   selectedSkinTone?: Exclude<SkinToneId, 'auto'>;
   selectedBudgetTier?: Exclude<BudgetTierId, 'auto'>;
@@ -233,6 +391,9 @@ export interface CuratedOutfitOption {
   darziPrecision: string;
   estimatedBudgetPkr: string;
   smartShoppingTip?: string;
+  whereToBuy?: string;
+  searchQuery?: string;
+  mapsQuery?: string;
 }
 
 export type WardrobeCategory = 'top' | 'bottom' | 'outerwear' | 'footwear' | 'dupatta' | 'accessory';
@@ -299,10 +460,12 @@ export interface ChatMessage {
   images?: string[];
   advice?: StylingAdvice;
   error?: string;
+  errorDetail?: string;
   isError?: boolean;
   failedPrompt?: string;
   timestamp?: string;
   rating?: AdviceRating;
+  isStreaming?: boolean;
 }
 
 export interface SavedLook {

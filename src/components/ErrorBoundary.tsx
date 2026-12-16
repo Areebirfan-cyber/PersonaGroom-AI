@@ -55,14 +55,14 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
         <div className="liquid-glass-card w-full max-w-md rounded-3xl border border-border p-6 sm:p-8 text-center space-y-5 shadow-2xl">
           <div className="flex flex-col items-center gap-3">
             <BrandMonogram className="w-14 h-14 border-primary/40 bg-secondary text-primary" />
-            <div className="inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary/70 px-3 py-1 text-[11px] font-semibold text-primary">
+            <div className="inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary/70 px-3 py-1 text-sm font-semibold text-primary">
               <ShieldAlert size={13} />
               <span>Studio Recovery Shield</span>
             </div>
           </div>
 
           <div className="space-y-2">
-            <h1 className="font-display text-2xl font-bold tracking-tight text-foreground">
+            <h1 className="font-display text-sm font-bold tracking-tight text-foreground">
               PersonaGroomAI hit a temporary hiccup
             </h1>
             <p className="text-sm text-muted-foreground leading-relaxed">

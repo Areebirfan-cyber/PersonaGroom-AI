@@ -50,45 +50,45 @@ const SAMPLE_LOOKBOOK: SampleLook[] = [
       { name: 'Antique Gold', hex: '#c59b4f' },
     ],
     prompt:
-      'Design a complete royal emerald Barat Sherwani look with ivory churidar, Darzi measurements, hair/beard grooming, and Oud fragrance pairing.',
+      'Suggest a royal emerald green Barat Sherwani (long wedding coat) look with cream pants, simple tailor measurements, easy hair and beard tips, and warm oud scent.',
   },
   {
     id: 'walima',
     tabLabel: 'Walima Festive',
-    occasion: 'Reception Walima · Soft Pearl Elegance',
-    title: 'Pearl Ivory & Champagne Chanderi Anarkali',
-    fabric: 'Organza Kalidar Panel · Matte Zari Dupatta Border',
-    darziSpec: 'Sweetheart Bodice · 14-Kali Flare · Churidars & Kiran Edging',
-    groomingNote: 'Soft Waves · Dewy Warm-Peach Glaze · Polki Jhumkay & Rose Oud',
+    occasion: 'Reception Walima · Soft Pearl Look',
+    title: 'Cream White & Gold Anarkali Dress',
+    fabric: 'Soft Light Organza · Subtle Gold Border',
+    darziSpec: 'Neat Neckline · Wide Flared Skirt · Fitted Pants',
+    groomingNote: 'Soft Waves · Natural Fresh Makeup · Gold Earrings & Rose Scent',
     budgetPkr: 'PKR 22,000 – 35,000',
     imageSrc: '/assets/women_festive.jpg',
     imageAlt: 'Pakistani Pearl Ivory and Gold Festive Anarkali Lookbook Sample',
     swatches: [
-      { name: 'Pearl Ivory', hex: '#f5f0e6' },
-      { name: 'Champagne Gold', hex: '#c59b4f' },
-      { name: 'Deep Rosewood', hex: '#881337' },
+      { name: 'Pearl Cream', hex: '#f5f0e6' },
+      { name: 'Soft Gold', hex: '#c59b4f' },
+      { name: 'Deep Rose', hex: '#881337' },
     ],
     prompt:
-      'Curate a pearl ivory and champagne gold Walima ensemble with matching Polki jewelry, makeup tones, footwear, and Darzi bodice measurements.',
+      'Suggest a cream white and soft gold Walima dress with matching earrings, light makeup shades, shoes, and simple tailor tips.',
   },
   {
     id: 'executive',
     tabLabel: 'Smart Casual',
-    occasion: 'University & Executive · Everyday Crisp',
-    title: 'Slate Sage Cotton Kurta & Textured Loafers',
-    fabric: 'Breathable Egyptian Giza Cotton & Fine Self-Jacquard',
-    darziSpec: 'Concealed Placket Ban Collar · Straight Hem · Slim Chinos',
-    groomingNote: 'Matte Clay Textured Quiff · Trimmed Stubble · Citrus Cedar EDP',
+    occasion: 'College & Office · Everyday Neat Look',
+    title: 'Light Green Cotton Kurta & Brown Loafers',
+    fabric: 'Soft Breathable Cotton',
+    darziSpec: 'Clean Stand-Up Collar · Straight Hem · Slim Pants',
+    groomingNote: 'Neat Short Hair · Clean Trimmed Beard · Fresh Light Perfume',
     budgetPkr: 'PKR 6,500 – 11,500',
     imageSrc: '/assets/men_casual.jpg',
     imageAlt: 'Pakistani Smart Casual Menswear Kurta Lookbook Sample',
     swatches: [
       { name: 'Deep Sage', hex: '#2f4538' },
-      { name: 'Sand Linen', hex: '#e6dec8' },
-      { name: 'Burnished Tan', hex: '#8b5e34' },
+      { name: 'Sand Cream', hex: '#e6dec8' },
+      { name: 'Warm Brown', hex: '#8b5e34' },
     ],
     prompt:
-      'Suggest 4 smart-casual Pakistani outfits for university and office under PKR 12,000 with breathable fabrics and grooming tips.',
+      'Suggest 4 neat everyday outfits for college and office under PKR 12,000 with cool breathable cloth and easy grooming tips.',
   },
 ];
 
@@ -97,76 +97,76 @@ const FEATURE_HIGHLIGHTS = [
     num: '01',
     id: 'styling-feature',
     icon: Sparkles,
-    title: '360° Head-to-Toe Styling',
-    subtitle: '4 curated options with fabric, shoes, hair, beard/makeup & fragrance',
+    title: 'Head-to-Toe Outfit Help',
+    subtitle: '4 easy outfit ideas with cloth, shoes, hair, beard or makeup, and scent',
     description:
-      'Receive four complete seasonal combinations balanced for your skin undertone, occasion, and climate in English, Roman Urdu, or Urdu.',
+      'Get four complete outfit ideas picked for your skin shade, weather, and event in simple English, Roman Urdu, or Urdu.',
     actionLabel: 'Explore Styling',
-    notice: 'Sign in to generate your personalized 360° Pakistani fashion consultation.',
-    prompt: 'Curate 4 complete 360° outfit options for a festive evening dinner with fabric, shoes, grooming, and fragrance pairing.',
+    notice: 'Sign in to get your personalized Pakistani outfit and grooming tips.',
+    prompt: 'Suggest 4 complete outfit ideas for a family dinner with soft cloth, matching shoes, easy grooming, and scent.',
   },
   {
     num: '02',
     id: 'audit-feature',
     icon: Camera,
-    title: 'Visual Photo Audit',
-    subtitle: 'Upload outfits or unstitched fabric for instant feedback',
+    title: 'Photo & Camera Check',
+    subtitle: 'Snap or upload an outfit photo for instant feedback',
     description:
-      'Capture a live photo or upload unstitched fabric swatches to audit color harmony, fit balance, accessories, and virtual canvas try-ons.',
-    actionLabel: 'Open Photo Audit',
-    notice: 'Sign in to launch the Visual Photo Audit and Live Camera Stylist.',
-    prompt: 'I want to audit an outfit photo and match accessories plus color harmony.',
+      'Take a quick camera photo or upload a picture of your clothes or unstitched cloth to check color matching, fit, and easy upgrades.',
+    actionLabel: 'Open Photo Check',
+    notice: 'Sign in to open the Photo Check and Live Camera Stylist.',
+    prompt: 'I want to check a photo of my outfit and find matching colors and shoes.',
   },
   {
     num: '03',
     id: 'runway-feature',
     icon: Box,
-    title: 'Interactive 3D Runway',
-    subtitle: 'Preview silhouettes and colors in 3D',
+    title: '3D Outfit Preview',
+    subtitle: 'See cuts and colors in 3D before buying',
     description:
-      'Inspect Pakistani sherwanis, shalwar kameez, waistcoats, prince coats, and festive drapes on an interactive 3D studio mannequin.',
+      'Check Pakistani sherwanis, shalwar kameez, waistcoats, and prince coats on a 3D model so you know how the cut and colors look.',
     actionLabel: 'Preview 3D Studio',
-    notice: 'Sign in to launch the interactive 3D Runway Visualizer.',
-    prompt: 'Preview a Midnight Emerald and Antique Gold sherwani silhouette for 3D styling.',
+    notice: 'Sign in to open the 3D Outfit Preview.',
+    prompt: 'Show me a dark green and gold sherwani (long wedding coat) look for 3D preview.',
   },
   {
     num: '04',
     id: 'darzi-feature',
     icon: Scissors,
-    title: 'Smart Darzi Slip & Budget Planner',
-    subtitle: 'Tailor-ready measurements in PKR',
+    title: 'Easy Darzi Slip & Budget Guide',
+    subtitle: 'Simple tailor instructions & PKR cost plan',
     description:
-      'Generate crisp Darzi tailoring slips covering collar cuts, cuff styles, trouser taper, and transparent PKR fabric & stitching budgets.',
+      'Make a simple, ready-to-share Tailor (Darzi) note with collar, sleeve, and trouser fit details plus a clear PKR budget.',
     actionLabel: 'Build Darzi Slip',
-    notice: 'Sign in to customize your Darzi Measurement Slip and PKR budget breakdown.',
-    prompt: 'Create a complete Darzi tailoring measurement slip and PKR budget breakdown for a custom shalwar kameez.',
+    notice: 'Sign in to build your Tailor (Darzi) Slip and PKR budget plan.',
+    prompt: 'Make a simple Darzi (tailor) measurement slip and PKR budget plan for a custom shalwar kameez.',
   },
 ] as const;
 
 const SEASONAL_CAPSULES = [
   {
-    title: 'Summer Lawn & Giza Cotton',
-    detail: 'Breathable weaves · Ivory, Sage & Pale Mint · Daylight sun-care notes',
+    title: 'Cool Summer Cotton & Lawn',
+    detail: 'Light breathable cloth · Cream, Sage & Mint · Simple summer skin care',
     budget: 'PKR 4,500 – 12,000',
     image: '/assets/women_casual.jpg',
     alt: 'Summer Pakistani Casual Cotton Look',
-    prompt: 'Show 4 breathable Pakistani summer cotton & lawn styling options with skin-tone colors.',
+    prompt: 'Show 4 cool summer cotton and lawn outfit ideas with colors that brighten my skin.',
   },
   {
-    title: 'Festive Zewarat & Polki Accents',
-    detail: 'Kundan Chokers · Chandbali Jhumkay · Velvet Potli & Khussa pairing',
+    title: 'Party Jewelry & Earrings',
+    detail: 'Traditional Chokers · Jhumka Earrings · Matching Clutch & Khussa Shoes',
     budget: 'PKR 8,000 – 28,000',
     image: '/assets/women_jewelry.jpg',
     alt: 'Traditional Pakistani Jewelry & Ornaments Styling',
-    prompt: 'Recommend authentic Pakistani Zewarat, Jhumkay, and footwear pairings for a Mehndi night.',
+    prompt: 'What simple earrings, necklaces, and shoes look best for a Mehndi night?',
   },
   {
-    title: 'Heritage Footwear & Leather Craft',
-    detail: 'Hand-stitched Peshawari Chappal · Velvet Khussa · Oxford Loafers',
+    title: 'Traditional Leather Shoes',
+    detail: 'Peshawari Chappal (Leather Sandals) · Velvet Khussa · Clean Loafers',
     budget: 'PKR 5,000 – 16,000',
     image: '/assets/shoes_craft.jpg',
     alt: 'Handcrafted Pakistani Formal Footwear',
-    prompt: 'Match traditional khussay, Peshawari chappal, and formal loafers to festive and office outfits.',
+    prompt: 'What traditional khussas, Peshawari chappals, or loafers match party and office clothes best?',
   },
 ];
 
@@ -190,15 +190,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
       }}
     >
       {/* Slim 3-Zone iOS Liquid Glass Top Navbar */}
-      <header className="sticky top-0 z-30 border-b border-[#064e3b]/12 bg-[#fdfaf5]/78 backdrop-blur-2xl backdrop-saturate-150">
-        <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-10">
+      <header className="sticky top-0 z-30 w-full border-b border-[#064e3b]/12 bg-[#fdfaf5]/78 backdrop-blur-2xl backdrop-saturate-150">
+        <div className="w-full max-w-7xl mx-auto box-border px-4 sm:px-6 py-3 flex items-center justify-between gap-2 overflow-hidden">
           {/* Brand Wordmark Only */}
           <a
             href="#top"
-            className="flex items-center gap-2.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#064e3b] rounded-xl"
+            className="flex items-center gap-1.5 sm:gap-2.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#064e3b] rounded-xl"
           >
-            <BrandMonogram className="w-9 h-9 border-[#c59b4f]/45 bg-[#064e3b]/8 text-[#064e3b]" />
-            <span className="font-display text-xl sm:text-2xl font-bold tracking-tight text-[#0d281f]">
+            <BrandMonogram className="w-9 h-9 sm:w-12 sm:h-12" svgClassName="w-9 h-9 sm:w-12 sm:h-12 drop-shadow-sm" />
+            <span className="font-display text-sm sm:text-sm font-bold tracking-tight text-[#0d281f] shrink-0">
               Persona<span className="text-[#9e7726]">Groom</span>AI
             </span>
           </a>
@@ -229,11 +229,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
           </nav>
 
           {/* Auth Action Buttons */}
-          <div className="flex items-center gap-2.5 sm:gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 sm:gap-5 shrink-0">
             <button
               type="button"
               onClick={() => onOpenAuth('signin', 'Sign in to access your saved Wardrobe & Lookbook.')}
-              className="whitespace-nowrap shrink-0 rounded-full px-3.5 sm:px-4 py-2 text-xs sm:text-sm font-semibold text-[#0d281f] hover:bg-[#064e3b]/8 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#064e3b]"
+              className="whitespace-nowrap shrink-0 rounded-full px-2 sm:px-3.5 py-2 text-sm sm:text-sm font-semibold text-[#0d281f] hover:bg-[#064e3b]/8 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#064e3b]"
             >
               Sign In
             </button>
@@ -242,10 +242,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
               onClick={() =>
                 onOpenAuth('signup', 'Create your PersonaGroomAI studio profile or continue as a guest.')
               }
-              className="whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 rounded-full border border-[#c59b4f]/50 bg-[#064e3b] px-4 sm:px-5 py-2 text-xs sm:text-sm font-semibold text-[#fdfaf5] shadow-[0_8px_22px_-6px_rgba(6,78,59,0.45)] hover:bg-[#053d2e] transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c59b4f]"
+              className="whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 rounded-full border border-[#c59b4f]/50 bg-[#064e3b] px-3.5 py-2 sm:px-5 sm:py-2.5 text-sm sm:text-sm font-semibold text-[#fdfaf5] shadow-[0_8px_22px_-6px_rgba(6,78,59,0.45)] hover:bg-[#053d2e] transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c59b4f]"
             >
               <span>Get Started</span>
-              <ArrowRight size={14} strokeWidth={2} />
+              <ArrowRight size={14} strokeWidth={2} className="hidden sm:inline-block" />
             </button>
           </div>
         </div>
@@ -256,7 +256,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
         <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-stretch">
           {/* Left Hero Copy + Primary CTA */}
           <div className="lg:col-span-7 flex flex-col justify-center space-y-6">
-            <div className="flex flex-wrap items-center gap-2 text-xs font-semibold tracking-wide text-[#064e3b]">
+            <div className="flex flex-wrap items-center gap-2 text-sm font-semibold tracking-wide text-[#064e3b]">
               <span>Pakistani Fashion Intelligence</span>
               <span aria-hidden="true" className="text-[#9e7726]">·</span>
               <span>Personal Grooming Studio</span>
@@ -268,10 +268,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
               Your Personal Pakistani Fashion Stylist &amp; Grooming Studio
             </h1>
 
-            <p className="text-base sm:text-lg leading-relaxed text-[#384a42] max-w-2xl">
-              Get 360° head-to-toe outfit curation, skin-tone color matching, interactive 3D Runway
-              previews, and tailor-ready Darzi measurement slips calibrated for Pakistani seasons,
-              weddings, and PKR budgets.
+            <p className="text-sm sm:text-sm leading-relaxed text-[#384a42] max-w-2xl">
+              Get easy head-to-toe outfit ideas, skin-friendly colors, 3D outfit previews, and
+              simple tailor (Darzi) slips made for Pakistani weather, weddings, and budgets in PKR.
             </p>
 
             {/* Primary CTA */}
@@ -281,7 +280,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
                 onClick={() =>
                   onOpenAuth('signin', 'Sign in to start your personal styling consultation.')
                 }
-                className="inline-flex items-center justify-center gap-2.5 rounded-full border border-[#d4af37]/60 bg-[#064e3b] px-7 py-3.5 text-sm sm:text-base font-semibold text-[#fdfaf5] shadow-[0_14px_30px_-10px_rgba(6,78,59,0.55)] hover:bg-[#04392b] transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c59b4f]"
+                className="inline-flex items-center justify-center gap-2.5 rounded-full border border-[#d4af37]/60 bg-[#064e3b] px-7 py-3.5 text-sm sm:text-sm font-semibold text-[#fdfaf5] shadow-[0_14px_30px_-10px_rgba(6,78,59,0.55)] hover:bg-[#04392b] transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c59b4f]"
               >
                 <span>Start Styling Now</span>
                 <ArrowRight size={17} strokeWidth={2} />
@@ -300,14 +299,14 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
 
             {/* Clean Unboxed Prompt Triggers (click triggers login & queues prompt) */}
             <div className="pt-3 border-t border-[#064e3b]/12 space-y-2.5">
-              <p className="text-xs font-semibold text-[#5a6c64]">
-                Try a sample brief to enter the studio:
+              <p className="text-sm font-semibold text-[#5a6c64]">
+                Try asking a simple question:
               </p>
               <div className="flex flex-wrap gap-2">
                 {[
-                  'Barat Emerald Sherwani & Oud Pairing',
-                  'Walima Ivory Anarkali & Polki Jewelry',
-                  'Summer Linen Shalwar Kameez under PKR 9,000',
+                  'What color shalwar kameez looks best for a wedding?',
+                  'How do I take care of dry skin and hair?',
+                  'Show cool summer kurta ideas under PKR 9,000',
                 ].map((samplePrompt) => (
                   <button
                     key={samplePrompt}
@@ -315,11 +314,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
                     onClick={() =>
                       onOpenAuth(
                         'signin',
-                        `Sign in to consult PersonaGroomAI on: "${samplePrompt}"`,
+                        `Sign in to ask PersonaGroomAI: "${samplePrompt}"`,
                         samplePrompt
                       )
                     }
-                    className="rounded-xl border border-[#064e3b]/15 bg-white/65 backdrop-blur-md px-3.5 py-2 text-xs font-medium text-[#1b3329] hover:border-[#9e7726] hover:bg-white transition cursor-pointer text-left"
+                    className="rounded-xl border border-[#064e3b]/15 bg-white/65 backdrop-blur-md px-3.5 py-2 text-sm font-medium text-[#1b3329] hover:border-[#9e7726] hover:bg-white transition cursor-pointer text-left"
                   >
                     {samplePrompt}
                   </button>
@@ -330,22 +329,22 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
             {/* Unboxed Editorial Proof Metrics */}
             <div className="grid grid-cols-3 gap-4 pt-2 max-w-xl">
               <div>
-                <p className="font-display text-2xl sm:text-3xl font-bold text-[#064e3b] tabular-nums">
+                <p className="font-display text-sm sm:text-sm font-bold text-[#064e3b] tabular-nums">
                   4 Looks
                 </p>
-                <p className="text-xs text-[#4b5d55] mt-0.5">Curated options per consultation</p>
+                <p className="text-sm text-[#4b5d55] mt-0.5">Curated options per consultation</p>
               </div>
               <div>
-                <p className="font-display text-2xl sm:text-3xl font-bold text-[#064e3b] tabular-nums">
+                <p className="font-display text-sm sm:text-sm font-bold text-[#064e3b] tabular-nums">
                   3D &amp; Canvas
                 </p>
-                <p className="text-xs text-[#4b5d55] mt-0.5">Runway &amp; Virtual Try-On</p>
+                <p className="text-sm text-[#4b5d55] mt-0.5">Runway &amp; Virtual Try-On</p>
               </div>
               <div>
-                <p className="font-display text-2xl sm:text-3xl font-bold text-[#9e7726] tabular-nums">
+                <p className="font-display text-sm sm:text-sm font-bold text-[#9e7726] tabular-nums">
                   PKR Slips
                 </p>
-                <p className="text-xs text-[#4b5d55] mt-0.5">Darzi tailoring specs included</p>
+                <p className="text-sm text-[#4b5d55] mt-0.5">Darzi tailoring specs included</p>
               </div>
             </div>
           </div>
@@ -369,7 +368,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
                         role="tab"
                         aria-selected={active}
                         onClick={() => setSelectedLookId(item.id)}
-                        className={`flex-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                        className={`flex-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-sm font-semibold transition cursor-pointer ${
                           active
                             ? 'bg-[#064e3b] text-[#fdfaf5] shadow-sm'
                             : 'text-[#384a42] hover:text-[#0d281f]'
@@ -400,22 +399,22 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
                         'radial-gradient(circle at 30% 25%, #0b6b52 0%, #064e3b 55%, #022c22 100%)',
                     }}
                   >
-                    <BrandMonogram className="w-11 h-11 text-[#e6c36e] border-[#e6c36e]/40" />
-                    <p className="font-display text-lg font-semibold">{activeLook.title}</p>
+                    <BrandMonogram />
+                    <p className="font-display text-sm font-semibold">{activeLook.title}</p>
                   </div>
                 )}
                 <div
                   className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/35 to-transparent p-4 pt-12 text-[#fdfaf5]"
                 >
-                  <p className="text-[11px] font-medium text-[#e6c36e]">{activeLook.occasion}</p>
-                  <h2 className="font-display text-xl font-bold leading-snug text-white">
+                  <p className="text-sm font-medium text-[#e6c36e]">{activeLook.occasion}</p>
+                  <h2 className="font-display text-sm font-bold leading-snug text-white">
                     {activeLook.title}
                   </h2>
                 </div>
               </div>
 
               {/* Clean Typographic Specs (No Nested Cards) */}
-              <div className="mt-4 divide-y divide-[#064e3b]/10 text-xs">
+              <div className="mt-4 divide-y divide-[#064e3b]/10 text-sm">
                 <div className="flex items-center justify-between gap-3 py-2.5">
                   <span className="font-semibold text-[#4b5d55] shrink-0">Palette</span>
                   <div className="flex items-center gap-2 min-w-0">
@@ -464,7 +463,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
                     activeLook.prompt
                   )
                 }
-                className="mt-3 w-full inline-flex items-center justify-center gap-2 rounded-2xl border border-[#c59b4f]/45 bg-[#064e3b] px-4 py-3 text-xs sm:text-sm font-semibold text-[#fdfaf5] hover:bg-[#04392b] transition cursor-pointer"
+                className="mt-3 w-full inline-flex items-center justify-center gap-2 rounded-2xl border border-[#c59b4f]/45 bg-[#064e3b] px-4 py-3 text-sm sm:text-sm font-semibold text-[#fdfaf5] hover:bg-[#04392b] transition cursor-pointer"
               >
                 <span>Consult &amp; Customize This Look</span>
                 <ArrowRight size={15} />
@@ -477,10 +476,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
         <section id="features" className="mt-16 sm:mt-24 space-y-8">
           <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[#064e3b]/12 pb-6">
             <div className="space-y-2 max-w-2xl">
-              <p className="text-xs font-semibold tracking-wide text-[#9e7726]">
+              <p className="text-sm font-semibold tracking-wide text-[#9e7726]">
                 Studio Architecture · Four Integrated Capabilities
               </p>
-              <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[#0d281f] text-balance">
+              <h2 className="font-display text-sm sm:text-sm font-bold tracking-tight text-[#0d281f] text-balance">
                 Everything Needed From Fabric Selection to Final Stitch
               </h2>
             </div>
@@ -502,7 +501,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
                 >
                   <div className="space-y-4">
                     <div className="flex items-center justify-between">
-                      <span className="font-display text-xl font-bold text-[#9e7726] tabular-nums">
+                      <span className="font-display text-sm font-bold text-[#9e7726] tabular-nums">
                         {feature.num}.
                       </span>
                       <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#064e3b]/15 bg-[#064e3b]/8 text-[#064e3b] group-hover:bg-[#064e3b] group-hover:text-[#fdfaf5] transition-colors">
@@ -511,10 +510,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
                     </div>
 
                     <div className="space-y-2">
-                      <h3 className="font-display text-xl font-bold text-[#0d281f] leading-snug">
+                      <h3 className="font-display text-sm font-bold text-[#0d281f] leading-snug">
                         {feature.title}
                       </h3>
-                      <p className="text-xs font-semibold text-[#064e3b] leading-relaxed">
+                      <p className="text-sm font-semibold text-[#064e3b] leading-relaxed">
                         {feature.subtitle}
                       </p>
                       <p className="text-sm text-[#4b5d55] leading-relaxed">
@@ -523,7 +522,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
                     </div>
                   </div>
 
-                  <div className="mt-6 pt-4 border-t border-[#064e3b]/10 flex items-center justify-between text-xs font-semibold text-[#0d281f] group-hover:text-[#064e3b]">
+                  <div className="mt-6 pt-4 border-t border-[#064e3b]/10 flex items-center justify-between text-sm font-semibold text-[#0d281f] group-hover:text-[#064e3b]">
                     <span>{feature.actionLabel}</span>
                     <ArrowRight
                       size={14}
@@ -541,22 +540,22 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
           <div className="rounded-[30px] border border-[#c59b4f]/35 bg-[#042f24] text-[#fdfaf5] p-6 sm:p-10 shadow-[0_24px_60px_-20px_rgba(2,44,34,0.55)]">
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
               <div className="lg:col-span-5 space-y-4">
-                <p className="text-xs font-semibold text-[#e6c36e]">
+                <p className="text-sm font-semibold text-[#e6c36e]">
                   Deep Royal Emerald &amp; Antique Gold Atelier
                 </p>
-                <h2 className="font-display text-3xl sm:text-4xl font-bold leading-tight text-balance">
-                  Calibrated for Pakistani Skin Tones, Seasons &amp; Tailors
+                <h2 className="font-display text-sm sm:text-sm font-bold leading-tight text-balance">
+                  Made for Pakistani Skin Shades, Weather &amp; Tailors
                 </h2>
-                <p className="text-sm sm:text-base text-[#d5e5de] leading-relaxed">
-                  Whether matching warm wheatish undertones for an afternoon Nikah or specifying
-                  double-cuff measurements for your local Darzi, every detail syncs safely to your
-                  personal Lookbook &amp; Digital Wardrobe.
+                <p className="text-sm sm:text-sm text-[#d5e5de] leading-relaxed">
+                  Whether you are picking colors for a daytime Nikkah or writing simple sleeve
+                  measurements for your local tailor (Darzi), everything saves cleanly to your
+                  personal Lookbook &amp; Wardrobe.
                 </p>
 
-                <ul className="space-y-2.5 pt-1 text-xs sm:text-sm text-[#e7f1ec]">
+                <ul className="space-y-2.5 pt-1 text-sm sm:text-sm text-[#e7f1ec]">
                   <li className="flex items-center gap-2.5">
                     <Palette size={15} className="text-[#e6c36e] shrink-0" />
-                    <span>Golden, Olive, Warm &amp; Cool Undertone Color Matching</span>
+                    <span>Easy Color Matching for Fair, Wheatish &amp; Deeper Skin</span>
                   </li>
                   <li className="flex items-center gap-2.5">
                     <Check size={15} className="text-[#e6c36e] shrink-0" />
@@ -574,7 +573,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
                     onClick={() =>
                       onOpenAuth('signin', 'Sign in to unlock your full PersonaGroomAI workspace.')
                     }
-                    className="inline-flex items-center gap-2 rounded-full border border-[#e6c36e]/60 bg-[#e6c36e] px-6 py-3 text-xs sm:text-sm font-bold text-[#042f24] hover:bg-[#f0d182] transition cursor-pointer"
+                    className="inline-flex items-center gap-2 rounded-full border border-[#e6c36e]/60 bg-[#e6c36e] px-6 py-3 text-sm sm:text-sm font-bold text-[#042f24] hover:bg-[#f0d182] transition cursor-pointer"
                   >
                     <span>Unlock Full Studio</span>
                     <ArrowRight size={15} />
@@ -612,11 +611,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
                       )}
                     </div>
                     <div className="p-3.5 space-y-1.5">
-                      <h3 className="font-display text-base font-bold text-white leading-snug">
+                      <h3 className="font-display text-sm font-bold text-white leading-snug">
                         {capsule.title}
                       </h3>
-                      <p className="text-[11px] text-[#cbe0d7] leading-relaxed">{capsule.detail}</p>
-                      <p className="text-[11px] font-semibold text-[#e6c36e] pt-1 tabular-nums">
+                      <p className="text-sm text-[#cbe0d7] leading-relaxed">{capsule.detail}</p>
+                      <p className="text-sm font-semibold text-[#e6c36e] pt-1 tabular-nums">
                         {capsule.budget}
                       </p>
                     </div>
@@ -630,9 +629,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
 
       {/* Quiet Site Footer */}
       <footer className="border-t border-[#064e3b]/12 bg-white/45 backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl flex-col sm:flex-row items-center justify-between gap-4 px-4 sm:px-6 lg:px-10 py-6 text-xs text-[#4b5d55]">
+        <div className="mx-auto flex max-w-7xl flex-col sm:flex-row items-center justify-between gap-4 px-4 sm:px-6 lg:px-10 py-6 text-sm text-[#4b5d55]">
           <div className="flex items-center gap-2.5">
-            <BrandMonogram className="w-7 h-7 border-[#c59b4f]/40 bg-[#064e3b]/8 text-[#064e3b]" />
+            <BrandMonogram className="w-8 h-8" svgClassName="w-8 h-8 drop-shadow-sm" />
             <span className="font-semibold text-[#0d281f]">PersonaGroomAI</span>
             <span aria-hidden="true">·</span>
             <span>Pakistani Fashion Intelligence &amp; Personal Grooming Studio</span>
