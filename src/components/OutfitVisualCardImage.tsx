@@ -74,31 +74,34 @@ export const OutfitVisualCardImage: React.FC<Props> = ({
   }, [
     spec.garment,
     spec.title,
+    spec.bottom,
     spec.fabric,
     spec.colorName,
     spec.primaryColorHex,
     spec.secondaryColorHex,
+    spec.footwear,
+    spec.accessories,
+    spec.occasion,
     spec.gender,
     spec.seedKey,
+    spec.pregeneratedImageUrl,
     refreshNonce,
   ]);
 
   const candidates: OutfitImageCandidate[] = useMemo(() => {
     if (visual?.candidates && visual.candidates.length > 0) {
-      return visual.candidates;
+      return visual.candidates.filter((c) => Boolean(c.url));
     }
-    return [{ url: initialSvg, sourceLayer: 'svg_fallback' }];
-  }, [visual, initialSvg]);
+    return [];
+  }, [visual]);
 
-  const activeCandidate = candidates[Math.min(candidateIdx, candidates.length - 1)] || {
-    url: initialSvg,
-    sourceLayer: 'svg_fallback' as const,
-  };
-  const displaySrc = activeCandidate.url || visual?.fallbackSvgUrl || initialSvg;
-  const activeLayer = activeCandidate.sourceLayer;
+  const activeCandidate = candidates[Math.min(candidateIdx, Math.max(0, candidates.length - 1))];
+  const displaySrc = activeCandidate?.url || '';
+  const activeLayer = activeCandidate?.sourceLayer || 'svg_fallback';
   const primaryHex = visual?.primaryHex || spec.primaryColorHex || '#0F4C3A';
   const secondaryHex = visual?.secondaryHex || spec.secondaryColorHex || '#F4EFE6';
-  const fabricLabel = visual?.fabricLabel || spec.fabric || 'Cotton / Silk';
+  const fabricLabel = visual?.fabricLabel || spec.fabric || '';
+  const hasRealImage = Boolean(displaySrc);
 
   const isUrLang =
     language === 'ur' ||
@@ -118,7 +121,9 @@ export const OutfitVisualCardImage: React.FC<Props> = ({
     ? {
         loading: 'تصویر بن رہی ہے... | Creating image...',
         refresh: 'نئی تصویر',
-        designs: 'مزید ڈیزائن دیکھیں',
+        retry: 'دوبارہ کوشش کریں',
+        unavailable: 'ابھی تصویر تیار نہیں ہو سکی — نیچے ڈیزائن دیکھیں',
+        designs: 'فوٹوز دیکھیں',
         sourceGemini: 'اسٹائل تصویر',
         sourceStudio: 'لباس کا نمونہ',
         sourceRef: 'حوالہ تصویر',
@@ -128,20 +133,24 @@ export const OutfitVisualCardImage: React.FC<Props> = ({
     ? {
         loading: 'تصویر بن رہی ہے... | Creating image...',
         refresh: 'Nayi Tasveer',
-        designs: 'Mazeed Designs Dekhein',
+        retry: 'Dobara Koshish Karein',
+        unavailable: 'Live preview busy hai — neeche Photos Dekhein ya Retry karein',
+        designs: 'Photos Dekhein',
         sourceGemini: 'Style Tasveer',
         sourceStudio: 'Kapray ka Design',
         sourceRef: 'Reference Photo',
         sourceConcept: 'Rang aur Kapray ka Andaaz',
       }
     : {
-        loading: 'تصویر بن رہی ہے... | Creating image...',
+        loading: 'Creating image...',
         refresh: 'New Image',
-        designs: 'View Real Designs',
+        retry: 'Retry Image',
+        unavailable: 'Preview busy right now — view photos below or retry',
+        designs: 'Photos Dekhein',
         sourceGemini: 'Studio Look',
         sourceStudio: 'Outfit Preview',
         sourceRef: 'Reference Photo',
-        sourceConcept: 'Color & Fabric Concept',
+        sourceConcept: 'Preview',
       };
 
   const advanceToNextTier = () => {
@@ -150,87 +159,140 @@ export const OutfitVisualCardImage: React.FC<Props> = ({
       if (prev + 1 < candidates.length) {
         return prev + 1;
       }
-      return candidates.length - 1;
+      return candidates.length;
     });
   };
 
   const handleRefreshImage = (e: React.MouseEvent) => {
     e.stopPropagation();
+    if (isLoading) return;
     setRefreshNonce((prev) => prev + 1);
   };
 
   const sourceLabel =
-    activeLayer === 'gemini'
+    activeLayer === 'gemini' || activeLayer === 'cloudflare'
       ? uiText.sourceGemini
       : activeLayer === 'openverse'
       ? uiText.sourceRef
       : uiText.sourceConcept;
 
+  const showErrorFallback = !isLoading && (!hasRealImage || candidateIdx >= candidates.length);
+
   return (
-    <div className="w-full overflow-hidden rounded-xl">
-      <div className="w-full h-44 rounded-xl overflow-hidden relative bg-black/5 mb-2.5">
-        {(isLoading || !isImgLoaded) && activeLayer !== 'svg_fallback' && (
-          <div className="absolute inset-0 z-10 overflow-hidden bg-slate-900/75 animate-pulse flex items-center justify-center">
-            <div className="h-full w-full bg-gradient-to-r from-transparent via-white/10 to-transparent" />
-            <span className="absolute text-sm font-medium text-white/90 px-3 text-center">
+    <div className={`w-full ${compact ? '' : 'max-w-[340px] mx-auto'}`}>
+      <div
+        className={`group/img relative w-full ${
+          showErrorFallback || isLoading || !isImgLoaded ? 'h-60' : 'max-h-72'
+        } overflow-hidden rounded-[18px] border border-border/80 bg-secondary/45 shadow-[0_12px_28px_-14px_rgba(0,0,0,0.4)] transition-all duration-300 hover:border-primary/50 ${
+          compact ? 'mb-1' : 'mb-1.5'
+        } flex items-center justify-center`}
+      >
+        {isLoading && (
+          <div className="atelier-loading-shimmer absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-secondary/75 backdrop-blur-sm">
+            <span className="atelier-icon-well h-9 w-9 rounded-full flex items-center justify-center text-primary">
+              <RefreshCw size={15} className="animate-spin" />
+            </span>
+            <span className="text-xs font-semibold tracking-wide text-foreground/85 px-4 text-center">
               {uiText.loading}
             </span>
           </div>
         )}
 
-        <img
-          src={displaySrc}
-          alt={spec.title || spec.garment || 'Pakistani outfit visual preview'}
-          referrerPolicy="no-referrer"
-          loading="lazy"
-          onClick={(e) => {
-            if (onOpenLightbox) {
-              e.stopPropagation();
-              onOpenLightbox(displaySrc, spec.title || spec.garment || uiText.sourceStudio);
-            }
-          }}
-          onLoad={(e) => {
-            const img = e.currentTarget;
-            if (activeLayer !== 'svg_fallback' && (img.naturalWidth < 32 || img.naturalHeight < 32)) {
-              advanceToNextTier();
-              return;
-            }
-            setIsImgLoaded(true);
-          }}
-          onError={() => {
-            if (activeLayer !== 'svg_fallback') {
-              advanceToNextTier();
-            } else {
-              setIsImgLoaded(true);
-            }
-          }}
-          className={`w-full h-44 rounded-xl ${
-            activeLayer === 'svg_fallback' ? 'object-contain bg-slate-950/90' : 'object-cover object-top'
-          } transition duration-300 ${onOpenLightbox ? 'cursor-pointer hover:scale-[1.02]' : ''}`}
-        />
+        {showErrorFallback ? (
+          <div className="absolute inset-0 flex flex-col items-center justify-center gap-2.5 px-4 text-center bg-secondary/45">
+            <span className="text-xs sm:text-sm font-medium text-muted-foreground">
+              {uiText.unavailable}
+            </span>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={handleRefreshImage}
+                disabled={isLoading}
+                className="atelier-btn-press liquid-glass-pill inline-flex items-center gap-1.5 rounded-full border border-primary/40 px-3.5 py-1 text-xs font-semibold text-primary hover:bg-primary/15 disabled:opacity-50 transition cursor-pointer"
+              >
+                <RefreshCw size={12} />
+                <span>{uiText.retry}</span>
+              </button>
+              <a
+                href={marketUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="atelier-btn-press liquid-glass-pill inline-flex items-center gap-1.5 rounded-full border border-border px-3.5 py-1 text-xs font-semibold text-foreground hover:border-primary/45 hover:text-primary transition"
+              >
+                <Search size={12} />
+                <span>{uiText.designs}</span>
+                <ExternalLink size={10} />
+              </a>
+            </div>
+          </div>
+        ) : hasRealImage ? (
+          <>
+            {!isImgLoaded && (
+              <div className="atelier-loading-shimmer absolute inset-0 z-10 flex flex-col items-center justify-center gap-2 bg-secondary/75 backdrop-blur-sm">
+                <span className="atelier-icon-well h-9 w-9 rounded-full flex items-center justify-center text-primary">
+                  <RefreshCw size={15} className="animate-spin" />
+                </span>
+                <span className="text-xs font-semibold tracking-wide text-foreground/85 px-4 text-center">
+                  {uiText.loading}
+                </span>
+              </div>
+            )}
+            <img
+              src={displaySrc}
+              alt={spec.title || spec.garment || 'Outfit preview'}
+              referrerPolicy="no-referrer"
+              loading="lazy"
+              onClick={(e) => {
+                if (onOpenLightbox) {
+                  e.stopPropagation();
+                  onOpenLightbox(displaySrc, spec.title || spec.garment || uiText.sourceStudio);
+                }
+              }}
+              onLoad={(e) => {
+                const img = e.currentTarget;
+                if (img.naturalWidth < 32 || img.naturalHeight < 32) {
+                  advanceToNextTier();
+                  return;
+                }
+                setIsImgLoaded(true);
+              }}
+              onError={() => {
+                advanceToNextTier();
+              }}
+              className={`max-h-72 w-auto max-w-full object-contain mx-auto transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] ${
+                onOpenLightbox ? 'cursor-pointer group-hover/img:scale-[1.02]' : ''
+              }`}
+            />
+            {/* Subtle bottom vignette for legibility */}
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-black/45 via-black/10 to-transparent" />
+          </>
+        ) : null}
 
-        {/* Top-Right Single-Language Refresh Button */}
-        <button
-          type="button"
-          onClick={handleRefreshImage}
-          title={uiText.refresh}
-          aria-label={uiText.refresh}
-          className="absolute top-2 right-2 z-20 inline-flex items-center gap-1 rounded-full border border-white/25 bg-black/70 px-2.5 py-1 text-sm font-semibold text-white backdrop-blur-sm hover:bg-black/85 transition cursor-pointer"
-        >
-          <RefreshCw size={12} className={isLoading ? 'animate-spin' : ''} />
-          <span>{uiText.refresh}</span>
-        </button>
+        {/* Top-Right Single-Language Refresh / Regenerate Button */}
+        {!showErrorFallback && (
+          <button
+            type="button"
+            onClick={handleRefreshImage}
+            disabled={isLoading}
+            title={uiText.refresh}
+            aria-label={uiText.refresh}
+            className="atelier-btn-press absolute top-2.5 right-2.5 z-20 inline-flex items-center gap-1.5 rounded-full border border-[#D6B36A]/40 bg-[#090A0D]/76 px-2.5 py-1 text-[11px] font-semibold tracking-wide text-[#FAF6F0] backdrop-blur-md shadow-lg hover:bg-[#090A0D]/92 hover:border-[#D6B36A]/70 disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer"
+          >
+            <RefreshCw size={11} className={isLoading ? 'animate-spin text-[#D6B36A]' : 'text-[#D6B36A]'} />
+            <span>{uiText.refresh}</span>
+          </button>
+        )}
 
-        {/* Compact Color & Fabric Tag in Full Single-Card Mode */}
-        {!compact && (
-          <div className="pointer-events-none absolute bottom-2 left-2 right-2 z-20 flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 bg-black/70 px-2.5 py-1 text-sm font-semibold text-white backdrop-blur-sm truncate">
+        {/* Refined Color & Fabric Pill */}
+        {!compact && hasRealImage && !showErrorFallback && fabricLabel && (
+          <div className="pointer-events-none absolute bottom-2.5 left-2.5 right-2.5 z-20 flex items-center justify-between gap-2">
+            <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-[#D6B36A]/30 bg-[#090A0D]/76 px-3 py-1 text-xs font-semibold text-[#FAF6F0] backdrop-blur-md shadow-md">
               <span
-                className="h-2.5 w-2.5 rounded-full border border-white/60 shrink-0"
+                className="h-2.5 w-2.5 rounded-full border border-[#FAF6F0]/70 shrink-0"
                 style={{ backgroundColor: primaryHex }}
               />
               <span
-                className="h-2.5 w-2.5 rounded-full border border-white/60 shrink-0"
+                className="h-2.5 w-2.5 rounded-full border border-[#FAF6F0]/70 shrink-0"
                 style={{ backgroundColor: secondaryHex }}
               />
               <span className="truncate">{fabricLabel}</span>
@@ -241,15 +303,17 @@ export const OutfitVisualCardImage: React.FC<Props> = ({
 
       {!compact && (
         <div
-          className="flex flex-wrap items-center justify-between gap-2 pt-1 pb-0.5 text-sm"
+          className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-sm"
           onClick={(e) => e.stopPropagation()}
         >
-          <span className="text-sm font-medium text-muted-foreground">{sourceLabel}</span>
+          <span className="text-xs font-semibold uppercase tracking-[0.12em] text-muted-foreground">
+            {showErrorFallback ? '' : sourceLabel}
+          </span>
           <a
             href={marketUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-full border border-primary/35 bg-primary/10 px-3 py-1 text-sm font-semibold text-primary hover:bg-primary/20 transition"
+            className="atelier-btn-press liquid-glass-pill inline-flex items-center gap-1.5 rounded-full border border-primary/40 px-3.5 py-1 text-xs font-semibold text-primary hover:bg-primary/15 transition"
           >
             <Search size={12} />
             <span>{uiText.designs}</span>

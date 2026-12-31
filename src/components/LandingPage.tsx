@@ -8,13 +8,18 @@ import {
   Check,
   ShieldCheck,
   Palette,
+  Sun,
+  Moon,
 } from 'lucide-react';
 import { BrandMonogram } from './BrandMonogram';
+import { Theme } from '../types';
 
 export type AuthIntentTab = 'signin' | 'signup' | 'guest';
 
 interface LandingPageProps {
   onOpenAuth: (tab?: AuthIntentTab, contextNotice?: string, pendingPrompt?: string) => void;
+  theme?: Theme;
+  onToggleTheme?: () => void;
 }
 
 interface SampleLook {
@@ -170,7 +175,11 @@ const SEASONAL_CAPSULES = [
   },
 ];
 
-export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
+export const LandingPage: React.FC<LandingPageProps> = ({
+  onOpenAuth,
+  theme = 'light',
+  onToggleTheme,
+}) => {
   const [selectedLookId, setSelectedLookId] = useState<string>(SAMPLE_LOOKBOOK[0].id);
   const [imageErrors, setImageErrors] = useState<Record<string, boolean>>({});
 
@@ -182,58 +191,72 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
   };
 
   return (
-    <div
-      className="min-h-[100dvh] w-full overflow-x-hidden font-sans text-[#14201b] selection:bg-[#064e3b] selection:text-[#fdfaf5]"
-      style={{
-        background:
-          'radial-gradient(ellipse at 14% 8%, rgba(6, 78, 59, 0.11) 0%, transparent 48%), radial-gradient(ellipse at 86% 14%, rgba(197, 155, 79, 0.16) 0%, transparent 45%), linear-gradient(180deg, #fdfaf5 0%, #f6f1e7 55%, #efe8da 100%)',
-      }}
-    >
-      {/* Slim 3-Zone iOS Liquid Glass Top Navbar */}
-      <header className="sticky top-0 z-30 w-full border-b border-[#064e3b]/12 bg-[#fdfaf5]/78 backdrop-blur-2xl backdrop-saturate-150">
-        <div className="w-full max-w-7xl mx-auto box-border px-4 sm:px-6 py-3 flex items-center justify-between gap-2 overflow-hidden">
-          {/* Brand Wordmark Only */}
+    <div className="relative min-h-[100dvh] w-full overflow-x-hidden font-sans text-foreground selection:bg-primary selection:text-primary-foreground transition-colors duration-200">
+      {/* Slim 3-Zone Floating Glassmorphic Top Navbar */}
+      <div className="sticky top-0 z-30 w-full px-2 sm:px-6 lg:px-10 pt-2.5">
+        <header className="liquid-glass-navbar w-full max-w-7xl mx-auto rounded-2xl border">
+          <div className="w-full box-border px-3 sm:px-5 py-2 flex items-center justify-between gap-2 sm:gap-4 overflow-hidden">
+          {/* Brand Wordmark */}
           <a
             href="#top"
-            className="flex items-center gap-1.5 sm:gap-2.5 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#064e3b] rounded-xl"
+            className="flex items-center gap-1.5 sm:gap-2.5 whitespace-nowrap min-w-0 shrink rounded-xl"
           >
-            <BrandMonogram className="w-9 h-9 sm:w-12 sm:h-12" svgClassName="w-9 h-9 sm:w-12 sm:h-12 drop-shadow-sm" />
-            <span className="font-display text-sm sm:text-sm font-bold tracking-tight text-[#0d281f] shrink-0">
-              Persona<span className="text-[#9e7726]">Groom</span>AI
+            <BrandMonogram className="w-8 h-8 sm:w-11 sm:h-11 shrink-0" svgClassName="w-8 h-8 sm:w-11 sm:h-11 drop-shadow-sm" />
+            <span className="font-display text-base sm:text-[22px] font-bold tracking-tight text-foreground truncate">
+              Persona
+              <span className={theme === 'light' ? 'text-[#6B1D2F]' : 'text-[#D6B36A]'}>
+                Groom
+              </span>{' '}
+              <span className="text-foreground/90 font-semibold">AI</span>
             </span>
           </a>
 
           {/* Single-Line Navigation Links */}
           <nav
             aria-label="Studio sections"
-            className="hidden md:flex items-center gap-7 text-sm font-medium text-[#2d4038]"
+            className="hidden md:flex items-center gap-1 rounded-full border border-border/65 bg-secondary/45 p-1 backdrop-blur-md text-sm font-medium text-muted-foreground"
           >
             <a
               href="#features"
-              className="whitespace-nowrap shrink-0 hover:text-[#064e3b] hover:underline underline-offset-4 transition-colors"
+              className="whitespace-nowrap shrink-0 rounded-full px-3.5 py-1 hover:bg-background/75 hover:text-foreground transition-colors"
             >
               Capabilities
             </a>
             <a
               href="#lookbook-preview"
-              className="whitespace-nowrap shrink-0 hover:text-[#064e3b] hover:underline underline-offset-4 transition-colors"
+              className="whitespace-nowrap shrink-0 rounded-full px-3.5 py-1 hover:bg-background/75 hover:text-foreground transition-colors"
             >
               Lookbook
             </a>
             <a
               href="#capsules"
-              className="whitespace-nowrap shrink-0 hover:text-[#064e3b] hover:underline underline-offset-4 transition-colors"
+              className="whitespace-nowrap shrink-0 rounded-full px-3.5 py-1 hover:bg-background/75 hover:text-foreground transition-colors"
             >
               Craft &amp; Darzi
             </a>
           </nav>
 
-          {/* Auth Action Buttons */}
-          <div className="flex items-center gap-2.5 sm:gap-5 shrink-0">
+          {/* Auth Action Buttons + Compact Theme Toggle */}
+          <div className="flex items-center gap-1.5 sm:gap-3 shrink-0">
+            {onToggleTheme && (
+              <button
+                type="button"
+                onClick={onToggleTheme}
+                title={theme === 'dark' ? 'Switch to Luxury Light' : 'Switch to Luxury Dark'}
+                aria-label={theme === 'dark' ? 'Switch to Luxury Light' : 'Switch to Luxury Dark'}
+                className="atelier-btn-press liquid-glass-pill flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-full border border-border text-foreground hover:text-primary transition cursor-pointer"
+              >
+                {theme === 'dark' ? (
+                  <Sun size={13.5} className="text-[#D6B36A]" />
+                ) : (
+                  <Moon size={13.5} className="text-[#6B1D2F]" />
+                )}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onOpenAuth('signin', 'Sign in to access your saved Wardrobe & Lookbook.')}
-              className="whitespace-nowrap shrink-0 rounded-full px-2 sm:px-3.5 py-2 text-sm sm:text-sm font-semibold text-[#0d281f] hover:bg-[#064e3b]/8 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#064e3b]"
+              className="whitespace-nowrap shrink-0 rounded-full px-2.5 sm:px-4 py-1.5 sm:py-2 text-xs sm:text-sm font-semibold text-foreground hover:bg-secondary transition-colors cursor-pointer"
             >
               Sign In
             </button>
@@ -242,45 +265,65 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
               onClick={() =>
                 onOpenAuth('signup', 'Create your PersonaGroomAI studio profile or continue as a guest.')
               }
-              className="whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 rounded-full border border-[#c59b4f]/50 bg-[#064e3b] px-3.5 py-2 sm:px-5 sm:py-2.5 text-sm sm:text-sm font-semibold text-[#fdfaf5] shadow-[0_8px_22px_-6px_rgba(6,78,59,0.45)] hover:bg-[#053d2e] transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c59b4f]"
+              className="atelier-cta-sheen whitespace-nowrap shrink-0 inline-flex items-center gap-1 sm:gap-1.5 rounded-full bg-gradient-brand px-3 py-1.5 sm:px-5 sm:py-2.5 text-xs sm:text-sm font-semibold text-primary-foreground shadow-sm hover:opacity-94 transition cursor-pointer"
             >
               <span>Get Started</span>
               <ArrowRight size={14} strokeWidth={2} className="hidden sm:inline-block" />
             </button>
           </div>
-        </div>
-      </header>
+          </div>
+        </header>
+      </div>
 
       {/* Hero Split Section */}
-      <main id="top" className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-10 pt-8 pb-16 sm:pt-12 lg:pt-14">
-        <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-stretch">
+      <main id="top" className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-10 pt-10 pb-20 sm:pt-14 lg:pt-16">
+        <section className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-14 items-stretch">
           {/* Left Hero Copy + Primary CTA */}
-          <div className="lg:col-span-7 flex flex-col justify-center space-y-6">
-            <div className="flex flex-wrap items-center gap-2 text-sm font-semibold tracking-wide text-[#064e3b]">
-              <span>Pakistani Fashion Intelligence</span>
-              <span aria-hidden="true" className="text-[#9e7726]">·</span>
+          <div className="lg:col-span-7 flex flex-col justify-center space-y-7">
+            <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm font-medium tracking-wide text-muted-foreground">
+              <span className="text-primary font-semibold">Pakistani Fashion Intelligence</span>
+              <span aria-hidden="true" className="opacity-50">·</span>
               <span>Personal Grooming Studio</span>
-              <span aria-hidden="true" className="text-[#9e7726]">·</span>
+              <span aria-hidden="true" className="opacity-50">·</span>
               <span>English, Roman Urdu &amp; اردو</span>
             </div>
 
-            <h1 className="font-display text-[clamp(2.3rem,4.3vw,3.9rem)] font-bold leading-[1.06] tracking-tight text-[#0d281f] text-balance max-w-2xl">
-              Your Personal Pakistani Fashion Stylist &amp; Grooming Studio
-            </h1>
+            <div className="space-y-3 max-w-2xl">
+              <h1 className="font-display text-[clamp(2.5rem,4.8vw,4.25rem)] font-bold leading-[1.04] tracking-tight text-foreground text-balance">
+                Your Personal Pakistani Fashion Stylist &amp;{' '}
+                <span className={theme === 'light' ? 'text-[#6B1D2F]' : 'text-[#D6B36A]'}>
+                  Grooming Studio
+                </span>
+              </h1>
+              {/* Signature Curved Golden Brush Underline (Reference Image 1) */}
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 260 16"
+                className="h-3 w-48 sm:w-64 opacity-95"
+                fill="none"
+              >
+                <path
+                  d="M3 12 C68 3.5, 168 2.5, 257 9.5"
+                  stroke="#C9A55A"
+                  strokeWidth="2.6"
+                  strokeLinecap="round"
+                />
+              </svg>
+            </div>
 
-            <p className="text-sm sm:text-sm leading-relaxed text-[#384a42] max-w-2xl">
+            <p className="text-base leading-[1.7] text-muted-foreground max-w-xl">
               Get easy head-to-toe outfit ideas, skin-friendly colors, 3D outfit previews, and
               simple tailor (Darzi) slips made for Pakistani weather, weddings, and budgets in PKR.
             </p>
 
             {/* Primary CTA */}
-            <div className="flex flex-wrap items-center gap-4 pt-1">
+            <div className="flex flex-wrap items-center gap-3.5 pt-1">
               <button
                 type="button"
                 onClick={() =>
                   onOpenAuth('signin', 'Sign in to start your personal styling consultation.')
                 }
-                className="inline-flex items-center justify-center gap-2.5 rounded-full border border-[#d4af37]/60 bg-[#064e3b] px-7 py-3.5 text-sm sm:text-sm font-semibold text-[#fdfaf5] shadow-[0_14px_30px_-10px_rgba(6,78,59,0.55)] hover:bg-[#04392b] transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c59b4f]"
+                className="atelier-cta-sheen inline-flex items-center justify-center gap-2.5 rounded-full bg-gradient-brand px-7 py-3.5 text-sm font-semibold text-primary-foreground shadow-lg hover:opacity-94 transition cursor-pointer"
               >
                 <span>Start Styling Now</span>
                 <ArrowRight size={17} strokeWidth={2} />
@@ -291,18 +334,18 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
                 onClick={() =>
                   onOpenAuth('guest', 'Continue instantly in Guest Mode or sign in with Google/Email.')
                 }
-                className="inline-flex items-center justify-center gap-2 rounded-full border border-[#064e3b]/20 bg-white/70 backdrop-blur-md px-5 py-3.5 text-sm font-semibold text-[#0d281f] hover:border-[#9e7726]/60 hover:bg-white/90 transition cursor-pointer"
+                className="liquid-glass-pill inline-flex items-center justify-center gap-2 rounded-full border border-border px-6 py-3.5 text-sm font-semibold text-foreground hover:text-primary transition cursor-pointer"
               >
                 <span>Guest Studio Preview</span>
               </button>
             </div>
 
-            {/* Clean Unboxed Prompt Triggers (click triggers login & queues prompt) */}
-            <div className="pt-3 border-t border-[#064e3b]/12 space-y-2.5">
-              <p className="text-sm font-semibold text-[#5a6c64]">
+            {/* Clean Prompt Triggers (click triggers login & queues prompt) */}
+            <div className="pt-5 border-t border-border space-y-3">
+              <p className="text-xs font-semibold tracking-wide text-muted-foreground">
                 Try asking a simple question:
               </p>
-              <div className="flex flex-wrap gap-2">
+              <div className="flex flex-wrap gap-2.5">
                 {[
                   'What color shalwar kameez looks best for a wedding?',
                   'How do I take care of dry skin and hair?',
@@ -318,7 +361,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
                         samplePrompt
                       )
                     }
-                    className="rounded-xl border border-[#064e3b]/15 bg-white/65 backdrop-blur-md px-3.5 py-2 text-sm font-medium text-[#1b3329] hover:border-[#9e7726] hover:bg-white transition cursor-pointer text-left"
+                    className="liquid-glass-subcard rounded-xl border border-border px-3.5 py-2.5 text-sm font-medium text-foreground hover:border-primary/50 hover:text-primary transition cursor-pointer text-left"
                   >
                     {samplePrompt}
                   </button>
@@ -327,37 +370,37 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
             </div>
 
             {/* Unboxed Editorial Proof Metrics */}
-            <div className="grid grid-cols-3 gap-4 pt-2 max-w-xl">
+            <div className="grid grid-cols-3 gap-6 pt-3 max-w-xl">
               <div>
-                <p className="font-display text-sm sm:text-sm font-bold text-[#064e3b] tabular-nums">
+                <p className="font-display text-2xl sm:text-[28px] font-bold leading-none text-foreground tabular-nums">
                   4 Looks
                 </p>
-                <p className="text-sm text-[#4b5d55] mt-0.5">Curated options per consultation</p>
+                <p className="text-xs sm:text-sm text-muted-foreground mt-1.5">Curated options per consultation</p>
               </div>
               <div>
-                <p className="font-display text-sm sm:text-sm font-bold text-[#064e3b] tabular-nums">
+                <p className="font-display text-2xl sm:text-[28px] font-bold leading-none text-foreground tabular-nums">
                   3D &amp; Canvas
                 </p>
-                <p className="text-sm text-[#4b5d55] mt-0.5">Runway &amp; Virtual Try-On</p>
+                <p className="text-xs sm:text-sm text-muted-foreground mt-1.5">Runway &amp; Virtual Try-On</p>
               </div>
               <div>
-                <p className="font-display text-sm sm:text-sm font-bold text-[#9e7726] tabular-nums">
+                <p className="font-display text-2xl sm:text-[28px] font-bold leading-none text-primary tabular-nums">
                   PKR Slips
                 </p>
-                <p className="text-sm text-[#4b5d55] mt-0.5">Darzi tailoring specs included</p>
+                <p className="text-xs sm:text-sm text-muted-foreground mt-1.5">Darzi tailoring specs included</p>
               </div>
             </div>
           </div>
 
           {/* Right Column — Interactive Sample Lookbook Preview Card */}
           <div id="lookbook-preview" className="lg:col-span-5 flex">
-            <div className="flex w-full flex-col justify-between rounded-[28px] border border-[#064e3b]/15 bg-white/75 backdrop-blur-2xl backdrop-saturate-150 p-5 sm:p-6 shadow-[0_24px_60px_-22px_rgba(6,78,59,0.22)]">
+            <div className="liquid-glass-card atelier-top-glint animate-fade-in-up relative flex w-full flex-col justify-between rounded-[30px] border p-5 sm:p-7">
               {/* Segmented Lookbook Selector Tabs */}
               <div className="flex items-center justify-between gap-2 pb-4">
                 <div
                   role="tablist"
                   aria-label="Sample Lookbook Previews"
-                  className="flex flex-1 items-center gap-1 rounded-xl bg-[#064e3b]/7 p-1"
+                  className="liquid-glass-subcard flex flex-1 items-center gap-1 rounded-xl border p-1"
                 >
                   {SAMPLE_LOOKBOOK.map((item) => {
                     const active = item.id === activeLook.id;
@@ -368,11 +411,11 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
                         role="tab"
                         aria-selected={active}
                         onClick={() => setSelectedLookId(item.id)}
-                        className={`flex-1 whitespace-nowrap rounded-lg px-2.5 py-1.5 text-sm font-semibold transition cursor-pointer ${
+                        className={`flex-1 whitespace-nowrap rounded-lg px-2.5 py-2 text-xs sm:text-sm font-semibold transition cursor-pointer ${
                           active
-                            ? 'bg-[#064e3b] text-[#fdfaf5] shadow-sm'
-                            : 'text-[#384a42] hover:text-[#0d281f]'
-                        }`}
+                            ? 'atelier-cta-sheen bg-gradient-brand text-primary-foreground shadow-sm'
+                            : 'text-muted-foreground hover:text-foreground'
+                        } atelier-btn-press`}
                       >
                         {item.tabLabel}
                       </button>
@@ -382,7 +425,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
               </div>
 
               {/* Lookbook Photo Container */}
-              <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl border border-[#064e3b]/10 bg-[#0d281f]">
+              <div className="relative aspect-[4/3] w-full overflow-hidden rounded-2xl border border-border bg-secondary">
                 {!imageErrors[activeLook.id] ? (
                   <img
                     src={activeLook.imageSrc}
@@ -392,39 +435,31 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
                     className="h-full w-full object-cover object-top transition-opacity duration-300"
                   />
                 ) : (
-                  <div
-                    className="flex h-full w-full flex-col items-center justify-center gap-2 p-6 text-center text-[#fdfaf5]"
-                    style={{
-                      background:
-                        'radial-gradient(circle at 30% 25%, #0b6b52 0%, #064e3b 55%, #022c22 100%)',
-                    }}
-                  >
+                  <div className="atelier-feature-banner flex h-full w-full flex-col items-center justify-center gap-2.5 p-6 text-center">
                     <BrandMonogram />
-                    <p className="font-display text-sm font-semibold">{activeLook.title}</p>
+                    <p className="font-display text-xl font-semibold">{activeLook.title}</p>
                   </div>
                 )}
-                <div
-                  className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/35 to-transparent p-4 pt-12 text-[#fdfaf5]"
-                >
-                  <p className="text-sm font-medium text-[#e6c36e]">{activeLook.occasion}</p>
-                  <h2 className="font-display text-sm font-bold leading-snug text-white">
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/48 to-transparent p-5 pt-14 text-white">
+                  <p className="text-xs font-medium tracking-wide text-white/75">{activeLook.occasion}</p>
+                  <h2 className="font-display text-xl sm:text-2xl font-bold leading-snug text-white mt-0.5">
                     {activeLook.title}
                   </h2>
                 </div>
               </div>
 
               {/* Clean Typographic Specs (No Nested Cards) */}
-              <div className="mt-4 divide-y divide-[#064e3b]/10 text-sm">
-                <div className="flex items-center justify-between gap-3 py-2.5">
-                  <span className="font-semibold text-[#4b5d55] shrink-0">Palette</span>
-                  <div className="flex items-center gap-2 min-w-0">
+              <div className="mt-4 divide-y divide-border/70 text-sm">
+                <div className="flex items-center justify-between gap-3 py-3">
+                  <span className="font-medium text-muted-foreground shrink-0">Palette</span>
+                  <div className="flex items-center gap-2.5 min-w-0">
                     {activeLook.swatches.map((swatch) => (
                       <span
                         key={swatch.name}
-                        className="inline-flex items-center gap-1.5 text-[#14201b] font-medium"
+                        className="inline-flex items-center gap-1.5 text-foreground font-medium text-xs sm:text-sm"
                       >
                         <span
-                          className="h-3 w-3 rounded-full border border-black/15 shrink-0"
+                          className="h-3 w-3 rounded-full border border-border shrink-0"
                           style={{ backgroundColor: swatch.hex }}
                           aria-hidden="true"
                         />
@@ -434,23 +469,23 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
                   </div>
                 </div>
 
-                <div className="flex items-start justify-between gap-4 py-2.5">
-                  <span className="font-semibold text-[#4b5d55] shrink-0">Darzi Cut</span>
-                  <span className="text-right text-[#14201b] font-medium leading-snug">
+                <div className="flex items-start justify-between gap-4 py-3">
+                  <span className="font-medium text-muted-foreground shrink-0">Darzi Cut</span>
+                  <span className="text-right text-foreground font-medium leading-snug">
                     {activeLook.darziSpec}
                   </span>
                 </div>
 
-                <div className="flex items-start justify-between gap-4 py-2.5">
-                  <span className="font-semibold text-[#4b5d55] shrink-0">Grooming &amp; Oud</span>
-                  <span className="text-right text-[#14201b] font-medium leading-snug">
+                <div className="flex items-start justify-between gap-4 py-3">
+                  <span className="font-medium text-muted-foreground shrink-0">Grooming &amp; Oud</span>
+                  <span className="text-right text-foreground font-medium leading-snug">
                     {activeLook.groomingNote}
                   </span>
                 </div>
 
-                <div className="flex items-center justify-between gap-4 py-2.5">
-                  <span className="font-semibold text-[#4b5d55]">Estimated PKR</span>
-                  <span className="font-bold text-[#064e3b] tabular-nums">{activeLook.budgetPkr}</span>
+                <div className="flex items-center justify-between gap-4 py-3">
+                  <span className="font-medium text-muted-foreground">Estimated PKR</span>
+                  <span className="font-bold text-primary tabular-nums">{activeLook.budgetPkr}</span>
                 </div>
               </div>
 
@@ -463,7 +498,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
                     activeLook.prompt
                   )
                 }
-                className="mt-3 w-full inline-flex items-center justify-center gap-2 rounded-2xl border border-[#c59b4f]/45 bg-[#064e3b] px-4 py-3 text-sm sm:text-sm font-semibold text-[#fdfaf5] hover:bg-[#04392b] transition cursor-pointer"
+                className="atelier-cta-sheen mt-3 w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-brand px-4 py-3 text-sm font-semibold text-primary-foreground shadow-sm hover:opacity-94 transition cursor-pointer"
               >
                 <span>Consult &amp; Customize This Look</span>
                 <ArrowRight size={15} />
@@ -473,17 +508,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
         </section>
 
         {/* Feature Highlights Grid (4 Frosted-Glass Cards) */}
-        <section id="features" className="mt-16 sm:mt-24 space-y-8">
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[#064e3b]/12 pb-6">
+        <section id="features" className="mt-20 sm:mt-28 space-y-10">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-border pb-6">
             <div className="space-y-2 max-w-2xl">
-              <p className="text-sm font-semibold tracking-wide text-[#9e7726]">
+              <p className="text-xs sm:text-sm font-semibold tracking-wide text-primary">
                 Studio Architecture · Four Integrated Capabilities
               </p>
-              <h2 className="font-display text-sm sm:text-sm font-bold tracking-tight text-[#0d281f] text-balance">
+              <h2 className="font-display text-3xl sm:text-4xl font-bold tracking-tight leading-tight text-foreground text-balance">
                 Everything Needed From Fabric Selection to Final Stitch
               </h2>
             </div>
-            <p className="text-sm text-[#4b5d55] max-w-md">
+            <p className="text-sm leading-relaxed text-muted-foreground max-w-md">
               Select any studio capability below to sign in and unlock the full PersonaGroomAI
               workspace.
             </p>
@@ -497,32 +532,32 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
                   key={feature.id}
                   type="button"
                   onClick={() => onOpenAuth('signin', feature.notice, feature.prompt)}
-                  className="group flex flex-col justify-between rounded-3xl border border-[#064e3b]/14 bg-white/72 backdrop-blur-2xl p-6 text-left shadow-[0_14px_34px_-18px_rgba(6,78,59,0.18)] hover:-translate-y-0.5 hover:border-[#9e7726]/55 hover:bg-white/90 transition-all duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#064e3b]"
+                  className="scenario-glass-card group flex flex-col justify-between rounded-3xl border border-border p-6 text-left cursor-pointer"
                 >
-                  <div className="space-y-4">
+                  <div className="space-y-5">
                     <div className="flex items-center justify-between">
-                      <span className="font-display text-sm font-bold text-[#9e7726] tabular-nums">
+                      <span className="font-display text-xl font-bold text-primary tabular-nums">
                         {feature.num}.
                       </span>
-                      <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-[#064e3b]/15 bg-[#064e3b]/8 text-[#064e3b] group-hover:bg-[#064e3b] group-hover:text-[#fdfaf5] transition-colors">
+                      <span className="atelier-icon-well flex h-10 w-10 items-center justify-center rounded-xl text-primary group-hover:bg-primary group-hover:text-primary-foreground transition-colors">
                         <Icon size={18} strokeWidth={1.75} />
                       </span>
                     </div>
 
                     <div className="space-y-2">
-                      <h3 className="font-display text-sm font-bold text-[#0d281f] leading-snug">
+                      <h3 className="font-display text-2xl font-bold text-foreground leading-snug">
                         {feature.title}
                       </h3>
-                      <p className="text-sm font-semibold text-[#064e3b] leading-relaxed">
+                      <p className="text-sm font-semibold text-primary leading-relaxed">
                         {feature.subtitle}
                       </p>
-                      <p className="text-sm text-[#4b5d55] leading-relaxed">
+                      <p className="text-sm text-muted-foreground leading-relaxed">
                         {feature.description}
                       </p>
                     </div>
                   </div>
 
-                  <div className="mt-6 pt-4 border-t border-[#064e3b]/10 flex items-center justify-between text-sm font-semibold text-[#0d281f] group-hover:text-[#064e3b]">
+                  <div className="mt-6 pt-4 border-t border-border/70 flex items-center justify-between text-sm font-semibold text-foreground group-hover:text-primary transition-colors">
                     <span>{feature.actionLabel}</span>
                     <ArrowRight
                       size={14}
@@ -536,33 +571,33 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
         </section>
 
         {/* Craft, Skin Tone & Seasonal Capsules Showcase */}
-        <section id="capsules" className="mt-16 sm:mt-24 space-y-8">
-          <div className="rounded-[30px] border border-[#c59b4f]/35 bg-[#042f24] text-[#fdfaf5] p-6 sm:p-10 shadow-[0_24px_60px_-20px_rgba(2,44,34,0.55)]">
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-center">
-              <div className="lg:col-span-5 space-y-4">
-                <p className="text-sm font-semibold text-[#e6c36e]">
-                  Deep Royal Emerald &amp; Antique Gold Atelier
+        <section id="capsules" className="mt-20 sm:mt-28 space-y-8">
+          <div className="atelier-feature-banner atelier-top-glint relative overflow-hidden rounded-[32px] border p-6 sm:p-10 lg:p-12">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
+              <div className="lg:col-span-5 space-y-5">
+                <p className="text-xs sm:text-sm font-semibold tracking-wide text-[#DFC07A] uppercase">
+                  Obsidian Glass &amp; Bespoke Atelier
                 </p>
-                <h2 className="font-display text-sm sm:text-sm font-bold leading-tight text-balance">
+                <h2 className="font-display text-3xl sm:text-4xl font-bold leading-tight text-balance text-[#FAF6F0]">
                   Made for Pakistani Skin Shades, Weather &amp; Tailors
                 </h2>
-                <p className="text-sm sm:text-sm text-[#d5e5de] leading-relaxed">
+                <p className="text-sm sm:text-[15px] leading-relaxed text-[#A8A39B]">
                   Whether you are picking colors for a daytime Nikkah or writing simple sleeve
                   measurements for your local tailor (Darzi), everything saves cleanly to your
                   personal Lookbook &amp; Wardrobe.
                 </p>
 
-                <ul className="space-y-2.5 pt-1 text-sm sm:text-sm text-[#e7f1ec]">
+                <ul className="space-y-3 pt-1 text-sm text-[#FAF6F0]/90">
                   <li className="flex items-center gap-2.5">
-                    <Palette size={15} className="text-[#e6c36e] shrink-0" />
+                    <Palette size={15} className="text-[#D6B36A] shrink-0" />
                     <span>Easy Color Matching for Fair, Wheatish &amp; Deeper Skin</span>
                   </li>
                   <li className="flex items-center gap-2.5">
-                    <Check size={15} className="text-[#e6c36e] shrink-0" />
+                    <Check size={15} className="text-[#D6B36A] shrink-0" />
                     <span>Free-Tier Live Camera Stylist &amp; Canvas Virtual Try-On</span>
                   </li>
                   <li className="flex items-center gap-2.5">
-                    <ShieldCheck size={15} className="text-[#e6c36e] shrink-0" />
+                    <ShieldCheck size={15} className="text-[#D6B36A] shrink-0" />
                     <span>Google, Email, or 1-Click Guest Vault Access</span>
                   </li>
                 </ul>
@@ -573,7 +608,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
                     onClick={() =>
                       onOpenAuth('signin', 'Sign in to unlock your full PersonaGroomAI workspace.')
                     }
-                    className="inline-flex items-center gap-2 rounded-full border border-[#e6c36e]/60 bg-[#e6c36e] px-6 py-3 text-sm sm:text-sm font-bold text-[#042f24] hover:bg-[#f0d182] transition cursor-pointer"
+                    className="atelier-cta-sheen atelier-btn-press inline-flex items-center gap-2 rounded-full border border-[#D6B36A]/45 bg-gradient-to-r from-[#E7CB89] via-[#D6B36A] to-[#B89149] px-6 py-3 text-sm font-bold text-[#090A0D] hover:opacity-95 transition cursor-pointer shadow-[0_14px_30px_-12px_rgba(214,179,106,0.34)]"
                   >
                     <span>Unlock Full Studio</span>
                     <ArrowRight size={15} />
@@ -593,9 +628,9 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
                         capsule.prompt
                       )
                     }
-                    className="group flex flex-col justify-between overflow-hidden rounded-2xl border border-white/15 bg-white/8 text-left hover:border-[#e6c36e]/65 hover:bg-white/12 transition cursor-pointer"
+                    className="group flex flex-col justify-between overflow-hidden rounded-2xl border border-[#D6B36A]/22 bg-white/[0.045] backdrop-blur-xl text-left hover:border-[#D6B36A]/50 hover:bg-[#D6B36A]/[0.08] transition cursor-pointer"
                   >
-                    <div className="aspect-[4/3] w-full overflow-hidden bg-[#022c22]">
+                    <div className="aspect-[4/3] w-full overflow-hidden bg-black/40">
                       {!imageErrors[capsule.title] ? (
                         <img
                           src={capsule.image}
@@ -605,17 +640,17 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
                           className="h-full w-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
                         />
                       ) : (
-                        <div className="flex h-full w-full items-center justify-center text-[#e6c36e]">
+                        <div className="flex h-full w-full items-center justify-center text-[#FAF6F0]/80">
                           <Sparkles size={22} />
                         </div>
                       )}
                     </div>
-                    <div className="p-3.5 space-y-1.5">
-                      <h3 className="font-display text-sm font-bold text-white leading-snug">
+                    <div className="p-4 space-y-1.5">
+                      <h3 className="font-display text-lg font-bold text-[#FAF6F0] leading-snug">
                         {capsule.title}
                       </h3>
-                      <p className="text-sm text-[#cbe0d7] leading-relaxed">{capsule.detail}</p>
-                      <p className="text-sm font-semibold text-[#e6c36e] pt-1 tabular-nums">
+                      <p className="text-xs sm:text-sm text-[#A8A39B] leading-relaxed">{capsule.detail}</p>
+                      <p className="text-sm font-semibold text-[#DFC07A] pt-1 tabular-nums">
                         {capsule.budget}
                       </p>
                     </div>
@@ -627,12 +662,12 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
         </section>
       </main>
 
-      {/* Quiet Site Footer */}
-      <footer className="border-t border-[#064e3b]/12 bg-white/45 backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl flex-col sm:flex-row items-center justify-between gap-4 px-4 sm:px-6 lg:px-10 py-6 text-sm text-[#4b5d55]">
+      {/* Quiet Frosted Glass Footer */}
+      <footer className="liquid-glass-navbar border-t border-b-0 border-x-0">
+        <div className="mx-auto flex max-w-7xl flex-col sm:flex-row items-center justify-between gap-4 px-4 sm:px-6 lg:px-10 py-6 text-sm text-muted-foreground">
           <div className="flex items-center gap-2.5">
             <BrandMonogram className="w-8 h-8" svgClassName="w-8 h-8 drop-shadow-sm" />
-            <span className="font-semibold text-[#0d281f]">PersonaGroomAI</span>
+            <span className="font-semibold text-foreground">PersonaGroomAI</span>
             <span aria-hidden="true">·</span>
             <span>Pakistani Fashion Intelligence &amp; Personal Grooming Studio</span>
           </div>
@@ -640,14 +675,14 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onOpenAuth }) => {
             <button
               type="button"
               onClick={() => onOpenAuth('signin')}
-              className="font-semibold text-[#0d281f] hover:text-[#064e3b] cursor-pointer"
+              className="font-semibold text-foreground hover:text-primary transition-colors cursor-pointer"
             >
               Sign In
             </button>
             <button
               type="button"
               onClick={() => onOpenAuth('signup')}
-              className="font-semibold text-[#064e3b] hover:underline cursor-pointer"
+              className="font-semibold text-primary hover:underline underline-offset-4 cursor-pointer"
             >
               Get Started
             </button>

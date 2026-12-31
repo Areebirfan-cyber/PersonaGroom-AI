@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   ChevronUp,
   FolderUp,
@@ -18,10 +19,11 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { Gender, StylePreference } from '../../types';
+import { Gender, StylePreference, WardrobeItem } from '../../types';
 import { useAuth } from '../../context/AuthContext';
 import { saveStudioItemToFirestore } from '../../lib/firestoreData';
 import {
+  AvatarExpression,
   AvatarGender,
   BodyMeasurements,
   COLOR_PRESETS,
@@ -43,10 +45,67 @@ import {
 import { Avatar3DViewer, Avatar3DViewerHandle } from './Avatar3DViewer';
 import { AvatarSelector } from './AvatarSelector';
 import { CameraControls } from './CameraControls';
-import { OutfitCustomizer } from './OutfitCustomizer';
-import { GarmentLoader, GarmentLoaderStatus, LoadedGLBAsset } from './garmentLoader';
+import { OutfitCustomizer, SavedStudioLookSummary } from './OutfitCustomizer';
+import { GarmentLoader, GarmentLoaderStatus, LoadedGLBAsset, MODEL_PATHS } from './garmentLoader';
 import { analyzeUploadedGarmentImage } from './garmentAnalyzer';
 import { resolveFootwearStyleForOutfit } from './clothingBuilder';
+import {
+  FaceTwinControlCard,
+  ProductColorDesigner,
+  ProductTwinPanel,
+  StudioPromptBar,
+} from './DigitalTwinPanels';
+import {
+  analyzeFacePhoto,
+  analyzeProductImage,
+  extractDominantGarmentColorHex,
+  productAnalysisToStudioActions,
+  productAnalysisToWardrobeItem,
+  sendStudio3DCommand,
+  wardrobeItemToStudioActions,
+} from './productTwinMapper';
+import {
+  DEFAULT_FACE_TWIN_STATE,
+  FaceTwinState,
+  PatternType3D,
+  ProductAnalysisResult,
+  ProductCustomizationOverrides,
+  Studio3DAction,
+} from './studioActions';
+
+const SAVED_OUTFITS_STORAGE_KEY = 'personagroom_saved_studio_outfits_v1';
+
+interface SavedStudioLook extends SavedStudioLookSummary {
+  outfitMode: 'original' | 'modular';
+  garmentId: string;
+  bottomId: string;
+  footwearStyle: FootwearStyle;
+  shoeColor: string;
+  accessoryColor: string;
+  selectedAccessoryIds: string[];
+  size: SizeCode;
+  fit: FitType;
+  measurements: BodyMeasurements;
+  hairColor: string;
+  skinToneTint: string;
+  skinToneHex?: string;
+  patternType?: PatternType3D;
+  productOverrides?: ProductCustomizationOverrides;
+  expression: AvatarExpression;
+  createdAt: string;
+}
+
+function loadSavedOutfitsFromStorage(): SavedStudioLook[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(SAVED_OUTFITS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.slice(0, 15) : [];
+  } catch {
+    return [];
+  }
+}
 
 interface FashionStudioProps {
   initialGender: Gender | null;
@@ -56,6 +115,13 @@ interface FashionStudioProps {
   lookTitle?: string;
   garmentHint?: string;
   fabricHint?: string;
+  wardrobeItems?: WardrobeItem[];
+  onSaveWardrobeItem?: (item: WardrobeItem) => Promise<void> | void;
+  onDeleteWardrobeItem?: (itemId: string) => Promise<void> | void;
+  onOpenLiveVoice?: () => void;
+  onOpenPhotoTryOn?: (payload: { personImageUrl: string; outfitDescription?: string }) => void;
+  pendingStudioActions?: Studio3DAction[];
+  onConsumeStudioActions?: () => void;
   onClose: () => void;
 }
 
@@ -163,6 +229,13 @@ export const FashionStudio: React.FC<FashionStudioProps> = ({
   lookTitle,
   garmentHint,
   fabricHint,
+  wardrobeItems = [],
+  onSaveWardrobeItem,
+  onDeleteWardrobeItem,
+  onOpenLiveVoice,
+  onOpenPhotoTryOn,
+  pendingStudioActions,
+  onConsumeStudioActions,
   onClose,
 }) => {
   const { currentUser } = useAuth();
@@ -214,11 +287,34 @@ export const FashionStudio: React.FC<FashionStudioProps> = ({
   const [shoeColor, setShoeColor] = useState<string>(initialShoeColor);
   const [accessoryColor, setAccessoryColor] = useState<string>('#d4af37');
   const [selectedShoeOptionId, setSelectedShoeOptionId] = useState<string | null>(null);
-  const [selectedAccessoryId, setSelectedAccessoryId] = useState<string>('none');
+  const [selectedAccessoryIds, setSelectedAccessoryIds] = useState<string[]>([]);
   const [openWardrobeSection, setOpenWardrobeSection] = useState<
     'clothes' | 'shoes' | 'accessories' | null
   >('clothes');
   const [mannequinToneHex, setMannequinToneHex] = useState<string>('#d8a987');
+  const [outfitMode, setOutfitMode] = useState<'original' | 'modular'>('original');
+  const [hairColor, setHairColor] = useState<string>('#ffffff');
+  const [skinToneTint, setSkinToneTint] = useState<string>('#ffffff');
+  const [skinToneHex, setSkinToneHex] = useState<string | undefined>(undefined);
+  const [expression, setExpression] = useState<AvatarExpression>('neutral');
+  const [patternType, setPatternType] = useState<PatternType3D>('solid');
+  const [productOverrides, setProductOverrides] = useState<ProductCustomizationOverrides>({});
+
+  // Personal Face Twin & Product Twin states
+  const [faceTwinState, setFaceTwinState] = useState<FaceTwinState>(DEFAULT_FACE_TWIN_STATE);
+  const [isAnalyzingFace, setIsAnalyzingFace] = useState<boolean>(false);
+  const [faceError, setFaceError] = useState<string | null>(null);
+  const [isAnalyzingProduct, setIsAnalyzingProduct] = useState<boolean>(false);
+  const [lastProductPreview, setLastProductPreview] = useState<{
+    imageUrl: string;
+    analysis: ProductAnalysisResult;
+  } | null>(null);
+
+  // AI Stylist Prompt Bar state
+  const [isRunningCommand, setIsRunningCommand] = useState<boolean>(false);
+  const [commandReply, setCommandReply] = useState<string | null>(null);
+
+  const [savedOutfits, setSavedOutfits] = useState<SavedStudioLook[]>(loadSavedOutfitsFromStorage);
   const [size, setSize] = useState<SizeCode>('M');
   const [fit, setFit] = useState<FitType>('regular');
   const [measurements, setMeasurements] = useState<BodyMeasurements>(
@@ -235,12 +331,23 @@ export const FashionStudio: React.FC<FashionStudioProps> = ({
   const [uploadedPhotoUrl, setUploadedPhotoUrl] = useState<string | null>(null);
   const [usePhotoTexture, setUsePhotoTexture] = useState<boolean>(false);
   const [isAnalyzingPhoto, setIsAnalyzingPhoto] = useState<boolean>(false);
+  const [autoGlbAsset, setAutoGlbAsset] = useState<LoadedGLBAsset | null>(null);
   const [customGlbAsset, setCustomGlbAsset] = useState<LoadedGLBAsset | null>(null);
-  const [loaderStatus, setLoaderStatus] = useState<GarmentLoaderStatus>('procedural');
+  const [loaderStatus, setLoaderStatus] = useState<GarmentLoaderStatus>('loading');
+  const [isGlbLoading, setIsGlbLoading] = useState<boolean>(false);
+  const [glbLoadingLabel, setGlbLoadingLabel] = useState<string>('Loading 3D model...');
+  const [glbLoadError, setGlbLoadError] = useState<string | null>(null);
   const [studioNotice, setStudioNotice] = useState<string | null>(null);
+  const autoLoadSeqRef = useRef<number>(0);
+  const customGlbRef = useRef<LoadedGLBAsset | null>(null);
+  const autoGlbRef = useRef<LoadedGLBAsset | null>(null);
+  customGlbRef.current = customGlbAsset;
+  autoGlbRef.current = autoGlbAsset;
 
-  // Bottom spec panel expand state
+  // Bottom spec panel expand state & panel toggle states
   const [isBottomExpanded, setIsBottomExpanded] = useState<boolean>(false);
+  const [isWardrobeOpen, setIsWardrobeOpen] = useState<boolean>(() => typeof window !== 'undefined' ? window.innerWidth >= 768 : true);
+  const [isAtelierOpen, setIsAtelierOpen] = useState<boolean>(() => typeof window !== 'undefined' ? window.innerWidth >= 768 : true);
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [saveSuccess, setSaveSuccess] = useState<boolean>(false);
 
@@ -254,6 +361,20 @@ export const FashionStudio: React.FC<FashionStudioProps> = ({
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [isBottomExpanded]);
+
+  // Force 3D canvas resize on panel toggle / spec drawer changes
+  useEffect(() => {
+    const rafId = requestAnimationFrame(() => {
+      viewerRef.current?.forceResize();
+    });
+    const timerId = window.setTimeout(() => {
+      viewerRef.current?.forceResize();
+    }, 120);
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.clearTimeout(timerId);
+    };
+  }, [isWardrobeOpen, isAtelierOpen, isBottomExpanded]);
 
   // Sync garment, fabric, and exact incoming color hex when invoked from Lookbook / AI card
   useEffect(() => {
@@ -295,8 +416,59 @@ export const FashionStudio: React.FC<FashionStudioProps> = ({
       setShoeColor(FOOTWEAR_OPTIONS.find((f) => f.id === nextShoe)?.defaultColor || '#14171f');
       setSelectedShoeOptionId(null);
     }
-    setSelectedAccessoryId('none');
+    setSelectedAccessoryIds([]);
   }, [initialGender, stylePreference, activeColorHex, secondaryColorHex, lookTitle, garmentHint, fabricHint]);
+
+  // Auto-load /models/male.glb or /models/female.glb when gender changes; fall back gracefully to procedural mannequin
+  useEffect(() => {
+    const seq = ++autoLoadSeqRef.current;
+    const controller = new AbortController();
+    const url = MODEL_PATHS[avatarGender];
+
+    if (!garmentLoaderRef.current) {
+      garmentLoaderRef.current = new GarmentLoader();
+    }
+
+    setIsGlbLoading(true);
+    setGlbLoadError(null);
+    setGlbLoadingLabel(
+      avatarGender === 'male' ? 'Loading /models/male.glb...' : 'Loading /models/female.glb...'
+    );
+
+    garmentLoaderRef.current
+      .loadFromUrlDetailed(url, avatarGender, controller.signal)
+      .then(({ asset, error }) => {
+        if (controller.signal.aborted || seq !== autoLoadSeqRef.current) {
+          asset?.dispose();
+          return;
+        }
+        if (autoGlbRef.current) {
+          autoGlbRef.current.dispose();
+        }
+        if (asset) {
+          setAutoGlbAsset(asset);
+          setGlbLoadError(null);
+          if (!customGlbRef.current) {
+            setLoaderStatus('loaded');
+          }
+        } else {
+          setAutoGlbAsset(null);
+          setGlbLoadError(error || `Unable to load 3D model at ${url}.`);
+          if (!customGlbRef.current) {
+            setLoaderStatus('unavailable');
+          }
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted && seq === autoLoadSeqRef.current) {
+          setIsGlbLoading(false);
+        }
+      });
+
+    return () => {
+      controller.abort();
+    };
+  }, [avatarGender]);
 
   // Clean up blob/GLB resources on unmount
   useEffect(() => {
@@ -304,7 +476,9 @@ export const FashionStudio: React.FC<FashionStudioProps> = ({
       if (uploadedPhotoUrl?.startsWith('blob:')) {
         URL.revokeObjectURL(uploadedPhotoUrl);
       }
-      customGlbAsset?.dispose();
+      customGlbRef.current?.dispose();
+      autoGlbRef.current?.dispose();
+      garmentLoaderRef.current?.dispose();
     };
   }, []);
 
@@ -614,79 +788,169 @@ export const FashionStudio: React.FC<FashionStudioProps> = ({
       avatarGender === 'male'
         ? [
             {
-              id: 'male-watch',
-              label: 'Classic Wristwatch',
-              description: 'کلائی کی گھڑی',
+              id: 'male-aviator-sunglasses',
+              label: 'Sunglasses | سن گلاسز',
+              description: 'Aviator / Wayfarer',
             },
             {
-              id: 'male-tie-pocket-square',
-              label: 'Silk Tie & Pocket Square',
-              description: 'ٹائی اور پاکٹ رومال',
+              id: 'male-eyeglasses',
+              label: 'Eyeglasses | عینک',
+              description: 'Optical Frame',
+            },
+            {
+              id: 'male-watch',
+              label: 'Wristwatch | گھڑی',
+              description: 'Classic Analog',
+            },
+            {
+              id: 'male-bracelet',
+              label: 'Bracelet / Cuff | بریسلیٹ',
+              description: 'Wrist Cuff',
+            },
+            {
+              id: 'male-ring',
+              label: 'Ring | انگوٹھی',
+              description: 'Signet Ring',
+            },
+            {
+              id: 'male-chain',
+              label: 'Chain / Necklace | چین',
+              description: 'Curb Link Chain',
             },
             {
               id: 'male-belt',
-              label: 'Leather Belt',
-              description: 'چمڑے کی بیلٹ',
+              label: 'Leather Belt | بیلٹ',
+              description: 'Buckle Waist Belt',
             },
             {
-              id: 'male-aviator-sunglasses',
-              label: 'Aviator Sunglasses',
-              description: 'دھوپ کا چشمہ',
+              id: 'male-tie-pocket-square',
+              label: 'Tie / Bowtie | ٹائی',
+              description: 'Silk Tie',
+            },
+            {
+              id: 'male-pocket-square',
+              label: 'Pocket Square / Cufflinks | پاکٹ اسکوائر',
+              description: 'Formal Suit Detail',
+            },
+            {
+              id: 'male-shawl',
+              label: 'Shawl / Stole / Muffler | شال',
+              description: 'Draped Shoulder Shawl',
             },
             {
               id: 'male-pakol',
-              label: 'Chitrali Pakol Cap',
-              description: 'چترالی ٹوپی',
+              label: 'Chitrali Pakol Cap | چترالی ٹوپی',
+              description: 'Traditional Wool Cap',
+            },
+            {
+              id: 'male-pcap',
+              label: 'Cap / P-Cap | کیپ',
+              description: 'Structured P-Cap',
             },
             {
               id: 'male-turban-kulla',
-              label: 'Wedding Turban / Kulla',
-              description: 'شادی کا کلا / پگڑی',
+              label: 'Turban / Pagri / Kulla | پگڑی / کلا',
+              description: 'Wedding Pagri / Kulla',
+            },
+            {
+              id: 'male-wallet-bag',
+              label: 'Wallet / Crossbody Bag | والٹ / بیگ',
+              description: 'Leather Crossbody',
             },
             {
               id: 'none',
               label: 'None | کوئی نہیں',
-              description: 'بغیر لوازمات',
+              description: 'تمام لوازمات ہٹائیں',
             },
           ]
         : [
             {
-              id: 'female-chiffon-dupatta',
-              label: 'Draped Chiffon Dupatta',
-              description: 'شفون دوپٹہ',
+              id: 'female-cat-eye-sunglasses',
+              label: 'Sunglasses | سن گلاسز',
+              description: 'Cat-Eye Frames',
             },
             {
-              id: 'female-banarasi-dupatta',
-              label: 'Bridal / Banarasi Dupatta',
-              description: 'بنارسی دوپٹہ',
+              id: 'female-eyeglasses',
+              label: 'Eyeglasses | عینک',
+              description: 'Optical Frame',
             },
             {
               id: 'female-jhumka-set',
-              label: 'Necklace & Jhumka Set',
-              description: 'ہار اور جھمکے',
+              label: 'Earrings / Jhumkas | جھمکے',
+              description: 'Traditional Drop Jhumkas',
+            },
+            {
+              id: 'female-necklace',
+              label: 'Necklace / Choker / Haar | ہار / چوکر',
+              description: 'Layered Choker & Haar',
             },
             {
               id: 'female-bangles',
-              label: 'Gold / Glass Bangles',
-              description: 'سونے / کانچ کی چوڑیاں',
+              label: 'Bangles / Chooriyan | چوڑیاں',
+              description: 'Gold / Glass Stack',
+            },
+            {
+              id: 'female-bracelet',
+              label: 'Bracelet | بریسلیٹ',
+              description: 'Delicate Wrist Cuff',
+            },
+            {
+              id: 'female-rings',
+              label: 'Rings | انگوٹھیاں',
+              description: 'Gemstone Ring',
+            },
+            {
+              id: 'female-watch',
+              label: 'Wristwatch | گھڑی',
+              description: 'Slim Analog Watch',
+            },
+            {
+              id: 'female-maang-tikka',
+              label: 'Maang Tikka / Matha Patti | مانگ ٹیکہ',
+              description: 'Bridal Forehead Piece',
+            },
+            {
+              id: 'female-chiffon-dupatta',
+              label: 'Dupatta / Shawl / Hijab | دوپٹہ / شال / حجاب',
+              description: 'Draped Chiffon',
+            },
+            {
+              id: 'female-banarasi-dupatta',
+              label: 'Bridal / Banarasi Dupatta | بنارسی دوپٹہ',
+              description: 'Zari Border Drape',
             },
             {
               id: 'female-clutch',
-              label: 'Evening Clutch Bag',
-              description: 'پارٹی کلچ بیگ',
+              label: 'Handbag / Clutch / Potli | بیگ / کلچ',
+              description: 'Evening Clutch',
             },
             {
-              id: 'female-cat-eye-sunglasses',
-              label: 'Cat-Eye Sunglasses',
-              description: 'فیشن چشمہ',
+              id: 'female-kamarband',
+              label: 'Waist Belt / Kamarband | کمربند',
+              description: 'Ornate Waist Belt',
+            },
+            {
+              id: 'female-hairpin-gajra',
+              label: 'Hairpin / Crown / Gajra | ہیئر پن / گجرا',
+              description: 'Tiara & Floral Gajra',
+            },
+            {
+              id: 'female-anklet',
+              label: 'Anklet / Payal | پائل',
+              description: 'Traditional Payal',
             },
             {
               id: 'none',
               label: 'None | کوئی نہیں',
-              description: 'بغیر لوازمات',
+              description: 'تمام لوازمات ہٹائیں',
             },
           ],
     [avatarGender]
+  );
+
+  const accessoriesCount = useMemo(
+    () => wardrobeAccessories.filter((a) => a.id !== 'none').length,
+    [wardrobeAccessories]
   );
 
   const clothesCount = useMemo(
@@ -708,8 +972,13 @@ export const FashionStudio: React.FC<FashionStudioProps> = ({
     if (customGlbAsset) {
       customGlbAsset.dispose();
       setCustomGlbAsset(null);
-      setLoaderStatus('procedural');
     }
+    if (autoGlbAsset) {
+      autoGlbAsset.dispose();
+      setAutoGlbAsset(null);
+    }
+    setLoaderStatus('loading');
+    setGlbLoadError(null);
 
     setAvatarGender(nextGender);
     setSize('M');
@@ -728,7 +997,14 @@ export const FashionStudio: React.FC<FashionStudioProps> = ({
     setFootwearStyle(nextShoe);
     setShoeColor(FOOTWEAR_OPTIONS.find((f) => f.id === nextShoe)?.defaultColor || '#14171f');
     setSelectedShoeOptionId(null);
-    setSelectedAccessoryId('none');
+    setSelectedAccessoryIds([]);
+    setOutfitMode('original');
+    setHairColor('#ffffff');
+    setSkinToneTint('#ffffff');
+    setSkinToneHex(undefined);
+    setPatternType('solid');
+    setProductOverrides({});
+    setExpression('neutral');
   };
 
   const handleSelectGarment = (item: GarmentDefinition) => {
@@ -740,10 +1016,11 @@ export const FashionStudio: React.FC<FashionStudioProps> = ({
     if (customGlbAsset) {
       customGlbAsset.dispose();
       setCustomGlbAsset(null);
-      setLoaderStatus('procedural');
+      setLoaderStatus(autoGlbRef.current ? 'loaded' : 'unavailable');
     }
 
     if (item.slot === 'bottom') {
+      setOutfitMode('modular');
       setSelectedBottomId(item.id);
       setLowerColor(item.defaultLowerColor);
       // If currently wearing a full gown/abaya or suit, pair the selected bottom with a clean shirt top!
@@ -762,6 +1039,7 @@ export const FashionStudio: React.FC<FashionStudioProps> = ({
       return;
     }
 
+    setOutfitMode('modular');
     setSelectedGarmentId(item.id);
     setFabric(item.recommendedFabric);
     setUpperColor(item.defaultUpperColor);
@@ -783,6 +1061,7 @@ export const FashionStudio: React.FC<FashionStudioProps> = ({
     style: FootwearStyle;
     defaultColor: string;
   }) => {
+    setOutfitMode('modular');
     setFootwearStyle(shoeOpt.style);
     setShoeColor(shoeOpt.defaultColor);
     setSelectedShoeOptionId(shoeOpt.id);
@@ -804,10 +1083,11 @@ export const FashionStudio: React.FC<FashionStudioProps> = ({
       if (customGlbAsset) {
         customGlbAsset.dispose();
         setCustomGlbAsset(null);
-        setLoaderStatus('procedural');
+        setLoaderStatus(autoGlbRef.current ? 'loaded' : 'unavailable');
       }
 
       // Select matched rigged 3D garment template + companion bottom + fabric + extracted colors
+      setOutfitMode('modular');
       setSelectedGarmentId(result.matchedGarment.id);
       if (result.matchedBottom) {
         setSelectedBottomId(result.matchedBottom.id);
@@ -838,7 +1118,11 @@ export const FashionStudio: React.FC<FashionStudioProps> = ({
       garmentLoaderRef.current = new GarmentLoader();
     }
 
+    // Cancel any in-flight auto-load so the user's imported GLB immediately takes precedence
+    autoLoadSeqRef.current += 1;
     setLoaderStatus('loading');
+    setIsGlbLoading(true);
+    setGlbLoadingLabel(`Loading ${file.name}...`);
     try {
       const asset = await garmentLoaderRef.current.loadFromFile(
         file,
@@ -846,51 +1130,609 @@ export const FashionStudio: React.FC<FashionStudioProps> = ({
         fabric,
         upperColor
       );
-      if (customGlbAsset) {
-        customGlbAsset.dispose();
+      if (customGlbRef.current) {
+        customGlbRef.current.dispose();
       }
       setCustomGlbAsset(asset);
       setLoaderStatus('loaded');
-      showTemporaryNotice(`Loaded custom 3D GLB garment: ${file.name}`);
+      showTemporaryNotice(`Loaded custom 3D GLB model: ${file.name}`);
     } catch (err: any) {
       setLoaderStatus('unavailable');
       showTemporaryNotice(
         err?.message || '3D asset unavailable. Reverted to fitted procedural garment.'
       );
+    } finally {
+      setIsGlbLoading(false);
     }
+  };
+
+  const handleChangeFabricModular = (nextFabric: FabricType) => {
+    setOutfitMode('modular');
+    setFabric(nextFabric);
+  };
+
+  const handleChangeUpperColorModular = (hex: string) => {
+    setOutfitMode('modular');
+    setUpperColor(hex);
+  };
+
+  const handleChangeLowerColorModular = (hex: string) => {
+    setOutfitMode('modular');
+    setLowerColor(hex);
+  };
+
+  const handleChangeShoeColorModular = (hex: string) => {
+    setOutfitMode('modular');
+    setShoeColor(hex);
+  };
+
+  const handleChangeAccessoryColorModular = (hex: string) => {
+    setOutfitMode('modular');
+    setAccessoryColor(hex);
+  };
+
+  const handleResetColors = () => {
+    setUpperColor(activeGarment.defaultUpperColor);
+    setLowerColor(activeGarment.defaultLowerColor);
+    setShoeColor(FOOTWEAR_OPTIONS.find((f) => f.id === footwearStyle)?.defaultColor || '#14171f');
+    setAccessoryColor('#d4af37');
+    setPatternType('solid');
+    setProductOverrides({});
+    showTemporaryNotice('Garment colors reset to defaults.');
+  };
+
+  /* -------------------- Digital Twin Actions & Handlers ------------------- */
+  const executeStudioActions = (actions: Studio3DAction[]) => {
+    if (!actions || actions.length === 0) return;
+
+    let effectiveGender = avatarGender;
+    for (const action of actions) {
+      switch (action.type) {
+        case 'set_gender': {
+          if (action.gender !== effectiveGender) {
+            effectiveGender = action.gender;
+            handleGenderChange(action.gender);
+          }
+          break;
+        }
+        case 'set_garment': {
+          const pool = getGarmentsForGender(effectiveGender);
+          const match = pool.find((g) => g.archetype === action.garment && g.available);
+          if (match) {
+            setOutfitMode('modular');
+            setSelectedGarmentId(match.id);
+            if (match.defaultBottomId) setSelectedBottomId(match.defaultBottomId);
+          }
+          break;
+        }
+        case 'set_bottom': {
+          setOutfitMode('modular');
+          if (action.bottom === 'none') break;
+          const pool = getGarmentsForGender(effectiveGender);
+          const match = pool.find((g) => g.slot === 'bottom' && g.archetype === action.bottom);
+          if (match) setSelectedBottomId(match.id);
+          break;
+        }
+        case 'set_colors': {
+          setOutfitMode('modular');
+          const primary = action.primaryHex && /^#[0-9a-f]{6}$/i.test(action.primaryHex) ? action.primaryHex : undefined;
+          const secondary = action.secondaryHex && /^#[0-9a-f]{6}$/i.test(action.secondaryHex) ? action.secondaryHex : undefined;
+          const shoe = action.shoeHex && /^#[0-9a-f]{6}$/i.test(action.shoeHex) ? action.shoeHex : undefined;
+          if (action.target === 'lower') {
+            if (secondary || primary) setLowerColor(secondary || primary!);
+          } else if (action.target === 'shoes') {
+            if (shoe || primary) setShoeColor(shoe || primary!);
+          } else if (action.target === 'upper') {
+            if (primary) setUpperColor(primary);
+          } else {
+            if (primary) setUpperColor(primary);
+            if (secondary) setLowerColor(secondary);
+            if (shoe) setShoeColor(shoe);
+          }
+          break;
+        }
+        case 'set_fabric': {
+          setOutfitMode('modular');
+          setFabric(action.fabric);
+          break;
+        }
+        case 'set_pattern': {
+          setOutfitMode('modular');
+          setPatternType(action.patternType);
+          break;
+        }
+        case 'set_footwear': {
+          setOutfitMode('modular');
+          setFootwearStyle(action.footwearStyle as FootwearStyle);
+          if (action.colorHex && /^#[0-9a-f]{6}$/i.test(action.colorHex)) {
+            setShoeColor(action.colorHex);
+          }
+          if (action.soleColorHex && /^#[0-9a-f]{6}$/i.test(action.soleColorHex)) {
+            setProductOverrides((prev) => ({ ...prev, shoeSoleHex: action.soleColorHex }));
+          }
+          break;
+        }
+        case 'set_skin_tone': {
+          if (action.matchUploadedFace && faceTwinState.analysis?.skinToneHex) {
+            setSkinToneHex(faceTwinState.analysis.skinToneHex);
+          } else if (action.skinToneHex && /^#[0-9a-f]{6}$/i.test(action.skinToneHex)) {
+            setSkinToneHex(action.skinToneHex);
+          }
+          break;
+        }
+        case 'face_action': {
+          if (action.action === 'reset') {
+            setFaceTwinState((prev) => ({ ...prev, enabled: false }));
+            setSkinToneHex(undefined);
+            showTemporaryNotice('Reverted to original avatar face.');
+          } else if (action.action === 'apply_uploaded') {
+            if (faceTwinState.photoDataUrl && faceTwinState.analysis) {
+              setFaceTwinState((prev) => ({
+                ...prev,
+                enabled: true,
+                appliedAt: new Date().toISOString(),
+              }));
+              if (faceTwinState.matchSkinToneToFace && faceTwinState.analysis.skinToneHex) {
+                setSkinToneHex(faceTwinState.analysis.skinToneHex);
+              }
+            } else {
+              setCommandReply('Please upload a front-facing photo (with consent checked) in Face & Skin Twin first.');
+            }
+          } else if (action.action === 'request_upload') {
+            setIsAtelierOpen(true);
+            setCommandReply('Please check consent and upload your face photo in the Face & Skin Twin card on the right.');
+          }
+          break;
+        }
+        case 'toggle_accessory': {
+          if (action.accessory === 'none') {
+            setSelectedAccessoryIds([]);
+            break;
+          }
+          setOutfitMode('modular');
+          setSelectedAccessoryIds((prev) =>
+            action.enabled
+              ? prev.includes(action.accessory)
+                ? prev
+                : [...prev, action.accessory]
+              : prev.filter((id) => id !== action.accessory)
+          );
+          if (action.primaryHex && /^#[0-9a-f]{6}$/i.test(action.primaryHex)) {
+            setAccessoryColor(action.primaryHex);
+          }
+          break;
+        }
+        case 'customize_product': {
+          setOutfitMode('modular');
+          setProductOverrides((prev) => {
+            const next = { ...prev };
+            const validHex = (h?: string) => (h && /^#[0-9a-f]{6}$/i.test(h) ? h : undefined);
+            const p = validHex(action.primaryHex);
+            const s = validHex(action.secondaryHex);
+            const a = validHex(action.accentHex);
+            if (action.target === 'watch') {
+              if (p) next.watchStrapHex = p;
+              if (s) next.watchCaseHex = s;
+              if (a) next.watchDialHex = a;
+            } else if (action.target === 'glasses') {
+              if (p) next.glassesFrameHex = p;
+              if (s) next.glassesLensHex = s;
+            } else if (action.target === 'bag') {
+              if (p) next.bagPrimaryHex = p;
+              if (a || s) next.bagAccentHex = a || s;
+            } else if (action.target === 'belt') {
+              if (p) next.beltStrapHex = p;
+              if (a || s) next.beltBuckleHex = a || s;
+            } else if (action.target === 'shoes') {
+              if (p) setShoeColor(p);
+              if (s) next.shoeSoleHex = s;
+              if (a) next.shoeAccentHex = a;
+            } else if (action.target === 'jewelry') {
+              if (p) next.jewelryMetalHex = p;
+              if (a || s) next.jewelryStoneHex = a || s;
+            }
+            if (action.finish) next.finishOverride = action.finish;
+            return next;
+          });
+          break;
+        }
+        case 'apply_wardrobe_item': {
+          const q = action.query.toLowerCase();
+          const item = wardrobeItems.find(
+            (w) =>
+              w.title.toLowerCase().includes(q) ||
+              w.category.toLowerCase().includes(q) ||
+              w.colorName.toLowerCase().includes(q)
+          );
+          if (item) {
+            const mapped = wardrobeItemToStudioActions(item, effectiveGender);
+            if (mapped.honestFallbackNote) {
+              setCommandReply(mapped.honestFallbackNote);
+            } else if (mapped.actions.length > 0) {
+              executeStudioActions(mapped.actions);
+            }
+          }
+          break;
+        }
+        case 'set_measurement': {
+          setMeasurements((prev) => ({
+            ...prev,
+            ...(action.heightCm ? { heightCm: Math.max(140, Math.min(205, action.heightCm)) } : {}),
+            ...(action.weightKg ? { weightKg: Math.max(40, Math.min(140, action.weightKg)) } : {}),
+            ...(action.chestCm ? { chestCm: Math.max(70, Math.min(145, action.chestCm)) } : {}),
+            ...(action.waistCm ? { waistCm: Math.max(55, Math.min(140, action.waistCm)) } : {}),
+            ...(action.hipCm ? { hipCm: Math.max(75, Math.min(150, action.hipCm)) } : {}),
+          }));
+          break;
+        }
+        case 'set_camera': {
+          setCameraPreset(action.preset);
+          setPresetSequence((n) => n + 1);
+          break;
+        }
+        case 'set_pose': {
+          setIsWalking(action.pose === 'walking');
+          break;
+        }
+        case 'save_variant': {
+          void handleSaveOutfit();
+          break;
+        }
+      }
+    }
+  };
+
+  // Consume external studio actions queued from Live Voice or Digital Wardrobe modal
+  useEffect(() => {
+    if (!pendingStudioActions || pendingStudioActions.length === 0) return;
+    executeStudioActions(pendingStudioActions);
+    onConsumeStudioActions?.();
+  }, [pendingStudioActions]);
+
+  const handleUploadPrimaryFace = async (dataUrl: string) => {
+    if (!faceTwinState.consentAccepted) {
+      setFaceError('Please confirm consent before uploading a face photograph.');
+      return;
+    }
+    setFaceError(null);
+    setFaceTwinState((prev) => ({
+      ...prev,
+      photoDataUrl: dataUrl,
+      previewDataUrl: null,
+      enabled: false,
+      analysis: null,
+      fitOffsetX: 0,
+      fitOffsetY: 0,
+      fitScale: 1,
+    }));
+    setIsAnalyzingFace(true);
+    try {
+      const analysis = await analyzeFacePhoto(dataUrl, true);
+      if (!analysis.faceDetected) {
+        setFaceError(
+          analysis.followUpQuestion ||
+            'No clear face detected. Please upload a well-lit front-facing photo.'
+        );
+        setFaceTwinState((prev) => ({
+          ...prev,
+          analysis,
+          enabled: false,
+        }));
+      } else {
+        setFaceTwinState((prev) => ({
+          ...prev,
+          analysis,
+          enabled: true,
+          matchSkinToneToFace: true,
+          blendIntensity: 0.6,
+          fitOffsetX: 0,
+          fitOffsetY: 0,
+          fitScale: 1,
+          appliedAt: new Date().toISOString(),
+        }));
+        if (analysis.skinToneHex) {
+          setSkinToneHex(analysis.skinToneHex);
+        }
+        showTemporaryNotice('Skin tone matched across face, neck & hands.');
+      }
+    } catch (err: any) {
+      setFaceError(err?.message || 'Face analysis failed. Try a clearer JPG/PNG photo.');
+    } finally {
+      setIsAnalyzingFace(false);
+    }
+  };
+
+  const handleApplyFaceTwin = () => {
+    if (!faceTwinState.photoDataUrl || !faceTwinState.analysis) return;
+    setFaceTwinState((prev) => ({
+      ...prev,
+      enabled: true,
+      appliedAt: new Date().toISOString(),
+    }));
+    if (faceTwinState.matchSkinToneToFace && faceTwinState.analysis.skinToneHex) {
+      setSkinToneHex(faceTwinState.analysis.skinToneHex);
+    }
+    showTemporaryNotice('Personal face & skin tone preview applied.');
+  };
+
+  const handleResetFaceTwin = () => {
+    setFaceTwinState((prev) => ({ ...prev, enabled: false }));
+    setSkinToneHex(undefined);
+    showTemporaryNotice('Reverted to original 3D avatar face.');
+  };
+
+  const handleDeleteFacePhotos = () => {
+    setFaceTwinState({
+      ...DEFAULT_FACE_TWIN_STATE,
+      consentAccepted: faceTwinState.consentAccepted,
+    });
+    setSkinToneHex(undefined);
+    setFaceError(null);
+    showTemporaryNotice('Uploaded face photos deleted from session memory.');
+  };
+
+  const handleUploadProductPhoto = async (dataUrl: string, fileName: string) => {
+    setIsAnalyzingProduct(true);
+    try {
+      const analysis = await analyzeProductImage(dataUrl, avatarGender, fileName);
+      setLastProductPreview({ imageUrl: dataUrl, analysis });
+      if (analysis.canMapCleanlyTo3D) {
+        const mapped = productAnalysisToStudioActions(analysis, avatarGender);
+        if (mapped.actions.length > 0) {
+          executeStudioActions(mapped.actions);
+        }
+        showTemporaryNotice(`Previewing ${analysis.detectedLabel} on 3D avatar.`);
+      } else {
+        showTemporaryNotice(
+          analysis.honestPreviewNote || 'Showing 2D reference card instead of fake 3D object.',
+          6500
+        );
+      }
+    } catch (err: any) {
+      showTemporaryNotice(err?.message || 'Could not analyze product photo.');
+    } finally {
+      setIsAnalyzingProduct(false);
+    }
+  };
+
+  const handleSaveProductToWardrobe = async (
+    analysis: ProductAnalysisResult,
+    imageUrl: string
+  ) => {
+    if (!onSaveWardrobeItem) {
+      showTemporaryNotice('Wardrobe sync is unavailable in this session.');
+      return;
+    }
+    const item = productAnalysisToWardrobeItem(
+      analysis,
+      imageUrl,
+      currentUser?.uid || undefined
+    );
+    await onSaveWardrobeItem(item);
+    showTemporaryNotice(`Saved "${item.title}" to Personal Wardrobe.`);
+  };
+
+  const handleTryOnWardrobeItem = async (item: WardrobeItem) => {
+    let resolvedItem = item;
+    const cat = item.productMeta?.productCategory;
+    const isMetallicWatchOrJewelry =
+      cat === 'watch' ||
+      cat === 'jewelry' ||
+      item.title.toLowerCase().includes('watch');
+    if (
+      item.imageDataUrl &&
+      !isMetallicWatchOrJewelry &&
+      item.productMeta?.canMapCleanlyTo3D !== false &&
+      cat !== 'unsupported'
+    ) {
+      const extractedHex = await extractDominantGarmentColorHex(item.imageDataUrl);
+      if (extractedHex) {
+        resolvedItem = { ...item, colorHex: extractedHex };
+      }
+    }
+    const mapped = wardrobeItemToStudioActions(resolvedItem, avatarGender);
+    if (mapped.honestFallbackNote) {
+      setCommandReply(mapped.honestFallbackNote);
+      showTemporaryNotice(mapped.honestFallbackNote, 6200);
+      return;
+    }
+    if (mapped.actions.length > 0) {
+      executeStudioActions(mapped.actions);
+      const t = item.title.toLowerCase();
+      const notice =
+        cat === 'watch' || t.includes('watch')
+          ? `${item.title} applied on left wrist`
+          : t.includes('bracelet') || t.includes('bangle')
+          ? `${item.title} applied on wrist`
+          : cat === 'glasses' || t.includes('glass') || t.includes('shades')
+          ? `${item.title} applied on face`
+          : cat === 'footwear' || item.category === 'footwear'
+          ? `${item.title} fitted on feet`
+          : `Wearing "${item.title}" on 3D avatar.`;
+      showTemporaryNotice(notice, 4200);
+    }
+  };
+
+  const handleRunStudioCommand = async (prompt: string) => {
+    setIsRunningCommand(true);
+    setCommandReply(null);
+    try {
+      const result = await sendStudio3DCommand({
+        prompt,
+        currentState: {
+          gender: avatarGender,
+          outfitMode,
+          garmentId: activeGarment.id,
+          garmentName: activeGarment.name,
+          garmentArchetype: activeGarment.archetype,
+          bottomId: activeBottom?.id,
+          fabric,
+          patternType,
+          upperColor,
+          lowerColor,
+          footwearStyle,
+          shoeColor,
+          skinToneHex,
+          selectedAccessories: selectedAccessoryIds,
+          hasUploadedFace: Boolean(faceTwinState.photoDataUrl),
+          hasFaceConsent: faceTwinState.consentAccepted,
+          wardrobeTitles: wardrobeItems.map((w) => w.title),
+          measurements: {
+            heightCm: measurements.heightCm,
+            weightKg: measurements.weightKg,
+            chestCm: measurements.chestCm,
+            waistCm: measurements.waistCm,
+            hipCm: measurements.hipCm,
+          },
+        },
+      });
+      if (result.actions?.length > 0) {
+        executeStudioActions(result.actions);
+      }
+      setCommandReply(
+        result.needsClarification
+          ? result.clarificationQuestion || result.reply
+          : result.reply
+      );
+    } catch (err: any) {
+      setCommandReply(err?.message || 'Unable to process styling request right now.');
+    } finally {
+      setIsRunningCommand(false);
+    }
+  };
+
+  const persistSavedOutfits = (next: SavedStudioLook[]) => {
+    setSavedOutfits(next);
+    try {
+      window.localStorage.setItem(SAVED_OUTFITS_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // Ignore storage quota errors
+    }
+  };
+
+  const handleRestoreLook = (id: string) => {
+    const saved = savedOutfits.find((item) => item.id === id);
+    if (!saved) return;
+
+    if (customGlbAsset) {
+      customGlbAsset.dispose();
+      setCustomGlbAsset(null);
+    }
+    if (saved.gender !== avatarGender) {
+      if (autoGlbAsset) {
+        autoGlbAsset.dispose();
+        setAutoGlbAsset(null);
+      }
+      setLoaderStatus('loading');
+      setGlbLoadError(null);
+      setAvatarGender(saved.gender);
+    }
+
+    setOutfitMode(saved.outfitMode);
+    setSelectedGarmentId(saved.garmentId);
+    setSelectedBottomId(saved.bottomId);
+    setFabric(saved.fabric);
+    setUpperColor(saved.upperColor);
+    setLowerColor(saved.lowerColor);
+    setFootwearStyle(saved.footwearStyle);
+    setShoeColor(saved.shoeColor);
+    setAccessoryColor(saved.accessoryColor);
+    setSelectedAccessoryIds(saved.selectedAccessoryIds);
+    setSelectedShoeOptionId(null);
+    setSize(saved.size);
+    setFit(saved.fit);
+    setMeasurements({
+      ...DEFAULT_MEASUREMENTS[saved.gender],
+      ...saved.measurements,
+    });
+    setHairColor(saved.hairColor || '#ffffff');
+    setSkinToneTint(saved.skinToneTint || '#ffffff');
+    setSkinToneHex(saved.skinToneHex);
+    setPatternType(saved.patternType || 'solid');
+    setProductOverrides(saved.productOverrides || {});
+    setExpression(saved.expression || 'neutral');
+    showTemporaryNotice(`Loaded saved look: ${saved.title}`);
+  };
+
+  const handleDeleteLook = (id: string) => {
+    const next = savedOutfits.filter((item) => item.id !== id);
+    persistSavedOutfits(next);
   };
 
   const handleSaveOutfit = async () => {
     setIsSaving(true);
     try {
+      const lookId = `studio3d_${Date.now()}`;
+      const createdAt = new Date().toISOString();
+      const title =
+        outfitMode === 'original'
+          ? `${avatarGender === 'male' ? 'Male' : 'Female'} Original Suit`
+          : `${avatarGender === 'male' ? 'Male' : 'Female'} ${activeGarment.name} (${size} • ${fit})`;
+
+      const localLook: SavedStudioLook = {
+        id: lookId,
+        title,
+        gender: avatarGender,
+        outfitMode,
+        garmentId: activeGarment.id,
+        bottomId: activeBottom?.id || selectedBottomId,
+        fabric,
+        upperColor,
+        lowerColor,
+        footwearStyle,
+        shoeColor,
+        accessoryColor,
+        selectedAccessoryIds: [...selectedAccessoryIds],
+        size,
+        fit,
+        measurements: { ...measurements },
+        hairColor,
+        skinToneTint,
+        skinToneHex,
+        patternType,
+        productOverrides,
+        expression,
+        createdAt,
+      };
+      persistSavedOutfits([localLook, ...savedOutfits].slice(0, 15));
+
       const snapshot = viewerRef.current?.captureSnapshot();
       const uid = currentUser?.uid || 'guest_local';
       await saveStudioItemToFirestore(uid, {
-        id: `studio3d_${Date.now()}`,
+        id: lookId,
         userId: uid,
         type: 'runway_look',
-        title: `${avatarGender === 'male' ? 'Male' : 'Female'} ${activeGarment.name} (${size} • ${fit})`,
+        title,
         data: {
           avatarGender,
+          outfitMode,
           garmentId: activeGarment.id,
           garmentName: activeGarment.name,
+          bottomId: activeBottom?.id || selectedBottomId,
           bottomName: activeGarment.slot === 'top' ? activeBottom?.name : undefined,
           fabric,
           upperColor,
           lowerColor,
+          footwearStyle,
+          shoeColor,
+          accessoryColor,
+          selectedAccessoryIds: [...selectedAccessoryIds],
           size,
           fit,
           measurements,
+          hairColor,
+          skinToneTint,
+          expression,
           snapshotPreview: snapshot ? snapshot.slice(0, 120000) : undefined,
           note: lookTitle || 'Saved from 3D Look View & Dress Studio',
         },
-        createdAt: new Date().toISOString(),
+        createdAt,
       });
       setSaveSuccess(true);
       showTemporaryNotice('Outfit configuration saved to Studio Lookbook.');
       setTimeout(() => setSaveSuccess(false), 3000);
     } catch {
-      showTemporaryNotice('Unable to save right now. Check connection.');
+      showTemporaryNotice('Saved locally in Studio. Cloud sync unavailable right now.');
     } finally {
       setIsSaving(false);
     }
@@ -920,6 +1762,7 @@ export const FashionStudio: React.FC<FashionStudioProps> = ({
       setMeasurements((prev) => ({
         ...prev,
         heightCm: inchesToCm(preset.heightIn),
+        weightKg: preset.weightKg,
         shoulderCm: inchesToCm(preset.shoulderIn),
         waistCm: inchesToCm(preset.waistIn),
         hipCm: inchesToCm(preset.hipIn),
@@ -928,6 +1771,7 @@ export const FashionStudio: React.FC<FashionStudioProps> = ({
   };
 
   const heightIn = Math.round(cmToInches(measurements.heightCm, 1));
+  const weightKg = Math.round(measurements.weightKg ?? DEFAULT_MEASUREMENTS[avatarGender].weightKg);
   const shoulderIn = cmToInches(measurements.shoulderCm, 0.5);
   const waistIn = cmToInches(measurements.waistCm, 0.5);
   const hipIn = cmToInches(measurements.hipCm, 0.5);
@@ -939,39 +1783,68 @@ export const FashionStudio: React.FC<FashionStudioProps> = ({
 
   const catalogListContent = (
     <div className="space-y-2.5">
+      <ProductTwinPanel
+        wardrobeItems={wardrobeItems}
+        isAnalyzingProduct={isAnalyzingProduct}
+        lastProductPreview={lastProductPreview}
+        onUploadProductPhoto={handleUploadProductPhoto}
+        onApplyProductPreview={(analysis) => {
+          const mapped = productAnalysisToStudioActions(analysis, avatarGender);
+          if (mapped.actions.length > 0) {
+            executeStudioActions(mapped.actions);
+            const t = (analysis.detectedLabel || '').toLowerCase();
+            const notice =
+              analysis.productCategory === 'watch' || t.includes('watch')
+                ? `${analysis.detectedLabel} applied on left wrist`
+                : t.includes('bracelet') || t.includes('bangle')
+                ? `${analysis.detectedLabel} applied on wrist`
+                : analysis.productCategory === 'glasses'
+                ? `${analysis.detectedLabel} applied on face`
+                : analysis.productCategory === 'footwear'
+                ? `${analysis.detectedLabel} fitted on feet`
+                : `Wearing "${analysis.detectedLabel}" on 3D avatar.`;
+            showTemporaryNotice(notice, 4200);
+          }
+        }}
+        onSaveProductPreviewToWardrobe={handleSaveProductToWardrobe}
+        onClearProductPreview={() => setLastProductPreview(null)}
+        onTryOnWardrobeItem={handleTryOnWardrobeItem}
+        onDeleteWardrobeItem={onDeleteWardrobeItem}
+      />
+
       {/* 1. Clothes | کپڑے */}
-      <div className="overflow-hidden rounded-xl border border-zinc-800/90 bg-zinc-900/50">
+      <div className="overflow-hidden rounded-2xl border border-white/[0.09] bg-zinc-900/45 backdrop-blur-2xl shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
         <button
           type="button"
           onClick={() => toggleWardrobeSection('clothes')}
           aria-expanded={openWardrobeSection === 'clothes'}
-          className={`flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left transition cursor-pointer ${
+          className={`flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left transition-colors duration-200 cursor-pointer ${
             openWardrobeSection === 'clothes'
-              ? 'bg-purple-600/15 text-[#F9FAFB] border-b border-zinc-800/80'
-              : 'text-zinc-200 hover:bg-zinc-900'
+              ? 'bg-white/[0.04] text-[#FAF6F0] border-b border-white/[0.08]'
+              : 'text-[#FAF6F0]/88 hover:bg-white/[0.05]'
           }`}
         >
           <span className="flex items-center gap-2 min-w-0">
-            <Shirt size={16} className="text-purple-400 shrink-0" />
-            <span className="text-sm font-bold truncate">Clothes | کپڑے</span>
+            <Shirt size={15} className="text-[#DEC07A] shrink-0" />
+            <span className="text-[13px] font-semibold truncate">Clothes | کپڑے</span>
           </span>
-          <span className="flex items-center gap-1.5 shrink-0">
-            <span className="rounded-md bg-zinc-800 px-1.5 py-0.5 text-xs font-semibold text-zinc-300">
+          <span className="flex items-center gap-2 shrink-0">
+            <span className="text-xs font-medium tabular-nums text-[#B8B2A8]">
               {clothesCount}
             </span>
             {openWardrobeSection === 'clothes' ? (
-              <ChevronDown size={15} className="text-zinc-300" />
+              <ChevronDown size={15} className="text-[#DEC07A]" />
             ) : (
-              <ChevronRight size={15} className="text-zinc-400" />
+              <ChevronRight size={15} className="text-[#B8B2A8]" />
             )}
           </span>
         </button>
 
         {openWardrobeSection === 'clothes' && (
-          <div className="space-y-3.5 p-2.5">
+          <div className="space-y-4 p-3">
             {wardrobeClothesGroups.map((group) => (
               <div key={group.groupName} className="space-y-1.5">
-                <h3 className="px-1 text-xs font-bold uppercase tracking-wider text-zinc-400">
+                <h3 className="px-1 text-[11px] font-semibold tracking-wider text-[#B8B2A8]/90 uppercase">
                   {group.groupName}
                 </h3>
                 <div className="space-y-1.5">
@@ -982,19 +1855,23 @@ export const FashionStudio: React.FC<FashionStudioProps> = ({
                         key={def.id}
                         type="button"
                         onClick={() => handleSelectGarment(def)}
-                        className={`w-full rounded-xl border px-3 py-2 text-left transition cursor-pointer ${
+                        className={`w-full rounded-xl border px-3 py-2.5 text-left transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5 cursor-pointer ${
                           isSelected
-                            ? 'border-purple-500 bg-purple-600/20 text-[#F9FAFB] shadow-sm'
-                            : 'border-zinc-800/80 bg-zinc-950/60 text-zinc-200 hover:border-zinc-700 hover:bg-zinc-900'
+                            ? 'border-[#DEC07A]/60 bg-[#DEC07A]/[0.14] text-[#FAF6F0] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_8px_20px_-12px_rgba(222,192,122,0.55)]'
+                            : 'border-white/[0.07] bg-white/[0.025] text-[#FAF6F0]/90 hover:border-white/[0.18] hover:bg-white/[0.06]'
                         }`}
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className="text-sm font-semibold">{label}</span>
-                          <span className="text-xs font-medium uppercase text-zinc-400 shrink-0">
+                          <span className="text-[13px] font-semibold tracking-wide truncate">{label}</span>
+                          <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9.5px] font-semibold uppercase tracking-wider ${
+                            isSelected
+                              ? 'bg-[#DEC07A]/25 text-[#EFE0B4]'
+                              : 'bg-white/[0.06] text-[#B8B2A8]'
+                          }`}>
                             {def.slot}
                           </span>
                         </div>
-                        <p className="mt-0.5 text-xs text-zinc-400 line-clamp-1">
+                        <p dir="rtl" className="mt-1 text-right text-[11.5px] leading-snug text-[#B8B2A8] line-clamp-1">
                           {subtitle}
                         </p>
                       </button>
@@ -1008,35 +1885,35 @@ export const FashionStudio: React.FC<FashionStudioProps> = ({
       </div>
 
       {/* 2. Shoes | جوتے */}
-      <div className="overflow-hidden rounded-xl border border-zinc-800/90 bg-zinc-900/50">
+      <div className="overflow-hidden rounded-2xl border border-white/[0.09] bg-zinc-900/45 backdrop-blur-2xl shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
         <button
           type="button"
           onClick={() => toggleWardrobeSection('shoes')}
           aria-expanded={openWardrobeSection === 'shoes'}
-          className={`flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left transition cursor-pointer ${
+          className={`flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left transition-colors duration-200 cursor-pointer ${
             openWardrobeSection === 'shoes'
-              ? 'bg-amber-500/15 text-[#F9FAFB] border-b border-zinc-800/80'
-              : 'text-zinc-200 hover:bg-zinc-900'
+              ? 'bg-white/[0.04] text-[#FAF6F0] border-b border-white/[0.08]'
+              : 'text-[#FAF6F0]/88 hover:bg-white/[0.05]'
           }`}
         >
           <span className="flex items-center gap-2 min-w-0">
-            <Footprints size={16} className="text-amber-300 shrink-0" />
-            <span className="text-sm font-bold truncate">Shoes | جوتے</span>
+            <Footprints size={15} className="text-[#DEC07A] shrink-0" />
+            <span className="text-[13px] font-semibold truncate">Shoes | جوتے</span>
           </span>
-          <span className="flex items-center gap-1.5 shrink-0">
-            <span className="rounded-md bg-zinc-800 px-1.5 py-0.5 text-xs font-semibold text-zinc-300">
+          <span className="flex items-center gap-2 shrink-0">
+            <span className="text-xs font-medium tabular-nums text-[#B8B2A8]">
               {wardrobeShoes.length}
             </span>
             {openWardrobeSection === 'shoes' ? (
-              <ChevronDown size={15} className="text-zinc-300" />
+              <ChevronDown size={15} className="text-[#DEC07A]" />
             ) : (
-              <ChevronRight size={15} className="text-zinc-400" />
+              <ChevronRight size={15} className="text-[#B8B2A8]" />
             )}
           </span>
         </button>
 
         {openWardrobeSection === 'shoes' && (
-          <div className="space-y-1.5 p-2.5">
+          <div className="space-y-1.5 p-3">
             {wardrobeShoes.map((shoe) => {
               const isSelected = activeShoeOption.id === shoe.id;
               return (
@@ -1044,20 +1921,22 @@ export const FashionStudio: React.FC<FashionStudioProps> = ({
                   key={shoe.id}
                   type="button"
                   onClick={() => handleSelectFootwear(shoe)}
-                  className={`w-full rounded-xl border px-3 py-2 text-left transition cursor-pointer ${
+                  className={`w-full rounded-xl border px-3 py-2.5 text-left transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5 cursor-pointer ${
                     isSelected
-                      ? 'border-amber-400/80 bg-amber-500/15 text-[#F9FAFB] shadow-sm'
-                      : 'border-zinc-800/80 bg-zinc-950/60 text-zinc-200 hover:border-zinc-700 hover:bg-zinc-900'
+                      ? 'border-[#DEC07A]/60 bg-[#DEC07A]/[0.14] text-[#FAF6F0] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_8px_20px_-12px_rgba(222,192,122,0.55)]'
+                      : 'border-white/[0.07] bg-white/[0.025] text-[#FAF6F0]/90 hover:border-white/[0.18] hover:bg-white/[0.06]'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-semibold">{shoe.label}</span>
+                    <span className="text-[13px] font-semibold tracking-wide truncate">{shoe.label}</span>
                     <span
-                      className="h-3.5 w-3.5 shrink-0 rounded-full border border-white/30"
+                      className={`h-3.5 w-3.5 shrink-0 rounded-full border ${
+                        isSelected ? 'border-[#FAF6F0] ring-2 ring-[#DEC07A]/65' : 'border-white/30'
+                      }`}
                       style={{ backgroundColor: isSelected ? shoeColor : shoe.defaultColor }}
                     />
                   </div>
-                  <p className="mt-0.5 text-xs text-zinc-400 line-clamp-1">
+                  <p dir="rtl" className="mt-1 text-right text-[11.5px] leading-snug text-[#B8B2A8] line-clamp-1">
                     {shoe.description}
                   </p>
                 </button>
@@ -1068,52 +1947,76 @@ export const FashionStudio: React.FC<FashionStudioProps> = ({
       </div>
 
       {/* 3. Accessories | لوازمات */}
-      <div className="overflow-hidden rounded-xl border border-zinc-800/90 bg-zinc-900/50">
+      <div className="overflow-hidden rounded-2xl border border-white/[0.09] bg-zinc-900/45 backdrop-blur-2xl shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
         <button
           type="button"
           onClick={() => toggleWardrobeSection('accessories')}
           aria-expanded={openWardrobeSection === 'accessories'}
-          className={`flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left transition cursor-pointer ${
+          className={`flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left transition-colors duration-200 cursor-pointer ${
             openWardrobeSection === 'accessories'
-              ? 'bg-emerald-500/15 text-[#F9FAFB] border-b border-zinc-800/80'
-              : 'text-zinc-200 hover:bg-zinc-900'
+              ? 'bg-white/[0.04] text-[#FAF6F0] border-b border-white/[0.08]'
+              : 'text-[#FAF6F0]/88 hover:bg-white/[0.05]'
           }`}
         >
           <span className="flex items-center gap-2 min-w-0">
-            <Gem size={16} className="text-emerald-300 shrink-0" />
-            <span className="text-sm font-bold truncate">Accessories | لوازمات</span>
+            <Gem size={15} className="text-[#DEC07A] shrink-0" />
+            <span className="text-[13px] font-semibold truncate">Accessories | لوازمات</span>
           </span>
-          <span className="flex items-center gap-1.5 shrink-0">
-            <span className="rounded-md bg-zinc-800 px-1.5 py-0.5 text-xs font-semibold text-zinc-300">
-              {wardrobeAccessories.length}
+          <span className="flex items-center gap-2 shrink-0">
+            {selectedAccessoryIds.length > 0 && (
+              <span className="rounded-full bg-[#DEC07A]/20 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-[#EFE0B4]">
+                {selectedAccessoryIds.length} on
+              </span>
+            )}
+            <span className="text-xs font-medium tabular-nums text-[#B8B2A8]">
+              {accessoriesCount}
             </span>
             {openWardrobeSection === 'accessories' ? (
-              <ChevronDown size={15} className="text-zinc-300" />
+              <ChevronDown size={15} className="text-[#DEC07A]" />
             ) : (
-              <ChevronRight size={15} className="text-zinc-400" />
+              <ChevronRight size={15} className="text-[#B8B2A8]" />
             )}
           </span>
         </button>
 
         {openWardrobeSection === 'accessories' && (
-          <div className="space-y-1.5 p-2.5">
+          <div className="space-y-1.5 p-3">
             {wardrobeAccessories.map((acc) => {
-              const isSelected = selectedAccessoryId === acc.id;
+              const isNone = acc.id === 'none';
+              const isSelected = isNone
+                ? selectedAccessoryIds.length === 0
+                : selectedAccessoryIds.includes(acc.id);
               return (
                 <button
                   key={acc.id}
                   type="button"
-                  onClick={() => setSelectedAccessoryId(acc.id)}
-                  className={`w-full rounded-xl border px-3 py-2 text-left transition cursor-pointer ${
+                  onClick={() => {
+                    if (isNone) {
+                      setSelectedAccessoryIds([]);
+                      return;
+                    }
+                    setOutfitMode('modular');
+                    setSelectedAccessoryIds((prev) =>
+                      prev.includes(acc.id)
+                        ? prev.filter((id) => id !== acc.id)
+                        : [...prev, acc.id]
+                    );
+                  }}
+                  className={`w-full rounded-xl border px-3 py-2.5 text-left transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:-translate-y-0.5 cursor-pointer ${
                     isSelected
-                      ? 'border-emerald-400/80 bg-emerald-500/15 text-[#F9FAFB] shadow-sm'
-                      : 'border-zinc-800/80 bg-zinc-950/60 text-zinc-200 hover:border-zinc-700 hover:bg-zinc-900'
+                      ? 'border-[#DEC07A]/60 bg-[#DEC07A]/[0.14] text-[#FAF6F0] shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_8px_20px_-12px_rgba(222,192,122,0.55)]'
+                      : 'border-white/[0.07] bg-white/[0.025] text-[#FAF6F0]/90 hover:border-white/[0.18] hover:bg-white/[0.06]'
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-semibold">{acc.label}</span>
+                    <span className="text-[13px] font-semibold tracking-wide truncate">{acc.label}</span>
+                    {!isNone && isSelected && (
+                      <span className="shrink-0 rounded-full bg-gradient-to-b from-[#EFE0B4] to-[#C29945] px-1.5 py-0.5 text-[9.5px] font-bold text-[#0B0C10]">
+                        ON
+                      </span>
+                    )}
                   </div>
-                  <p className="mt-0.5 text-xs text-zinc-400 line-clamp-1">
+                  <p className="mt-1 text-[11.5px] text-[#B8B2A8] line-clamp-1">
                     {acc.description}
                   </p>
                 </button>
@@ -1126,7 +2029,7 @@ export const FashionStudio: React.FC<FashionStudioProps> = ({
   );
 
   return (
-    <div className="fixed inset-0 h-dvh w-screen z-50 flex flex-col bg-[#070a12] text-zinc-100 overflow-hidden">
+    <div className="fixed inset-0 h-[100dvh] w-full z-50 flex flex-col bg-[#0d0f14] text-[#FAF6F0] overflow-hidden">
       {/* Hidden File Inputs */}
       <input
         ref={photoInputRef}
@@ -1144,115 +2047,215 @@ export const FashionStudio: React.FC<FashionStudioProps> = ({
       />
 
       {/* 1. TOP NAVIGATION BAR */}
-      <header className="shrink-0 border-b border-zinc-800/90 bg-zinc-950/95 px-2.5 sm:px-5 py-2.5 z-30">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          {/* Left: Studio Branding */}
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl border border-purple-500/40 bg-purple-600/20 text-purple-300">
-              <Sparkles size={18} />
+      <header className="shrink-0 border-b border-white/[0.09] bg-zinc-900/45 backdrop-blur-2xl px-3.5 lg:px-5 py-2 lg:py-2.5 z-30 shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_12px_34px_-20px_rgba(0,0,0,0.75)]">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2">
+          {/* Row 1 on Mobile / Left on Desktop: Studio Branding + Mobile Close */}
+          <div className="flex w-full lg:w-auto items-center justify-between gap-2 min-w-0">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex h-8 w-8 lg:h-9 lg:w-9 shrink-0 items-center justify-center rounded-xl border border-white/[0.10] bg-white/[0.05] text-[#EFE0B4] shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
+                <Sparkles size={15} className="lg:w-[16px] lg:h-[16px]" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-sm font-semibold tracking-tight text-[#FAF6F0] whitespace-nowrap truncate">
+                  <span className="lg:hidden">3D Look View</span>
+                  <span className="hidden lg:inline">3D Look View &amp; Dress Studio</span>
+                </h2>
+                <p dir="rtl" className="hidden lg:block text-xs text-[#B8B2A8] whitespace-nowrap leading-snug">
+                  تھری ڈی میں کپڑے چیک کریں
+                </p>
+              </div>
             </div>
-            <div className="min-w-0">
-              <h2 className="text-sm font-bold tracking-tight text-[#F9FAFB] whitespace-nowrap truncate">
-                3D Look View &amp; Dress Studio | تھری ڈی لُک
-              </h2>
-              <p className="hidden sm:block text-sm text-zinc-300 whitespace-nowrap">
-                Try Outfits in 3D | تھری ڈی میں کپڑے چیک کریں
-              </p>
-            </div>
-          </div>
-
-          {/* Center: Male | Female Avatar Toggle */}
-          <div className="order-3 sm:order-2 flex items-center justify-center">
-            <AvatarSelector gender={avatarGender} onChange={handleGenderChange} />
-          </div>
-
-          {/* Right: Actions */}
-          <div className="order-2 sm:order-3 flex items-center gap-1.5 sm:gap-2">
-            <button
-              type="button"
-              onClick={() => photoInputRef.current?.click()}
-              disabled={isAnalyzingPhoto}
-              className="flex min-h-[38px] items-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-sm font-semibold text-zinc-100 hover:border-purple-500/60 hover:bg-zinc-800 disabled:opacity-60 transition cursor-pointer whitespace-nowrap"
-              title="Convert uploaded clothing photo into fitted 3D garment"
-            >
-              <Upload size={15} className="text-purple-400 shrink-0" />
-              <span>{isAnalyzingPhoto ? 'Converting 3D...' : 'Upload Photo'}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => glbInputRef.current?.click()}
-              className="hidden sm:flex min-h-[38px] items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-sm font-medium text-zinc-200 hover:border-zinc-600 hover:text-white transition cursor-pointer whitespace-nowrap"
-              title="Import optional custom .GLB / .GLTF 3D garment model"
-            >
-              <FolderUp size={15} className="text-zinc-400" />
-              <span>Import GLB</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={handleSaveOutfit}
-              disabled={isSaving}
-              className="flex min-h-[38px] items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-1.5 text-sm font-bold text-[#F9FAFB] hover:bg-emerald-500 disabled:opacity-50 transition cursor-pointer whitespace-nowrap shadow-sm"
-            >
-              {saveSuccess ? <Check size={15} /> : <Save size={15} />}
-              <span>{saveSuccess ? 'Saved' : isSaving ? 'Saving...' : 'Save Outfit'}</span>
-            </button>
 
             <button
               type="button"
               onClick={onClose}
-              className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900 text-zinc-200 hover:border-rose-500/60 hover:bg-rose-500/20 hover:text-white transition cursor-pointer"
+              className="flex lg:hidden h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/[0.10] bg-white/[0.05] text-[#FAF6F0] hover:border-white/[0.24] hover:bg-white/[0.10] transition-all duration-200 cursor-pointer"
               aria-label="Close Studio"
               title="Close 3D Studio"
             >
-              <X size={18} />
+              <X size={16} />
             </button>
+          </div>
+
+          {/* Row 2 on Mobile / Unwrapped via lg:contents on Desktop */}
+          <div className="flex w-full lg:w-auto items-center justify-between gap-2 lg:contents">
+            {/* Center: Male | Female Segmented Glass Switcher */}
+            <div className="lg:order-2 flex items-center justify-center shrink-0">
+              <AvatarSelector gender={avatarGender} onChange={handleGenderChange} />
+            </div>
+
+            {/* Right: Grouped Secondary Ghost Controls + Primary Gold CTA + Circular Close */}
+            <div className="lg:order-3 flex items-center gap-2 shrink-0">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => photoInputRef.current?.click()}
+                  disabled={isAnalyzingPhoto}
+                  className="flex h-[32px] lg:h-[36px] items-center gap-1.5 rounded-full border border-white/[0.09] bg-white/[0.04] backdrop-blur-xl px-3 lg:px-3.5 text-xs font-semibold text-[#FAF6F0]/90 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] hover:border-white/[0.22] hover:bg-white/[0.09] hover:text-[#FAF6F0] disabled:opacity-60 transition-all duration-200 cursor-pointer whitespace-nowrap"
+                  title="Convert uploaded clothing photo into fitted 3D garment"
+                >
+                  <Upload size={14} className="text-[#DEC07A] shrink-0" />
+                  <span className="lg:hidden">{isAnalyzingPhoto ? '3D...' : 'Upload'}</span>
+                  <span className="hidden lg:inline">{isAnalyzingPhoto ? 'Converting...' : 'Upload Photo'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => glbInputRef.current?.click()}
+                  className="hidden lg:flex h-[36px] items-center gap-1.5 rounded-full border border-white/[0.09] bg-white/[0.04] backdrop-blur-xl px-3.5 text-xs font-semibold text-[#FAF6F0]/90 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] hover:border-white/[0.22] hover:bg-white/[0.09] hover:text-[#FAF6F0] transition-all duration-200 cursor-pointer whitespace-nowrap"
+                  title="Import optional custom .GLB / .GLTF 3D garment model"
+                >
+                  <FolderUp size={14} className="text-[#DEC07A]" />
+                  <span>Import GLB</span>
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleSaveOutfit}
+                disabled={isSaving}
+                className="atelier-cta-sheen flex h-[32px] lg:h-[36px] items-center gap-1.5 rounded-full bg-gradient-to-b from-[#EFE0B4] via-[#DEC07A] to-[#C29945] px-4 text-xs font-bold tracking-wide text-[#0B0C10] hover:brightness-105 disabled:opacity-50 transition-all duration-200 cursor-pointer whitespace-nowrap shadow-[0_6px_22px_-4px_rgba(222,192,122,0.55),inset_0_1px_0_rgba(255,255,255,0.55)] hover:shadow-[0_10px_28px_-4px_rgba(222,192,122,0.68)] active:scale-95"
+              >
+                {saveSuccess ? <Check size={14} /> : <Save size={14} />}
+                <span className="lg:hidden">{saveSuccess ? 'Saved' : isSaving ? 'Saving...' : 'Save'}</span>
+                <span className="hidden lg:inline">{saveSuccess ? 'Saved' : isSaving ? 'Saving...' : 'Save Outfit'}</span>
+              </button>
+
+              <span aria-hidden="true" className="hidden lg:block h-5 w-px bg-white/[0.10]" />
+
+              <button
+                type="button"
+                onClick={onClose}
+                className="hidden lg:flex h-[36px] w-[36px] shrink-0 items-center justify-center rounded-full border border-white/[0.10] bg-white/[0.05] text-[#FAF6F0]/88 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] hover:border-white/[0.24] hover:bg-white/[0.12] hover:text-[#FAF6F0] transition-all duration-200 cursor-pointer"
+                aria-label="Close Studio"
+                title="Close 3D Studio"
+              >
+                <X size={16} />
+              </button>
+            </div>
           </div>
         </div>
       </header>
 
-      {/* MAIN STUDIO WORKSPACE (PERMANENT 3-COLUMN LAYOUT: LEFT WARDROBE | CENTER 3D VIEWPORT | RIGHT CUSTOMIZER) */}
-      <div className="relative flex flex-1 min-h-0 overflow-hidden">
-        {/* 2. LEFT PANEL (Always-Visible Wardrobe Sidebar) */}
-        <aside className="flex w-48 sm:w-56 md:w-64 lg:w-72 xl:w-76 shrink-0 flex-col border-r border-zinc-800/90 bg-zinc-950/90">
-          <div className="flex items-center justify-between border-b border-zinc-800/80 px-3 sm:px-4 py-3">
-            <span className="flex items-center gap-2 text-sm font-bold text-zinc-100 truncate">
-              <Shirt size={16} className="text-purple-400 shrink-0" />
-              <span className="truncate">{avatarGender === 'male' ? 'Men’s Wardrobe' : 'Women’s Wardrobe'}</span>
-            </span>
-            <span className="text-xs sm:text-sm font-medium text-zinc-400 shrink-0">
-              {clothesCount + wardrobeShoes.length + wardrobeAccessories.length} items
-            </span>
+      {/* MAIN STUDIO WORKSPACE (COLLAPSIBLE SIDE PANELS | CENTER 3D VIEWPORT) */}
+      <div className="relative flex flex-1 flex-row min-h-0 overflow-hidden">
+        {/* 2. LEFT PANEL (Men's / Women's Wardrobe) */}
+        <div
+          className={`hidden md:flex flex-col shrink-0 transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] overflow-hidden bg-zinc-900/45 backdrop-blur-2xl border-r border-white/[0.09] shadow-[inset_-1px_0_0_rgba(255,255,255,0.06)] ${
+            isWardrobeOpen ? 'w-[232px] xl:w-[276px]' : 'w-0 border-r-0'
+          }`}
+        >
+          <aside className="relative flex h-full w-[232px] xl:w-[276px] shrink-0 flex-col overflow-hidden">
+            <div className="flex items-center justify-between border-b border-white/[0.08] px-4 py-3 shrink-0">
+              <span className="flex items-center gap-2 text-[13px] font-semibold tracking-wide text-[#FAF6F0] truncate">
+                <Shirt size={15} className="text-[#DEC07A] shrink-0" />
+                <span className="truncate">{avatarGender === 'male' ? 'Men’s Wardrobe' : 'Women’s Wardrobe'}</span>
+              </span>
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-medium tabular-nums text-[#B8B2A8] shrink-0 whitespace-nowrap">
+                  {clothesCount + wardrobeShoes.length + wardrobeAccessories.length} items
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setIsWardrobeOpen(false)}
+                  className="flex h-6 w-6 items-center justify-center rounded-full border border-white/[0.10] bg-white/[0.05] text-[#FAF6F0]/85 hover:text-[#FAF6F0] hover:bg-white/[0.12] transition cursor-pointer"
+                  title="Hide Wardrobe Panel"
+                >
+                  <ChevronLeft size={14} />
+                </button>
+              </div>
+            </div>
+            <div className="studio-scroll flex-1 min-h-0 w-full overflow-y-auto p-3 xl:p-3.5">{catalogListContent}</div>
+          </aside>
+        </div>
+
+        {/* Mobile Wardrobe Drawer (< 768px) */}
+        {isWardrobeOpen && (
+          <div className="md:hidden absolute inset-y-0 left-0 z-40 w-[280px] max-w-[82vw] bg-zinc-900/80 backdrop-blur-2xl border-r border-white/[0.10] shadow-2xl flex flex-col overflow-hidden">
+            <div className="flex items-center justify-between border-b border-white/[0.08] px-4 py-3 shrink-0">
+              <span className="flex items-center gap-2 text-[13px] font-semibold text-[#FAF6F0] truncate">
+                <Shirt size={15} className="text-[#DEC07A] shrink-0" />
+                <span className="truncate">{avatarGender === 'male' ? 'Men’s Wardrobe' : 'Women’s Wardrobe'}</span>
+              </span>
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-medium tabular-nums text-[#B8B2A8] shrink-0">
+                  {clothesCount + wardrobeShoes.length + wardrobeAccessories.length} items
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setIsWardrobeOpen(false)}
+                  className="flex h-7 w-7 items-center justify-center rounded-full border border-white/[0.10] bg-white/[0.05] text-[#FAF6F0] hover:bg-white/[0.12] transition cursor-pointer"
+                >
+                  <X size={15} />
+                </button>
+              </div>
+            </div>
+            <div className="studio-scroll flex-1 min-h-0 w-full overflow-y-auto p-3.5">{catalogListContent}</div>
           </div>
-          <div className="flex-1 overflow-y-auto p-2.5 sm:p-3">{catalogListContent}</div>
-        </aside>
+        )}
 
         {/* 3. CENTER PANEL (3D WebGL Viewport) */}
-        <main className="relative flex-1 min-w-0 flex flex-col bg-[#0e0f13]">
-          {/* Active Look Badge (Compact Top-Left — never touches head or mobile buttons) */}
-          <div className="pointer-events-none absolute top-2.5 left-2.5 right-2.5 z-20 flex flex-col items-start gap-1.5">
-            <div className="pointer-events-auto inline-flex max-w-full items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-950/90 px-3.5 py-1.5 text-sm shadow-lg">
-              <span className="font-semibold text-purple-300 capitalize shrink-0">{avatarGender}</span>
-              <span className="text-zinc-600 shrink-0">&bull;</span>
-              <span className="font-semibold text-[#F9FAFB] truncate">
-                {customGlbAsset ? 'Custom GLB Asset' : activeGarment.name}
+        <main className="relative flex-1 min-w-0 flex flex-col bg-[#0d0f14]">
+          {/* Floating Toggle Pills when panels are closed */}
+          {!isWardrobeOpen && (
+            <div className="absolute top-3 left-3 z-30">
+              <button
+                type="button"
+                onClick={() => setIsWardrobeOpen(true)}
+                className="flex items-center gap-1.5 rounded-full border border-white/[0.11] bg-zinc-900/50 px-3.5 py-1.5 text-xs font-semibold text-[#FAF6F0] shadow-[0_12px_28px_-12px_rgba(0,0,0,0.8),inset_0_1px_0_rgba(255,255,255,0.08)] hover:border-[#DEC07A]/50 hover:bg-zinc-900/70 transition-all duration-200 cursor-pointer backdrop-blur-2xl"
+              >
+                <span>Wardrobe</span>
+                <ChevronRight size={14} className="text-[#DEC07A]" />
+              </button>
+            </div>
+          )}
+
+          {!isAtelierOpen && (
+            <div className="absolute top-3 right-3 z-30">
+              <button
+                type="button"
+                onClick={() => setIsAtelierOpen(true)}
+                className="flex items-center gap-1.5 rounded-full border border-white/[0.11] bg-zinc-900/50 px-3.5 py-1.5 text-xs font-semibold text-[#FAF6F0] shadow-[0_12px_28px_-12px_rgba(0,0,0,0.8),inset_0_1px_0_rgba(255,255,255,0.08)] hover:border-[#DEC07A]/50 hover:bg-zinc-900/70 transition-all duration-200 cursor-pointer backdrop-blur-2xl"
+              >
+                <ChevronLeft size={14} className="text-[#DEC07A]" />
+                <span>Customize</span>
+              </button>
+            </div>
+          )}
+
+          {/* Active Look Badge (Compact Top-Left) */}
+          <div className="pointer-events-none absolute top-14 left-3 right-3 md:top-3 md:left-3 md:right-3 z-20 flex flex-col items-start gap-1.5">
+            <div className="pointer-events-auto inline-flex max-w-full items-center gap-2 rounded-full border border-white/[0.10] bg-zinc-900/45 backdrop-blur-2xl px-3.5 py-1.5 text-xs shadow-[0_12px_30px_-14px_rgba(0,0,0,0.8),inset_0_1px_0_rgba(255,255,255,0.08)]">
+              <span className="font-semibold text-[#EFE0B4] capitalize shrink-0">{avatarGender}</span>
+              <span aria-hidden="true" className="text-white/30 shrink-0">&middot;</span>
+              <span className="font-semibold text-[#FAF6F0] truncate">
+                {customGlbAsset
+                  ? 'Custom GLB Model'
+                  : autoGlbAsset
+                  ? outfitMode === 'modular'
+                    ? activeGarment.name
+                    : avatarGender === 'male'
+                    ? '3D Male Model (.glb)'
+                    : '3D Female Model (.glb)'
+                  : isGlbLoading
+                  ? 'Loading Model...'
+                  : 'GLB Model Missing'}
               </span>
-              <span className="text-zinc-600 shrink-0">&bull;</span>
-              <span className="font-mono text-emerald-400 shrink-0">{size}</span>
+              <span aria-hidden="true" className="text-white/30 shrink-0">&middot;</span>
+              <span className="font-mono tabular-nums text-[#B8B2A8] shrink-0">{size}</span>
             </div>
 
             {uploadedPhotoUrl && (
-              <div className="pointer-events-auto inline-flex items-center gap-2 rounded-xl border border-zinc-800 bg-zinc-950/90 px-2.5 py-1 text-sm shadow-lg">
+              <div className="pointer-events-auto inline-flex items-center gap-2 rounded-xl border border-[#D6B36A]/25 bg-[#141518]/80 backdrop-blur-xl px-2.5 py-1 text-xs shadow-lg">
                 <img
                   src={uploadedPhotoUrl}
                   alt="Extracted textile swatch"
-                  className="h-5 w-5 rounded object-cover border border-zinc-700"
+                  className="h-5 w-5 rounded object-cover border border-[#D6B36A]/35"
                 />
                 <button
                   type="button"
                   onClick={() => setUsePhotoTexture((p) => !p)}
-                  className="font-semibold text-purple-300 hover:text-white cursor-pointer"
+                  className="font-semibold text-[#FAF6F0] hover:text-[#DFC07A] cursor-pointer"
                 >
                   {usePhotoTexture ? 'Extracted Textile Pattern' : 'Solid Matched Fabric'}
                 </button>
@@ -1265,7 +2268,7 @@ export const FashionStudio: React.FC<FashionStudioProps> = ({
                     setUploadedPhotoUrl(null);
                     setUsePhotoTexture(false);
                   }}
-                  className="text-zinc-400 hover:text-rose-400 cursor-pointer"
+                  className="text-[#A8A39B] hover:text-[#FAF6F0] cursor-pointer"
                   title="Clear extracted textile swatch"
                 >
                   <Trash2 size={12} />
@@ -1274,16 +2277,16 @@ export const FashionStudio: React.FC<FashionStudioProps> = ({
             )}
 
             {customGlbAsset && (
-              <div className="pointer-events-auto inline-flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-zinc-950/90 px-2.5 py-1 text-sm text-emerald-300">
+              <div className="pointer-events-auto inline-flex items-center gap-2 rounded-xl border border-[#D6B36A]/35 bg-[#141518]/82 backdrop-blur-xl px-2.5 py-1 text-xs text-[#FAF6F0]">
                 <span>Custom GLB Loaded</span>
                 <button
                   type="button"
                   onClick={() => {
                     customGlbAsset.dispose();
                     setCustomGlbAsset(null);
-                    setLoaderStatus('procedural');
+                    setLoaderStatus(autoGlbRef.current ? 'loaded' : 'unavailable');
                   }}
-                  className="text-zinc-400 hover:text-white cursor-pointer"
+                  className="text-[#DFC07A] hover:text-[#FAF6F0] cursor-pointer"
                 >
                   Revert
                 </button>
@@ -1291,14 +2294,14 @@ export const FashionStudio: React.FC<FashionStudioProps> = ({
             )}
 
             {studioNotice && (
-              <div className="pointer-events-auto max-w-xs rounded-xl border border-purple-500/40 bg-zinc-950/95 px-3 py-1.5 text-sm text-zinc-200 shadow-xl">
+              <div className="pointer-events-auto max-w-xs rounded-xl border border-[#D6B36A]/35 bg-[#141518]/88 backdrop-blur-xl px-3 py-1.5 text-xs text-[#FAF6F0] shadow-xl">
                 {studioNotice}
               </div>
             )}
           </div>
 
           {/* 3D Canvas */}
-          <div className="flex-1 min-h-0 w-full">
+          <div className="absolute inset-0 h-full w-full">
             <Avatar3DViewer
               ref={viewerRef}
               gender={avatarGender}
@@ -1312,11 +2315,30 @@ export const FashionStudio: React.FC<FashionStudioProps> = ({
               footwearStyle={footwearStyle}
               shoeColor={shoeColor}
               accessoryColor={accessoryColor}
+              selectedAccessories={selectedAccessoryIds}
               size={size}
               fit={fit}
               photoTextureUrl={uploadedPhotoUrl}
               usePhotoTexture={usePhotoTexture}
-              customGlbAsset={customGlbAsset}
+              customGlbAsset={customGlbAsset || autoGlbAsset}
+              outfitMode={outfitMode}
+              hairColor={hairColor}
+              skinToneTint={skinToneTint}
+              skinToneHex={skinToneHex}
+              expression={expression}
+              faceTwinState={faceTwinState}
+              productOverrides={productOverrides}
+              patternType={patternType}
+              onFacePreviewReady={(previewDataUrl, sampledSkinHex) => {
+                setFaceTwinState((prev) => ({ ...prev, previewDataUrl }));
+                if (faceTwinState.matchSkinToneToFace && sampledSkinHex && !skinToneHex) {
+                  setSkinToneHex(sampledSkinHex);
+                }
+              }}
+              isModelLoading={isGlbLoading}
+              loadingLabel={glbLoadingLabel}
+              modelError={customGlbAsset ? null : glbLoadError}
+              expectedModelPath={MODEL_PATHS[avatarGender]}
               cameraPreset={cameraPreset}
               presetSequence={presetSequence}
               isWalking={isWalking}
@@ -1324,9 +2346,16 @@ export const FashionStudio: React.FC<FashionStudioProps> = ({
             />
           </div>
 
-          {/* Floating Camera Controls Bottom Center */}
-          <div className="pointer-events-none absolute inset-x-0 bottom-2.5 sm:bottom-3 z-20 flex justify-center px-2">
-            <div className="pointer-events-auto">
+          {/* Floating AI Command Bar + Camera Controls Bottom Center */}
+          <div className="pointer-events-none absolute inset-x-0 bottom-2 lg:bottom-3 z-20 flex flex-col items-center gap-1.5 px-1.5 lg:px-2">
+            <StudioPromptBar
+              isRunning={isRunningCommand}
+              reply={commandReply}
+              onDismissReply={() => setCommandReply(null)}
+              onSubmitPrompt={handleRunStudioCommand}
+              onOpenVoice={onOpenLiveVoice}
+            />
+            <div className="pointer-events-auto flex w-full justify-center">
               <CameraControls
                 activePreset={cameraPreset}
                 onSelectPreset={(preset) => {
@@ -1344,116 +2373,288 @@ export const FashionStudio: React.FC<FashionStudioProps> = ({
                   setIsAutoSpin(false);
                   setCameraPreset('front');
                   setPresetSequence((n) => n + 1);
+                  setSelectedAccessoryIds([]);
                   viewerRef.current?.resetCameraAndPose();
                 }}
               />
             </div>
           </div>
-
         </main>
 
-        {/* 4. RIGHT PANEL (Always-Visible Atelier Customizer) */}
-        <aside className="flex w-52 sm:w-64 md:w-72 lg:w-80 shrink-0 flex-col border-l border-zinc-800/90 bg-zinc-950/90">
-          <div className="flex items-center justify-between border-b border-zinc-800/80 px-3 sm:px-4 py-3">
-            <span className="flex items-center gap-2 text-sm font-bold text-zinc-100 truncate">
-              <Sliders size={16} className="text-purple-400 shrink-0" />
-              <span className="truncate">Atelier Customizer</span>
-            </span>
-            <span className="text-xs sm:text-sm font-medium text-emerald-400 capitalize shrink-0">
-              {fit} &bull; {size}
-            </span>
+        {/* 4. RIGHT PANEL (Atelier Customize) */}
+        <div
+          className={`hidden md:flex flex-col shrink-0 transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] overflow-hidden bg-zinc-900/45 backdrop-blur-2xl border-l border-white/[0.09] shadow-[inset_1px_0_0_rgba(255,255,255,0.06)] ${
+            isAtelierOpen ? 'w-[252px] xl:w-[296px]' : 'w-0 border-l-0'
+          }`}
+        >
+          <aside className="relative flex h-full w-[252px] xl:w-[296px] shrink-0 flex-col overflow-hidden">
+            <div className="flex items-center justify-between border-b border-white/[0.08] px-4 py-3 shrink-0">
+              <div className="flex items-center gap-2 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setIsAtelierOpen(false)}
+                  className="flex h-6 w-6 items-center justify-center rounded-full border border-white/[0.10] bg-white/[0.05] text-[#FAF6F0]/85 hover:text-[#FAF6F0] hover:bg-white/[0.12] transition cursor-pointer shrink-0"
+                  title="Hide Atelier Panel"
+                >
+                  <ChevronRight size={14} />
+                </button>
+                <span className="flex items-center gap-1.5 text-[13px] font-semibold tracking-wide text-[#FAF6F0] truncate">
+                  <Sliders size={14} className="text-[#DEC07A] shrink-0" />
+                  <span className="truncate">Atelier Customize</span>
+                </span>
+              </div>
+              <span className="text-[11px] font-medium tabular-nums text-[#B8B2A8] capitalize shrink-0 whitespace-nowrap">
+                {fit} &middot; {size}
+              </span>
+            </div>
+            <div className="studio-scroll flex-1 min-h-0 w-full overflow-y-auto p-3 xl:p-3.5">
+              <FaceTwinControlCard
+                faceTwinState={faceTwinState}
+                skinToneHex={skinToneHex}
+                isAnalyzingFace={isAnalyzingFace}
+                faceError={faceError}
+                onToggleConsent={(accepted) =>
+                  setFaceTwinState((prev) => ({ ...prev, consentAccepted: accepted }))
+                }
+                onUploadPrimaryFace={handleUploadPrimaryFace}
+                onRemoveFaceTwin={handleDeleteFacePhotos}
+                onOpenRealFaceTryOn={
+                  onOpenPhotoTryOn && faceTwinState.photoDataUrl
+                    ? () =>
+                        onOpenPhotoTryOn({
+                          personImageUrl: faceTwinState.photoDataUrl!,
+                          outfitDescription: `${activeGarment.name}${fabric ? `, ${fabric}` : ''}`,
+                        })
+                    : undefined
+                }
+                onChangeSkinToneHex={setSkinToneHex}
+              />
+              <ProductColorDesigner
+                patternType={patternType}
+                selectedAccessoryIds={selectedAccessoryIds}
+                overrides={productOverrides}
+                shoeColor={shoeColor}
+                onChangePattern={(p) => {
+                  setOutfitMode('modular');
+                  setPatternType(p);
+                }}
+                onChangeOverride={(patch) => {
+                  setOutfitMode('modular');
+                  setProductOverrides((prev) => ({ ...prev, ...patch }));
+                }}
+                onSaveVariant={() => void handleSaveOutfit()}
+              />
+              <OutfitCustomizer
+                fabric={fabric}
+                onChangeFabric={handleChangeFabricModular}
+                upperColor={upperColor}
+                lowerColor={lowerColor}
+                shoeColor={shoeColor}
+                accessoryColor={accessoryColor}
+                mannequinToneHex={mannequinToneHex}
+                hasSeparateBottom={hasSeparateBottom}
+                onChangeUpperColor={handleChangeUpperColorModular}
+                onChangeLowerColor={handleChangeLowerColorModular}
+                onChangeShoeColor={handleChangeShoeColorModular}
+                onChangeAccessoryColor={handleChangeAccessoryColorModular}
+                onChangeMannequinTone={setMannequinToneHex}
+                onResetColors={handleResetColors}
+                outfitMode={outfitMode}
+                onChangeOutfitMode={setOutfitMode}
+                hairColor={hairColor}
+                onChangeHairColor={setHairColor}
+                skinToneTint={skinToneTint}
+                onChangeSkinToneTint={setSkinToneTint}
+                expression={expression}
+                onChangeExpression={setExpression}
+                savedLooks={savedOutfits}
+                onRestoreLook={handleRestoreLook}
+                onDeleteLook={handleDeleteLook}
+                size={size}
+                onChangeSize={handleSizeChange}
+                fit={fit}
+                onChangeFit={setFit}
+                measurements={measurements}
+                onChangeMeasurement={(k, v) =>
+                  setMeasurements((prev) => ({ ...prev, [k]: v }))
+                }
+                onResetMeasurements={() => {
+                  setSize('M');
+                  setMeasurements({ ...DEFAULT_MEASUREMENTS[avatarGender] });
+                }}
+              />
+            </div>
+          </aside>
+        </div>
+
+        {/* Mobile Atelier Drawer (< 768px) */}
+        {isAtelierOpen && (
+          <div className="md:hidden absolute inset-y-0 right-0 z-40 w-[280px] max-w-[82vw] bg-zinc-900/80 backdrop-blur-2xl border-l border-white/[0.10] shadow-2xl flex flex-col overflow-hidden">
+            <div className="flex items-center justify-between border-b border-white/[0.08] px-4 py-3 shrink-0">
+              <span className="flex items-center gap-2 text-[13px] font-semibold text-[#FAF6F0] truncate">
+                <Sliders size={14} className="text-[#DEC07A] shrink-0" />
+                <span className="truncate">Atelier Customize</span>
+              </span>
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-medium tabular-nums text-[#B8B2A8] capitalize whitespace-nowrap">
+                  {fit} &middot; {size}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setIsAtelierOpen(false)}
+                  className="flex h-7 w-7 items-center justify-center rounded-full border border-white/[0.10] bg-white/[0.05] text-[#FAF6F0] hover:bg-white/[0.12] transition cursor-pointer"
+                >
+                  <X size={15} />
+                </button>
+              </div>
+            </div>
+            <div className="studio-scroll flex-1 min-h-0 w-full overflow-y-auto p-3.5">
+              <FaceTwinControlCard
+                faceTwinState={faceTwinState}
+                skinToneHex={skinToneHex}
+                isAnalyzingFace={isAnalyzingFace}
+                faceError={faceError}
+                onToggleConsent={(accepted) =>
+                  setFaceTwinState((prev) => ({ ...prev, consentAccepted: accepted }))
+                }
+                onUploadPrimaryFace={handleUploadPrimaryFace}
+                onRemoveFaceTwin={handleDeleteFacePhotos}
+                onOpenRealFaceTryOn={
+                  onOpenPhotoTryOn && faceTwinState.photoDataUrl
+                    ? () =>
+                        onOpenPhotoTryOn({
+                          personImageUrl: faceTwinState.photoDataUrl!,
+                          outfitDescription: `${activeGarment.name}${fabric ? `, ${fabric}` : ''}`,
+                        })
+                    : undefined
+                }
+                onChangeSkinToneHex={setSkinToneHex}
+              />
+              <ProductColorDesigner
+                patternType={patternType}
+                selectedAccessoryIds={selectedAccessoryIds}
+                overrides={productOverrides}
+                shoeColor={shoeColor}
+                onChangePattern={(p) => {
+                  setOutfitMode('modular');
+                  setPatternType(p);
+                }}
+                onChangeOverride={(patch) => {
+                  setOutfitMode('modular');
+                  setProductOverrides((prev) => ({ ...prev, ...patch }));
+                }}
+                onSaveVariant={() => void handleSaveOutfit()}
+              />
+              <OutfitCustomizer
+                fabric={fabric}
+                onChangeFabric={handleChangeFabricModular}
+                upperColor={upperColor}
+                lowerColor={lowerColor}
+                shoeColor={shoeColor}
+                accessoryColor={accessoryColor}
+                mannequinToneHex={mannequinToneHex}
+                hasSeparateBottom={hasSeparateBottom}
+                onChangeUpperColor={handleChangeUpperColorModular}
+                onChangeLowerColor={handleChangeLowerColorModular}
+                onChangeShoeColor={handleChangeShoeColorModular}
+                onChangeAccessoryColor={handleChangeAccessoryColorModular}
+                onChangeMannequinTone={setMannequinToneHex}
+                onResetColors={handleResetColors}
+                outfitMode={outfitMode}
+                onChangeOutfitMode={setOutfitMode}
+                hairColor={hairColor}
+                onChangeHairColor={setHairColor}
+                skinToneTint={skinToneTint}
+                onChangeSkinToneTint={setSkinToneTint}
+                expression={expression}
+                onChangeExpression={setExpression}
+                savedLooks={savedOutfits}
+                onRestoreLook={handleRestoreLook}
+                onDeleteLook={handleDeleteLook}
+                size={size}
+                onChangeSize={handleSizeChange}
+                fit={fit}
+                onChangeFit={setFit}
+                measurements={measurements}
+                onChangeMeasurement={(k, v) =>
+                  setMeasurements((prev) => ({ ...prev, [k]: v }))
+                }
+                onResetMeasurements={() => {
+                  setSize('M');
+                  setMeasurements({ ...DEFAULT_MEASUREMENTS[avatarGender] });
+                }}
+              />
+            </div>
           </div>
-          <div className="flex-1 overflow-y-auto p-2.5 sm:p-3">
-            <OutfitCustomizer
-              fabric={fabric}
-              onChangeFabric={setFabric}
-              upperColor={upperColor}
-              lowerColor={lowerColor}
-              shoeColor={shoeColor}
-              accessoryColor={accessoryColor}
-              mannequinToneHex={mannequinToneHex}
-              hasSeparateBottom={hasSeparateBottom}
-              onChangeUpperColor={setUpperColor}
-              onChangeLowerColor={setLowerColor}
-              onChangeShoeColor={setShoeColor}
-              onChangeAccessoryColor={setAccessoryColor}
-              onChangeMannequinTone={setMannequinToneHex}
-              size={size}
-              onChangeSize={handleSizeChange}
-              fit={fit}
-              onChangeFit={setFit}
-              measurements={measurements}
-              onChangeMeasurement={(k, v) =>
-                setMeasurements((prev) => ({ ...prev, [k]: v }))
-              }
-              onResetMeasurements={() => {
-                setSize('M');
-                setMeasurements({ ...DEFAULT_MEASUREMENTS[avatarGender] });
-              }}
-            />
-          </div>
-        </aside>
+        )}
       </div>
 
-      {/* 5. BOTTOM SPECIFICATION & SUMMARY PANEL */}
-      <footer className="shrink-0 border-t border-zinc-800/90 bg-zinc-950 px-3 sm:px-5 py-2.5 z-20">
+      {/* 5. BOTTOM SPECIFICATION & SUMMARY BAR */}
+      <footer className="shrink-0 border-t border-white/[0.09] bg-zinc-900/45 backdrop-blur-2xl px-3.5 sm:px-5 py-2 z-20 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]">
         <div className="flex items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-zinc-200">
-            <span className="font-semibold text-[#F9FAFB]">
+          <div className="flex flex-nowrap items-center gap-2 overflow-x-auto no-scrollbar text-xs sm:text-[12.5px] text-[#B8B2A8] min-w-0 whitespace-nowrap">
+            <span className="font-semibold text-[#FAF6F0] shrink-0">
               {activeGarment.name}
               {activeGarment.slot === 'top' && activeBottom ? ` + ${activeBottom.name}` : ''}
             </span>
-            <span className="hidden sm:inline text-zinc-500">|</span>
-            <span className="text-zinc-300">
-              Fabric: <strong className="text-[#F9FAFB]">{fabricSpec.label}</strong> ({fabricSpec.urduNote})
+            <span aria-hidden="true" className="text-white/25 shrink-0">&middot;</span>
+            <span className="shrink-0">
+              <strong className="font-medium text-[#FAF6F0]">{fabricSpec.label}</strong>{' '}
+              <span dir="rtl" className="text-[#B8B2A8]">
+                ({fabricSpec.urduNote})
+              </span>
             </span>
-            <span className="hidden md:inline text-zinc-500">|</span>
-            <span className="text-zinc-300">
-              Shoes: <strong className="text-amber-300">{activeFootwear.name}</strong>
+            <span aria-hidden="true" className="hidden md:inline text-white/25 shrink-0">&middot;</span>
+            <span className="hidden md:inline shrink-0">
+              <strong className="font-medium text-[#FAF6F0]">{activeFootwear.name}</strong>
             </span>
-            <span className="hidden md:inline text-zinc-500">|</span>
-            <span className="hidden md:inline text-zinc-300">
-              Fit: <strong className="text-emerald-400 capitalize">{fit}</strong> &bull; Size{' '}
-              <strong className="text-purple-300">{size}</strong>
+            <span aria-hidden="true" className="hidden md:inline text-white/25 shrink-0">&middot;</span>
+            <span className="hidden md:inline shrink-0 capitalize">
+              <strong className="font-medium text-[#FAF6F0]">{fit}</strong> {size}
             </span>
-            <span className="hidden lg:inline text-zinc-500">|</span>
-            <span className="hidden lg:inline text-zinc-300 text-xs sm:text-sm">
-              Height: <strong className="text-[#F9FAFB]">{heightIn}&quot;</strong> &bull; Shoulder:{' '}
-              <strong className="text-[#F9FAFB]">{formatInLabel(shoulderIn)}</strong> &bull; Waist:{' '}
-              <strong className="text-[#F9FAFB]">{formatInLabel(waistIn)}</strong> &bull; Hip:{' '}
-              <strong className="text-[#F9FAFB]">{formatInLabel(hipIn)}</strong>
-            </span>
-            <span className="hidden 2xl:inline text-zinc-300">
-              Status: <strong className="text-[#F9FAFB] capitalize">{loaderStatus}</strong>
+            <span aria-hidden="true" className="hidden lg:inline text-white/25 shrink-0">&middot;</span>
+            <span className="hidden lg:inline-flex items-center gap-2 tabular-nums shrink-0">
+              <span>H <strong className="font-semibold text-[#FAF6F0]">{heightIn}&quot;</strong></span>
+              <span aria-hidden="true" className="text-white/25">&middot;</span>
+              <span>W <strong className="font-semibold text-[#FAF6F0]">{weightKg} kg</strong></span>
+              <span aria-hidden="true" className="text-white/25">&middot;</span>
+              <span>Shoulder <strong className="font-semibold text-[#FAF6F0]">{formatInLabel(shoulderIn)}</strong></span>
+              <span aria-hidden="true" className="text-white/25">&middot;</span>
+              <span>Waist <strong className="font-semibold text-[#FAF6F0]">{formatInLabel(waistIn)}</strong></span>
+              <span aria-hidden="true" className="text-white/25">&middot;</span>
+              <span>Hip <strong className="font-semibold text-[#FAF6F0]">{formatInLabel(hipIn)}</strong></span>
             </span>
           </div>
 
           <button
             type="button"
             onClick={() => setIsBottomExpanded((b) => !b)}
-            className="flex shrink-0 items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-sm font-semibold text-zinc-200 hover:text-white transition cursor-pointer"
+            className="flex shrink-0 h-[30px] items-center gap-1.5 rounded-full border border-white/[0.11] bg-white/[0.05] px-3.5 text-xs font-semibold text-[#FAF6F0] hover:border-[#DEC07A]/50 hover:bg-white/[0.10] transition-all duration-200 cursor-pointer whitespace-nowrap shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
           >
             <span>{isBottomExpanded ? 'Hide Specs' : 'Full Specs'}</span>
-            {isBottomExpanded ? <ChevronDown size={15} /> : <ChevronUp size={15} />}
+            {isBottomExpanded ? <ChevronDown size={13} className="text-[#DEC07A]" /> : <ChevronUp size={13} className="text-[#DEC07A]" />}
           </button>
         </div>
 
         {isBottomExpanded && (
-          <div className="mt-3 max-h-[38dvh] overflow-y-auto overscroll-contain grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 border-t border-zinc-800/80 pt-3">
-            <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-3">
-              <div className="flex items-center gap-1.5 text-sm font-bold text-purple-300">
-                <Layers size={14} />
+          <div className="mt-2.5 max-h-[34dvh] sm:max-h-[38dvh] overflow-y-auto studio-scroll overscroll-contain grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 border-t border-white/[0.08] pt-3">
+            <div className="rounded-2xl border border-white/[0.09] bg-white/[0.035] backdrop-blur-xl p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
+              <div className="flex items-center gap-2 text-xs font-semibold tracking-wide text-[#FAF6F0]">
+                <Layers size={14} className="text-[#DEC07A]" />
                 <span>Fabric | کپڑا</span>
               </div>
-              <p className="mt-1 text-sm text-zinc-200">
-                {fabricSpec.label} ({fabricSpec.urduNote}). {fabricSpec.finish} with{' '}
-                {fabricSpec.drape.toLowerCase()}.
+              <p className="mt-1.5 text-xs leading-relaxed text-[#B8B2A8]">
+                {fabricSpec.label}{' '}
+                <span dir="rtl" className="inline-block whitespace-nowrap">
+                  ({fabricSpec.urduNote})
+                </span>
+                . {fabricSpec.finish} with {fabricSpec.drape.toLowerCase()}.
               </p>
             </div>
 
-            <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-3">
-              <div className="flex items-center gap-1.5 text-sm font-bold text-emerald-300">
-                <Palette size={14} />
+            <div className="rounded-2xl border border-white/[0.09] bg-white/[0.035] backdrop-blur-xl p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
+              <div className="flex items-center gap-2 text-xs font-semibold tracking-wide text-[#FAF6F0]">
+                <Palette size={14} className="text-[#DEC07A]" />
                 <span>Colorway | رنگ</span>
               </div>
               <div className="mt-2 flex flex-wrap items-center gap-1.5">
@@ -1464,30 +2665,34 @@ export const FashionStudio: React.FC<FashionStudioProps> = ({
                     onClick={() => setUpperColor(c.hex)}
                     title={c.name}
                     style={{ backgroundColor: c.hex }}
-                    className="h-5 w-5 rounded-full border border-zinc-600 hover:scale-110 transition cursor-pointer"
+                    className={`h-5 w-5 rounded-full border transition cursor-pointer ${
+                      upperColor.toLowerCase() === c.hex.toLowerCase()
+                        ? 'border-[#FAF6F0] ring-2 ring-[#DEC07A] ring-offset-1 ring-offset-[#15171d]'
+                        : 'border-white/30 hover:scale-110'
+                    }`}
                   />
                 ))}
-                <span className="ml-1 font-mono text-sm text-zinc-300">{upperColor}</span>
+                <span className="ml-1 font-mono tabular-nums text-xs uppercase text-[#B8B2A8]">{upperColor}</span>
               </div>
             </div>
 
-            <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-3">
-              <div className="flex items-center gap-1.5 text-sm font-bold text-amber-300">
-                <Scissors size={14} />
+            <div className="rounded-2xl border border-white/[0.09] bg-white/[0.035] backdrop-blur-xl p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
+              <div className="flex items-center gap-2 text-xs font-semibold tracking-wide text-[#FAF6F0]">
+                <Scissors size={14} className="text-[#DEC07A]" />
                 <span>Outfit Details | تفصیل</span>
               </div>
-              <p className="mt-1 text-sm text-zinc-200 line-clamp-2">{activeGarment.description}</p>
+              <p className="mt-1.5 text-xs leading-relaxed text-[#B8B2A8] line-clamp-2">{activeGarment.description}</p>
             </div>
 
-            <div className="rounded-xl border border-zinc-800 bg-zinc-900/70 p-3">
-              <div className="flex items-center gap-1.5 text-sm font-bold text-cyan-300">
-                <Shirt size={14} />
+            <div className="rounded-2xl border border-white/[0.09] bg-white/[0.035] backdrop-blur-xl p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
+              <div className="flex items-center gap-2 text-xs font-semibold tracking-wide text-[#FAF6F0]">
+                <Shirt size={14} className="text-[#DEC07A]" />
                 <span>Summary | خلاصہ</span>
               </div>
-              <p className="mt-1 text-sm text-zinc-200">
-                {avatarGender === 'male' ? 'Male' : 'Female'} Avatar ({heightIn}&quot; &bull; Shoulder{' '}
-                {formatInLabel(shoulderIn)} &bull; Waist {formatInLabel(waistIn)} &bull; Hip{' '}
-                {formatInLabel(hipIn)}) &bull; {size} {fit} fit.
+              <p className="mt-1.5 text-xs leading-relaxed tabular-nums text-[#B8B2A8]">
+                {avatarGender === 'male' ? 'Male' : 'Female'} Avatar ({heightIn}&quot; &middot; {weightKg} kg &middot; Shoulder{' '}
+                {formatInLabel(shoulderIn)} &middot; Waist {formatInLabel(waistIn)} &middot; Hip{' '}
+                {formatInLabel(hipIn)}) &middot; {size} {fit} fit.
               </p>
             </div>
           </div>

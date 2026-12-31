@@ -102,27 +102,29 @@ export const BudgetPlannerModal: React.FC<Props> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-in fade-in duration-200">
+    <div className="atelier-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-200">
       <div
-        className={`relative flex max-h-[92vh] w-full max-w-2xl flex-col rounded-2xl border border-border bg-card text-foreground shadow-2xl overflow-hidden ${
+        className={`liquid-glass-card atelier-modal-enter relative flex max-h-[92vh] w-full max-w-2xl flex-col rounded-[26px] border border-border text-foreground shadow-2xl overflow-hidden ${
           isUrdu ? 'font-urdu text-right' : ''
         }`}
         dir={isUrdu ? 'rtl' : 'ltr'}
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-border px-6 py-4 bg-muted/40">
-          <div className="flex items-center gap-2">
-            <DollarSign className="h-5 w-5 text-primary" />
-            <h2 className="font-display text-sm font-bold">
+        <div className="atelier-modal-header flex items-center justify-between px-5 py-3.5">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl border border-primary/30 bg-primary/12 text-primary shrink-0">
+              <DollarSign className="h-4 w-4" />
+            </span>
+            <h2 className="font-display text-lg sm:text-xl font-bold tracking-tight">
               {isUrdu ? 'پاکستانی بجٹ آؤٹ فٹ پلانر' : 'Budget Outfit Planner (PKR)'}
             </h2>
           </div>
           <button
             onClick={onClose}
-            className="rounded-lg p-2 text-muted-foreground hover:bg-secondary hover:text-foreground transition"
+            className="liquid-glass-pill rounded-xl border p-1.5 text-muted-foreground hover:text-foreground transition cursor-pointer"
             aria-label="Close"
           >
-            <X size={18} />
+            <X size={16} />
           </button>
         </div>
 
@@ -138,10 +140,10 @@ export const BudgetPlannerModal: React.FC<Props> = ({
                 <button
                   key={tier}
                   onClick={() => setBudgetTier(tier)}
-                  className={`rounded-xl border p-3 text-center transition ${
+                  className={`rounded-xl border p-3 text-center transition cursor-pointer ${
                     budgetTier === tier
-                      ? 'border-primary bg-primary text-primary-foreground shadow-md'
-                      : 'border-border bg-card hover:border-primary/40'
+                      ? 'border-primary bg-gradient-brand text-primary-foreground shadow-md'
+                      : 'liquid-glass-subcard border-border hover:border-primary/45'
                   }`}
                 >
                   <span className="block text-sm font-bold">{formatPKR(tier)}</span>
@@ -154,7 +156,7 @@ export const BudgetPlannerModal: React.FC<Props> = ({
           </div>
 
           {/* Allocation Breakdown */}
-          <div className="rounded-xl border border-border bg-muted/20 p-5 space-y-4">
+          <div className="liquid-glass-subcard rounded-2xl border border-border p-5 space-y-4">
             <div className="flex items-center justify-between border-b border-border/60 pb-3">
               <span className="text-sm font-bold uppercase tracking-wider text-muted-foreground">
                 Smart Budget Split
@@ -163,22 +165,22 @@ export const BudgetPlannerModal: React.FC<Props> = ({
             </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              <div className="bg-card p-3 rounded-lg border border-border">
+              <div className="liquid-glass-subcard p-3 rounded-xl border border-border">
                 <span className="text-sm text-muted-foreground uppercase block">Fabrics & Tops (42%)</span>
                 <span className="text-sm font-bold text-foreground">{formatPKR(fabricBudget)}</span>
                 <span className="text-sm text-muted-foreground block mt-0.5">2–3 suits unstitched</span>
               </div>
-              <div className="bg-card p-3 rounded-lg border border-border">
+              <div className="liquid-glass-subcard p-3 rounded-xl border border-border">
                 <span className="text-sm text-muted-foreground uppercase block">Tailor Silai (22%)</span>
                 <span className="text-sm font-bold text-foreground">{formatPKR(stitchingBudget)}</span>
                 <span className="text-sm text-muted-foreground block mt-0.5">Master darzi charges</span>
               </div>
-              <div className="bg-card p-3 rounded-lg border border-border">
+              <div className="liquid-glass-subcard p-3 rounded-xl border border-border">
                 <span className="text-sm text-muted-foreground uppercase block">Footwear (22%)</span>
                 <span className="text-sm font-bold text-foreground">{formatPKR(footwearBudget)}</span>
                 <span className="text-sm text-muted-foreground block mt-0.5">Peshawari / Khussa</span>
               </div>
-              <div className="bg-card p-3 rounded-lg border border-border">
+              <div className="liquid-glass-subcard p-3 rounded-xl border border-border">
                 <span className="text-sm text-muted-foreground uppercase block">Accessories (14%)</span>
                 <span className="text-sm font-bold text-foreground">{formatPKR(accessoriesBudget)}</span>
                 <span className="text-sm text-muted-foreground block mt-0.5">Attar, watch, brooch</span>
@@ -186,7 +188,7 @@ export const BudgetPlannerModal: React.FC<Props> = ({
             </div>
 
             {/* Strategy & Tips */}
-            <div className="bg-card p-4 rounded-lg border border-border space-y-2.5">
+            <div className="liquid-glass-subcard p-4 rounded-xl border border-border space-y-2.5">
               <div className="flex items-center gap-1.5 text-sm font-bold text-primary">
                 <Sparkles size={14} />
                 <span>Strategy: {currentPlan.strategy}</span>
@@ -209,7 +211,7 @@ export const BudgetPlannerModal: React.FC<Props> = ({
           {/* Action */}
           <button
             onClick={handleApply}
-            className="w-full flex items-center justify-center gap-2 rounded-xl bg-primary py-3 text-sm font-semibold text-primary-foreground shadow-elegant hover:opacity-90 transition"
+            className="atelier-cta-sheen w-full flex items-center justify-center gap-2 rounded-xl bg-gradient-brand py-3 text-sm font-semibold text-primary-foreground shadow-elegant hover:opacity-92 transition cursor-pointer"
           >
             <span>Ask AI Agent to Build This {formatPKR(budgetTier)} Capsule</span>
             <ArrowRight size={15} />

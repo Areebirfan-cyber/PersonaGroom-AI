@@ -5,7 +5,7 @@ const CURRENCY_CACHE_KEY = 'personagroom_pkr_rates_v1';
 const CURRENCY_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
 const THIRTY_MIN_TTL_MS = 30 * 60 * 1000;
 const GEO_CACHE_KEY = 'personagroom_geo_cache_v2';
-const WEATHER_CACHE_PREFIX = 'personagroom_weather_aqi_v2_';
+const WEATHER_CACHE_PREFIX = 'personagroom_weather_aqi_v3_';
 const COLOR_SCHEME_CACHE_PREFIX = 'personagroom_colorapi_scheme_v1_';
 
 function readTimedLocalCache<T>(key: string, ttlMs = THIRTY_MIN_TTL_MS): T | null {
@@ -374,7 +374,7 @@ function classifyTempAndCondition(
     return { condition: 'Cool & Crisp', seasonTag: 'festive' };
   }
   if (tempC <= 27) {
-    return { condition: 'Mild / Pleasant', seasonTag: 'festive' };
+    return { condition: 'Mild', seasonTag: 'festive' };
   }
   if (tempC <= 34) {
     return { condition: 'Warm', seasonTag: 'summer' };
@@ -383,68 +383,25 @@ function classifyTempAndCondition(
 }
 
 function buildGeographicClimateFallback(areaName: string): LiveAreaWeatherInfo {
-  const cleanArea = areaName.trim() || 'Pakistan';
-  const lower = cleanArea.toLowerCase();
+  const cleanArea = areaName.trim() || 'Lahore';
   const month = new Date().getMonth(); // 0=Jan .. 11=Dec
-
-  const isNorthernColdHills =
-    /\b(murree|muree|swat|hunza|skardu|gilgit|chitral|naran|kaghan|abbottabad|muzaffarabad|ziarat|kalam|nathia|quetta)\b/i.test(
-      lower
-    );
-  const isCoastalHot = /\b(karachi|hyderabad|gwadar|sukkur|multan|bahawalpur|larkana|rahim\s*yar\s*khan|turbat|jacobabad)\b/i.test(lower);
-  const isMonsoonMonth = month === 6 || month === 7; // Jul-Aug
-  const isWinterMonth = month === 11 || month === 0 || month === 1; // Dec-Feb
-  const isPeakSummerMonth = month >= 4 && month <= 8; // May-Sep
-
-  let estimatedTemp = 24;
-  let condition = 'Mild / Pleasant';
-  let seasonTag: LiveAreaWeatherInfo['seasonTag'] = 'festive';
-
-  if (isNorthernColdHills) {
-    estimatedTemp = isWinterMonth ? 6 : isPeakSummerMonth ? 19 : 13;
-    if (estimatedTemp < 15) {
-      condition = 'Cold';
-      seasonTag = 'winter';
-    } else {
-      condition = 'Cool & Pleasant';
-      seasonTag = 'festive';
-    }
-  } else if (isCoastalHot) {
-    estimatedTemp = isWinterMonth ? 22 : isMonsoonMonth ? 32 : isPeakSummerMonth ? 35 : 29;
-    if (isMonsoonMonth) {
-      condition = 'Warm & Humid';
-      seasonTag = 'monsoon';
-    } else if (estimatedTemp >= 28) {
-      condition = estimatedTemp >= 34 ? 'Hot' : 'Warm';
-      seasonTag = 'summer';
-    } else {
-      condition = 'Pleasant';
-      seasonTag = 'festive';
-    }
-  } else {
-    estimatedTemp = isWinterMonth ? 12 : isMonsoonMonth ? 33 : isPeakSummerMonth ? 35 : 24;
-    if (estimatedTemp < 15) {
-      condition = 'Cold';
-      seasonTag = 'winter';
-    } else if (isMonsoonMonth) {
-      condition = 'Warm & Humid';
-      seasonTag = 'monsoon';
-    } else if (estimatedTemp >= 28) {
-      condition = estimatedTemp >= 34 ? 'Hot' : 'Warm';
-      seasonTag = 'summer';
-    } else {
-      condition = 'Mild / Pleasant';
-      seasonTag = 'festive';
-    }
-  }
+  const isMonsoonMonth = month === 6 || month === 7;
+  const isWinterMonth = month === 11 || month === 0 || month === 1;
+  const seasonTag: LiveAreaWeatherInfo['seasonTag'] = isWinterMonth
+    ? 'winter'
+    : isMonsoonMonth
+    ? 'monsoon'
+    : month >= 4 && month <= 8
+    ? 'summer'
+    : 'festive';
 
   return {
     area: cleanArea,
-    tempC: estimatedTemp,
-    condition,
+    tempC: null,
+    condition: 'Live check',
     seasonTag,
     source: 'climate_fallback',
-    summary: `${cleanArea} • ~${estimatedTemp}°C (${condition} seasonal estimate)`,
+    summary: cleanArea,
   };
 }
 
@@ -478,20 +435,37 @@ async function fetchOpenMeteoAirQuality(lat: number, lon: number): Promise<{
   }
 }
 
-export async function fetchAreaWeather(areaName: string): Promise<LiveAreaWeatherInfo> {
-  const cleanArea = String(areaName || '').trim();
-  if (!cleanArea) {
-    return buildGeographicClimateFallback('Pakistan');
-  }
+export async function fetchAreaWeather(
+  areaName: string,
+  coords?: { lat?: number; lon?: number }
+): Promise<LiveAreaWeatherInfo> {
+  const cleanArea = String(areaName || '').trim() || 'Lahore';
 
   const cacheKey = `${WEATHER_CACHE_PREFIX}${cleanArea.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
   const cachedWeather = readTimedLocalCache<LiveAreaWeatherInfo>(cacheKey);
-  if (cachedWeather?.area) {
+  if (
+    cachedWeather?.area &&
+    cachedWeather.source !== 'climate_fallback' &&
+    typeof cachedWeather.tempC === 'number' &&
+    Number.isFinite(cachedWeather.tempC)
+  ) {
     return cachedWeather;
   }
 
+  const hasValidPassedCoords =
+    typeof coords?.lat === 'number' &&
+    Number.isFinite(coords.lat) &&
+    typeof coords?.lon === 'number' &&
+    Number.isFinite(coords.lon);
+
   const dictCoords = resolveCityCoordsFromDictionary(cleanArea);
-  let resolvedCoords: { canonical: string; lat: number; lon: number } | null = dictCoords;
+  let resolvedCoords: { canonical: string; lat: number; lon: number } | null = hasValidPassedCoords
+    ? {
+        canonical: dictCoords?.canonical || cleanArea,
+        lat: coords!.lat!,
+        lon: coords!.lon!,
+      }
+    : dictCoords;
 
   // Weather API 1: Open-Meteo Forecast + Air Quality (PM2.5 Smog & Humidity/Habs)
   try {
@@ -649,7 +623,7 @@ export function getCachedAreaAndWeatherSync(preferredArea?: string | null): {
   area: string | null;
   weather: LiveAreaWeatherInfo | null;
 } {
-  const cachedGeo = readTimedLocalCache<{ city?: string }>(GEO_CACHE_KEY);
+  const cachedGeo = readTimedLocalCache<{ city?: string; lat?: number; lon?: number }>(GEO_CACHE_KEY);
   const targetArea =
     (typeof preferredArea === 'string' && preferredArea.trim()) ||
     cachedGeo?.city ||
@@ -661,14 +635,22 @@ export function getCachedAreaAndWeatherSync(preferredArea?: string | null): {
 
   const cacheKey = `${WEATHER_CACHE_PREFIX}${targetArea.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`;
   const cachedWeather = readTimedLocalCache<LiveAreaWeatherInfo>(cacheKey);
-  if (cachedWeather?.area) {
+  if (
+    cachedWeather?.area &&
+    cachedWeather.source !== 'climate_fallback' &&
+    typeof cachedWeather.tempC === 'number' &&
+    Number.isFinite(cachedWeather.tempC)
+  ) {
     return { area: cachedWeather.area, weather: cachedWeather };
   }
 
-  // Trigger live weather fetch silently in background for subsequent turns
-  void fetchAreaWeather(targetArea).catch(() => null);
-  const fallback = buildGeographicClimateFallback(targetArea);
-  return { area: fallback.area, weather: fallback };
+  // Trigger real live Open-Meteo weather fetch silently in background (never return fake 12°C fallback)
+  const useCoords =
+    !preferredArea && typeof cachedGeo?.lat === 'number' && typeof cachedGeo?.lon === 'number'
+      ? { lat: cachedGeo.lat, lon: cachedGeo.lon }
+      : undefined;
+  void fetchAreaWeather(targetArea, useCoords).catch(() => null);
+  return { area: targetArea, weather: null };
 }
 
 // ---------------------------------------------------------------------------

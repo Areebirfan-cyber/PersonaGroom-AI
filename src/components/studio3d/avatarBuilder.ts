@@ -4,6 +4,7 @@ import {
   createHumanSkinMaterial,
   createTrimMaterial,
 } from './materials';
+import { buildDetailedHumanHead } from './humanHeadBuilder';
 
 export interface AvatarLandmarks {
   gender: AvatarGender;
@@ -84,6 +85,7 @@ export interface AvatarRig {
   headBone: THREE.Bone;
   garmentContainer: THREE.Group;
   setDefaultFootwearVisible: (visible: boolean) => void;
+  setHairTucked: (tucked: boolean) => void;
   landmarks: AvatarLandmarks;
   bodySkinMaterial: THREE.MeshPhysicalMaterial;
   headSkinMaterial: THREE.MeshPhysicalMaterial;
@@ -164,38 +166,39 @@ export function computeAvatarLandmarks(
   const clavicleY = neckBaseY - (gender === 'male' ? 0.024 : 0.021) * hScale;
 
   const shoulderWidthM = THREE.MathUtils.clamp(m.shoulderCm / 100, 0.32, 0.58);
-  // Natural tailored 15-degree anatomical shoulder slope from clavicle base to outer shoulder
-  const shoulderSlopeDrop = Math.tan(THREE.MathUtils.degToRad(15)) * (shoulderWidthM * 0.31);
+  // Natural tailored anatomical shoulder slope: athletic 14° Male vs softer graceful 17° Female
+  const slopeDeg = gender === 'male' ? 14 : 17;
+  const shoulderSlopeDrop = Math.tan(THREE.MathUtils.degToRad(slopeDeg)) * (shoulderWidthM * 0.31);
   const shoulderY = clavicleY - shoulderSlopeDrop;
 
   const torsoSpan = clavicleY - hipY;
-  const waistY = hipY + torsoSpan * 0.29;
+  const waistY = hipY + torsoSpan * (gender === 'male' ? 0.29 : 0.31);
   const chestY = hipY + torsoSpan * 0.68;
 
   const waistCirc = THREE.MathUtils.clamp(m.waistCm / 100, 0.58, 1.22);
   const hipCirc = THREE.MathUtils.clamp(m.hipCm / 100, 0.72, 1.26);
 
-  const waistRx = waistCirc / 5.38;
-  const waistRz = waistRx * (gender === 'male' ? 0.74 : 0.70);
+  const waistRx = waistCirc / (gender === 'male' ? 5.38 : 5.56);
+  const waistRz = waistRx * (gender === 'male' ? 0.74 : 0.68);
 
-  const hipRx = hipCirc / (gender === 'male' ? 5.65 : 5.45);
-  const hipRz = hipRx * (gender === 'male' ? 0.72 : 0.76);
+  const hipRx = hipCirc / (gender === 'male' ? 5.68 : 5.32);
+  const hipRz = hipRx * (gender === 'male' ? 0.72 : 0.78);
 
   const chestRx = THREE.MathUtils.clamp(
-    shoulderWidthM * (gender === 'male' ? 0.402 : 0.405) * 0.78 + waistRx * 0.22,
+    shoulderWidthM * (gender === 'male' ? 0.415 : 0.398) * 0.78 + waistRx * 0.22,
     0.118,
-    0.245
+    0.248
   );
-  const chestRz = chestRx * (gender === 'male' ? 0.68 : 0.70);
-  const chestFrontScale = gender === 'male' ? 1.07 : 1.18;
+  const chestRz = chestRx * (gender === 'male' ? 0.69 : 0.72);
+  const chestFrontScale = gender === 'male' ? 1.09 : 1.22;
 
   const upperArmR =
     gender === 'male'
-      ? THREE.MathUtils.clamp(shoulderWidthM * 0.112, 0.036, 0.062)
-      : THREE.MathUtils.clamp(shoulderWidthM * 0.106, 0.031, 0.050);
-  const elbowR = upperArmR * 0.78;
-  const forearmR = upperArmR * 0.73;
-  const wristR = upperArmR * 0.52;
+      ? THREE.MathUtils.clamp(shoulderWidthM * 0.114, 0.036, 0.062)
+      : THREE.MathUtils.clamp(shoulderWidthM * 0.098, 0.029, 0.048);
+  const elbowR = upperArmR * 0.76;
+  const forearmR = upperArmR * 0.72;
+  const wristR = upperArmR * 0.50;
 
   const shoulderOffsetX = Math.max(
     chestRx * 0.94,
@@ -374,6 +377,9 @@ export function evaluateTorsoAngleMod(
   sinT: number
 ): { radialMul: number; zAdd: number } {
   let radialMul = 1.0;
+  let zAdd = 0;
+
+  // Subtle sternum & spine central anatomical contour
   if (worldY > lm.waistY && worldY < lm.clavicleY) {
     const chestBand = Math.exp(-Math.pow((worldY - lm.chestY) / 0.09, 2));
     if (sinT > 0.6) {
@@ -382,7 +388,36 @@ export function evaluateTorsoAngleMod(
       radialMul -= 0.028 * Math.exp(-Math.pow(cosT / 0.18, 2));
     }
   }
-  return { radialMul, zAdd: 0 };
+
+  // Subtle collarbone (clavicle) ridge & suprasternal notch (sub-2.5mm so collars never clip!)
+  const clavBand = Math.exp(-Math.pow((worldY - (lm.clavicleY + 0.008)) / 0.016, 2));
+  if (sinT > 0.45 && clavBand > 0.01) {
+    const front = Math.pow(sinT, 1.4);
+    const notch = Math.exp(-Math.pow(cosT / 0.16, 2));
+    const clavWings = Math.exp(-Math.pow((Math.abs(cosT) - 0.52) / 0.22, 2));
+    zAdd += (-0.0028 * notch + 0.0022 * clavWings) * clavBand * front;
+  }
+
+  // Delicate sternocleidomastoid neck tendon contours converging gently toward throat base
+  if (worldY > lm.clavicleY + 0.015 && worldY < lm.headBottomY + 0.025) {
+    const tNeck = THREE.MathUtils.clamp(
+      (worldY - (lm.clavicleY + 0.015)) / Math.max(0.01, lm.headBottomY - lm.clavicleY),
+      0,
+      1
+    );
+    if (sinT > 0.25) {
+      const targetCos = THREE.MathUtils.lerp(0.24, 0.72, tNeck);
+      const tendon = Math.exp(-Math.pow((Math.abs(cosT) - targetCos) / 0.14, 2));
+      radialMul += 0.028 * tendon * Math.sin(tNeck * Math.PI) * sinT;
+    }
+    // Gentle Adam's apple / thyroid prominence on Male neck
+    if (lm.gender === 'male' && sinT > 0.75) {
+      const larynx = Math.exp(-Math.pow((tNeck - 0.58) / 0.16, 2)) * Math.exp(-Math.pow(cosT / 0.22, 2));
+      zAdd += 0.0022 * larynx;
+    }
+  }
+
+  return { radialMul, zAdd };
 }
 
 /**
@@ -630,7 +665,8 @@ function createHumanoidSkeleton(lm: AvatarLandmarks): {
   head.position.set(0, lm.headBottomY - lm.neckBaseY, 0.006);
   neck.add(head);
 
-  // Arms attached to Spine2 (Chest)
+  // Natural relaxed arms (subtle elbow bend + graceful poise, never stiff straight cylinders)
+  const isMaleRig = lm.gender === 'male';
   for (const side of [-1, 1] as const) {
     const sh = bones[side < 0 ? BONE_INDEX.LeftShoulder : BONE_INDEX.RightShoulder];
     const arm = bones[side < 0 ? BONE_INDEX.LeftArm : BONE_INDEX.RightArm];
@@ -641,19 +677,21 @@ function createHumanoidSkeleton(lm: AvatarLandmarks): {
     spine2.add(sh);
 
     arm.position.set(side * (lm.shoulderOffsetX * 0.65), 0, 0);
-    // Natural standing downward arm drape aligned with sloped shoulder contour & torso clearance
     arm.rotation.z = side * lm.armAngleZ;
+    arm.rotation.x = 0.035;
     sh.add(arm);
 
     fore.position.set(0, -lm.upperArmLen, 0);
-    fore.rotation.x = -0.11;
+    fore.rotation.x = isMaleRig ? -0.175 : -0.22;
+    fore.rotation.z = side * (isMaleRig ? -0.04 : -0.065);
     arm.add(fore);
 
     hand.position.set(0, -lm.forearmLen, 0);
+    hand.rotation.z = side * 0.03;
     fore.add(hand);
   }
 
-  // Legs attached to Hips
+  // Legs attached to Hips with natural subtle turnout stance planted flat on the floor
   for (const side of [-1, 1] as const) {
     const upLeg = bones[side < 0 ? BONE_INDEX.LeftUpLeg : BONE_INDEX.RightUpLeg];
     const leg = bones[side < 0 ? BONE_INDEX.LeftLeg : BONE_INDEX.RightLeg];
@@ -661,12 +699,14 @@ function createHumanoidSkeleton(lm: AvatarLandmarks): {
     const toe = bones[side < 0 ? BONE_INDEX.LeftToeBase : BONE_INDEX.RightToeBase];
 
     upLeg.position.set(side * lm.hipOffsetX, 0, 0);
+    upLeg.rotation.z = side * (isMaleRig ? 0.018 : 0.008);
     hips.add(upLeg);
 
     leg.position.set(0, -lm.thighLen, 0);
     upLeg.add(leg);
 
     foot.position.set(0, -lm.calfLen, 0);
+    foot.rotation.y = side * (isMaleRig ? 0.095 : 0.065);
     leg.add(foot);
 
     toe.position.set(0, -lm.ankleY * 0.72, 0.11);
@@ -684,13 +724,21 @@ function createHumanoidSkeleton(lm: AvatarLandmarks): {
 function buildSkinnedHumanoidBody(
   lm: AvatarLandmarks,
   skeleton: THREE.Skeleton,
-  skinMat: THREE.Material
-): THREE.SkinnedMesh {
+  skinMat: THREE.Material,
+  nailMat: THREE.Material
+): { bodyMesh: THREE.SkinnedMesh; nailMesh: THREE.SkinnedMesh } {
   const positions: number[] = [];
   const uvs: number[] = [];
   const skinIndices: number[] = [];
   const skinWeights: number[] = [];
   const indices: number[] = [];
+
+  // Separate single-draw-call batched SkinnedMesh buffers for 10 realistic fingernails
+  const nPos: number[] = [];
+  const nUv: number[] = [];
+  const nSI: number[] = [];
+  const nSW: number[] = [];
+  const nIdx: number[] = [];
 
   const pushVertex = (
     x: number,
@@ -708,9 +756,9 @@ function buildSkinnedHumanoidBody(
     return positions.length / 3 - 1;
   };
 
-  // 1. Torso + Pelvis + Shoulders + Neck Continuous Skinned Shell
-  const torsoRows = 68;
-  const torsoCols = 52;
+  // 1. High-Res Torso + Pelvis + Shoulders + Neck Continuous Skinned Shell
+  const torsoRows = 80;
+  const torsoCols = 64;
   const torsoBaseIdx = 0;
   const yStart = lm.hipY - 0.075;
   const yEnd = lm.headBottomY + 0.034;
@@ -865,70 +913,171 @@ function buildSkinnedHumanoidBody(
 
     const hl = lm.handLen;
     const hw = lm.wristR;
-    // Palm body (slightly arched naturally)
+    // Helper to add a tiny curved anatomical fingernail oriented outward on the dorsal fingertip
+    const addNailPlate = (
+      cx: number,
+      cy: number,
+      cz: number,
+      halfW: number,
+      halfL: number,
+      outNormalX: number,
+      outNormalZ: number
+    ) => {
+      const baseV = nPos.length / 3;
+      const uSeg = 6;
+      const vSeg = 6;
+      const lenN = Math.hypot(outNormalX, outNormalZ) || 1;
+      const nx = outNormalX / lenN;
+      const nz = outNormalZ / lenN;
+      const tx = -nz;
+      const tz = nx;
+
+      for (let i = 0; i <= vSeg; i++) {
+        const vt = i / vSeg;
+        const lv = (vt - 0.5) * 2; // -1..1 vertically along nail
+        for (let j = 0; j <= uSeg; j++) {
+          const ut = j / uSeg;
+          const lu = (ut - 0.5) * 2; // -1..1 across nail width
+          // Oval tapered nail profile
+          const oval = Math.sqrt(Math.max(0.05, 1 - lv * lv * 0.72));
+          const wOff = lu * halfW * oval;
+          const hOff = lv * halfL;
+          const dome = Math.cos(lu * Math.PI * 0.48) * 0.0009;
+          nPos.push(
+            cx + tx * wOff + nx * dome,
+            cy + hOff,
+            cz + tz * wOff + nz * dome
+          );
+          nUv.push(ut, vt);
+          nSI.push(handBone, 0, 0, 0);
+          nSW.push(1, 0, 0, 0);
+        }
+      }
+      const strideN = uSeg + 1;
+      for (let i = 0; i < vSeg; i++) {
+        for (let j = 0; j < uSeg; j++) {
+          const a = baseV + i * strideN + j;
+          const b = baseV + (i + 1) * strideN + j;
+          const c = baseV + (i + 1) * strideN + (j + 1);
+          const d = baseV + i * strideN + (j + 1);
+          nIdx.push(a, b, d);
+          nIdx.push(b, c, d);
+        }
+      }
+    };
+
+    // Sculpted Metacarpal Palm (with wrist crease taper, thenar/hypothenar arch & MCP knuckle ridge)
     addHandTube(
       [
         [0, 0.004, 0],
-        [-side * hw * 0.05, -hl * 0.24, 0.004],
-        [-side * hw * 0.08, -hl * 0.48, 0.008],
+        [-side * hw * 0.03, -hl * 0.14, 0.002],
+        [-side * hw * 0.06, -hl * 0.28, 0.005],
+        [-side * hw * 0.08, -hl * 0.42, 0.007],
+        [-side * hw * 0.09, -hl * 0.49, 0.007],
       ],
       [
-        [hw * 1.02, hw * 0.78],
-        [hw * 0.85, hw * 1.48],
-        [hw * 0.72, hw * 1.54],
+        [hw * 1.00, hw * 0.78],
+        [hw * 0.90, hw * 1.24],
+        [hw * 0.84, hw * 1.52],
+        [hw * 0.78, hw * 1.58], // MCP knuckle fullness
+        [hw * 0.62, hw * 1.46],
       ],
-      16,
+      18,
       true
     );
 
-    // 4 Fingers (Index, Middle, Ring, Pinky) with natural knuckle relaxation curl
-    const fingerSpecs = [
-      { zOff: hw * 1.12, len: hl * 0.43, r: hw * 0.29, spreadZ: 0.004 }, // Index
-      { zOff: hw * 0.38, len: hl * 0.48, r: hw * 0.3, spreadZ: 0.0 },    // Middle
-      { zOff: -hw * 0.36, len: hl * 0.44, r: hw * 0.28, spreadZ: -0.004 }, // Ring
-      { zOff: -hw * 1.08, len: hl * 0.35, r: hw * 0.24, spreadZ: -0.008 }, // Pinky
-    ];
-
-    for (const f of fingerSpecs) {
-      addHandTube(
-        [
-          [-side * hw * 0.06, -hl * 0.45, f.zOff],
-          [-side * hw * 0.12, -hl * 0.45 - f.len * 0.45, f.zOff + f.spreadZ * 0.5],
-          [-side * hw * 0.24, -hl * 0.45 - f.len * 0.82, f.zOff + f.spreadZ],
-          [-side * hw * 0.34, -hl * 0.45 - f.len, f.zOff + f.spreadZ],
-        ],
-        [
-          [f.r, f.r],
-          [f.r * 0.9, f.r * 0.9],
-          [f.r * 0.76, f.r * 0.76],
-          [f.r * 0.56, f.r * 0.56],
-        ],
-        10,
-        true
-      );
-    }
-
-    // Articulated Thumb facing slightly forward & inward
+    // Subtle Thenar (thumb-base) muscle cushion on inner front palm
     addHandTube(
       [
-        [-side * hw * 0.15, -hl * 0.16, hw * 1.15],
-        [-side * hw * 0.26, -hl * 0.32, hw * 1.72],
-        [-side * hw * 0.34, -hl * 0.48, hw * 1.98],
+        [-side * hw * 0.14, -hl * 0.12, hw * 0.92],
+        [-side * hw * 0.22, -hl * 0.25, hw * 1.22],
+        [-side * hw * 0.20, -hl * 0.36, hw * 1.04],
       ],
       [
-        [hw * 0.38, hw * 0.38],
-        [hw * 0.32, hw * 0.32],
-        [hw * 0.23, hw * 0.23],
+        [hw * 0.36, hw * 0.42],
+        [hw * 0.44, hw * 0.52],
+        [hw * 0.30, hw * 0.38],
       ],
       10,
       true
     );
+
+    // 4 Articulated Tapered Fingers with realistic MCP/PIP/DIP joint swellings, natural resting curl & fingernails
+    const fingerSpecs = [
+      { zOff: hw * 1.12, len: hl * 0.43, r: hw * 0.285, spreadZ: 0.0045, curlMul: 0.86 }, // Index
+      { zOff: hw * 0.38, len: hl * 0.49, r: hw * 0.295, spreadZ: 0.0005, curlMul: 1.00 }, // Middle
+      { zOff: -hw * 0.36, len: hl * 0.45, r: hw * 0.275, spreadZ: -0.0035, curlMul: 1.16 }, // Ring
+      { zOff: -hw * 1.06, len: hl * 0.35, r: hw * 0.235, spreadZ: -0.0075, curlMul: 1.32 }, // Pinky
+    ];
+
+    for (const f of fingerSpecs) {
+      const curl = f.curlMul;
+      const p0: [number, number, number] = [-side * hw * 0.07, -hl * 0.46, f.zOff];
+      const p1: [number, number, number] = [-side * hw * (0.12 + 0.03 * curl), -hl * 0.46 - f.len * 0.38, f.zOff + f.spreadZ * 0.4];
+      const p2: [number, number, number] = [-side * hw * (0.20 + 0.06 * curl), -hl * 0.46 - f.len * 0.47, f.zOff + f.spreadZ * 0.55];
+      const p3: [number, number, number] = [-side * hw * (0.29 + 0.11 * curl), -hl * 0.46 - f.len * 0.78, f.zOff + f.spreadZ * 0.85];
+      const p4: [number, number, number] = [-side * hw * (0.37 + 0.15 * curl), -hl * 0.46 - f.len * 0.87, f.zOff + f.spreadZ * 0.95];
+      const p5: [number, number, number] = [-side * hw * (0.44 + 0.18 * curl), -hl * 0.46 - f.len, f.zOff + f.spreadZ];
+
+      addHandTube(
+        [p0, p1, p2, p3, p4, p5],
+        [
+          [f.r * 1.06, f.r * 1.06], // MCP base knuckle
+          [f.r * 0.90, f.r * 0.90],
+          [f.r * 0.95, f.r * 0.94], // PIP joint swell
+          [f.r * 0.78, f.r * 0.78],
+          [f.r * 0.80, f.r * 0.78], // DIP joint swell
+          [f.r * 0.58, f.r * 0.52], // rounded fingertip
+        ],
+        12,
+        true
+      );
+
+      // Glossy oval dorsal fingernail sitting cleanly on outer side of fingertip
+      addNailPlate(
+        wristX + p4[0] + side * f.r * 0.62,
+        wristY + (p4[1] + p5[1]) * 0.5,
+        wristZ + p4[2],
+        f.r * 0.46,
+        f.len * 0.105,
+        side,
+        0.12
+      );
+    }
+
+    // Articulated Opposable Thumb facing forward/inward with IP joint swell & thumbnail
+    const tp0: [number, number, number] = [-side * hw * 0.14, -hl * 0.18, hw * 1.18];
+    const tp1: [number, number, number] = [-side * hw * 0.24, -hl * 0.31, hw * 1.62];
+    const tp2: [number, number, number] = [-side * hw * 0.28, -hl * 0.37, hw * 1.78];
+    const tp3: [number, number, number] = [-side * hw * 0.35, -hl * 0.50, hw * 2.02];
+
+    addHandTube(
+      [tp0, tp1, tp2, tp3],
+      [
+        [hw * 0.41, hw * 0.40],
+        [hw * 0.34, hw * 0.34],
+        [hw * 0.36, hw * 0.35], // thumb IP joint swell
+        [hw * 0.24, hw * 0.22],
+      ],
+      12,
+      true
+    );
+
+    addNailPlate(
+      wristX + tp3[0] + side * hw * 0.14,
+      wristY + (tp2[1] + tp3[1]) * 0.5,
+      wristZ + tp3[2] + hw * 0.14,
+      hw * 0.17,
+      hl * 0.055,
+      side * 0.55,
+      0.84
+    );
   }
 
-  // 3. Seamless Left & Right Legs (Hip socket -> Thigh -> Knee -> Calf -> Ankle)
+  // 3. Seamless Left & Right Sculpted Legs (Hip -> Thigh -> Patella Knee -> Gastrocnemius Calf -> Malleolus Ankle)
   const totalLegLen = lm.thighLen + lm.calfLen;
-  const legRings = 36;
-  const legCols = 28;
+  const legRings = 44;
+  const legCols = 32;
   const legGridStarts: { startIdx: number; rows: number; cols: number }[] = [];
 
   for (const side of [-1, 1] as const) {
@@ -944,20 +1093,30 @@ function buildSkinnedHumanoidBody(
       let oz = 0;
       if (t < 0.505) {
         const u = THREE.MathUtils.clamp(t / 0.505, 0, 1);
-        r = THREE.MathUtils.lerp(lm.thighR * 1.04, lm.kneeR, Math.pow(u, 0.88));
+        // Subtle natural quadriceps fullness tapering cleanly into knee
+        const quadCurve = Math.sin(u * Math.PI) * lm.thighR * 0.05;
+        r = THREE.MathUtils.lerp(lm.thighR * 1.04, lm.kneeR, Math.pow(u, 0.88)) + quadCurve;
       } else {
         const u = (t - 0.505) / 0.495;
-        const calfCurve = Math.sin(Math.pow(u, 0.75) * Math.PI) * lm.calfR * 0.26;
+        const calfCurve = Math.sin(Math.pow(u, 0.72) * Math.PI) * lm.calfR * 0.28;
         r = THREE.MathUtils.lerp(lm.kneeR, lm.ankleR, u) + calfCurve;
-        oz = -Math.sin(Math.pow(u, 0.75) * Math.PI) * 0.011;
+        oz = -Math.sin(Math.pow(u, 0.75) * Math.PI) * 0.012;
       }
 
       const sw = computeLegSkinWeights(side, t);
+      const kneeMask = Math.exp(-Math.pow((t - 0.505) / 0.045, 2));
+      const ankleBoneMask = Math.exp(-Math.pow((t - 0.96) / 0.032, 2));
+
       for (let j = 0; j <= legCols; j++) {
         const u = j / legCols;
         const theta = u * Math.PI * 2;
-        const x = hx + Math.cos(theta) * r;
-        const z = oz + Math.sin(theta) * r * 1.03;
+        const cosT = Math.cos(theta);
+        const sinT = Math.sin(theta);
+        // Subtle patella (kneecap) forward plane & malleolus (ankle bone) side contour
+        const patella = sinT > 0.35 ? kneeMask * Math.pow(sinT, 2.0) * 0.004 : 0;
+        const malleolus = Math.abs(cosT) > 0.6 ? ankleBoneMask * Math.pow(Math.abs(cosT), 2.5) * 0.003 : 0;
+        const x = hx + cosT * (r + malleolus);
+        const z = oz + sinT * r * 1.03 + patella;
         pushVertex(x, y, z, u, i / legRings, sw.indices, sw.weights);
       }
     }
@@ -993,12 +1152,25 @@ function buildSkinnedHumanoidBody(
     weldWrapNormals(geo, lg.startIdx, lg.rows, lg.cols);
   }
 
-  const mesh = new THREE.SkinnedMesh(geo, skinMat);
-  mesh.castShadow = true;
-  mesh.receiveShadow = true;
-  mesh.frustumCulled = false;
-  mesh.bind(skeleton);
-  return mesh;
+  const bodyMesh = new THREE.SkinnedMesh(geo, skinMat);
+  bodyMesh.castShadow = true;
+  bodyMesh.receiveShadow = true;
+  bodyMesh.frustumCulled = false;
+  bodyMesh.bind(skeleton);
+
+  const nailGeo = new THREE.BufferGeometry();
+  nailGeo.setAttribute('position', new THREE.Float32BufferAttribute(nPos, 3));
+  nailGeo.setAttribute('uv', new THREE.Float32BufferAttribute(nUv, 2));
+  nailGeo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(nSI, 4));
+  nailGeo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(nSW, 4));
+  nailGeo.setIndex(nIdx);
+  nailGeo.computeVertexNormals();
+
+  const nailMesh = new THREE.SkinnedMesh(nailGeo, nailMat);
+  nailMesh.frustumCulled = false;
+  nailMesh.bind(skeleton);
+
+  return { bodyMesh, nailMesh };
 }
 
 /**
@@ -1012,7 +1184,8 @@ export function buildFootwearSkinnedMeshes(
   skeleton: THREE.Skeleton,
   shoeColorHex = '#14171f',
   style: FootwearStyle | 'heels' = 'oxford',
-  footSkinMat?: THREE.Material
+  footSkinMat?: THREE.Material,
+  opts?: { soleColorHex?: string; accentColorHex?: string }
 ): {
   meshes: THREE.Object3D[];
   materials: THREE.Material[];
@@ -1033,12 +1206,19 @@ export function buildFootwearSkinnedMeshes(
     clearcoat: isSneaker ? 0.05 : isLoafer || isChappal ? 0.18 : isOxford ? 0.38 : 0.22,
     clearcoatRoughness: 0.22,
   });
-  const soleMat = createTrimMaterial(
-    isSneaker ? '#f1f5f9' : isChappal ? '#3b2416' : '#1b1614',
-    false
-  );
+  const soleHex =
+    opts?.soleColorHex && /^#[0-9a-f]{6}$/i.test(opts.soleColorHex)
+      ? opts.soleColorHex
+      : isSneaker
+      ? '#f1f5f9'
+      : isChappal
+      ? '#3b2416'
+      : '#1b1614';
+  const soleMat = createTrimMaterial(soleHex, false);
   const accentHex =
-    isChappal
+    opts?.accentColorHex && /^#[0-9a-f]{6}$/i.test(opts.accentColorHex)
+      ? opts.accentColorHex
+      : isChappal
       ? '#c8a858'
       : isKhussa
       ? '#d4af37'
@@ -1790,21 +1970,49 @@ function buildFacelessMannequinHead(
       const cosT = Math.cos(theta);
       const sinT = Math.sin(theta);
 
-      // Subtle architectural gonial jaw fullness on Male vs delicate smooth oval on Female (continuous Gaussian)
+      // Sculpted jawline fullness (athletic angular Male vs delicate oval Female)
       const jawMask = Math.exp(-Math.pow((yFrac - 0.24) / 0.12, 2));
-      const cheekMask = Math.exp(-Math.pow((yFrac - 0.45) / 0.14, 2));
+      const cheekMask = Math.exp(-Math.pow((yFrac - 0.45) / 0.13, 2));
       const sideSin = Math.max(0, 1 - Math.abs(sinT));
       const jawSquare = isMale
-        ? 1.0 + 0.045 * jawMask * Math.pow(Math.abs(cosT), 1.4) * Math.max(0, sinT + 0.35)
-        : 1.0 - 0.025 * jawMask * sideSin;
+        ? 1.0 + 0.062 * jawMask * Math.pow(Math.abs(cosT), 1.35) * Math.max(0, sinT + 0.35)
+        : 1.0 - 0.032 * jawMask * sideSin;
 
       const x = ringRx * jawSquare * cosT;
       let z = centerZ + ringRz * sinT;
 
-      // Strictly smooth, featureless front oval face curve (zero nose, eyes, brow ridges, lips, or lines)
-      const frontSmooth = Math.pow(Math.max(0, sinT), 1.6);
-      // Slight sculpted oval cheekbone/face fullness & smooth chin slope
-      z += h * (isMale ? 0.016 : 0.012) * cheekMask * frontSmooth * rPole;
+      // Subtle high-end fashion showroom mannequin facial planes (brow ridge, gentle eye sockets, sculpted nose bridge, soft lip hint)
+      const frontFacing = Math.max(0, sinT);
+      if (frontFacing > 0.02) {
+        const frontSmooth = Math.pow(frontFacing, 1.5);
+        // Sculpted cheekbones & soft chin curve
+        z += h * (isMale ? 0.02 : 0.015) * cheekMask * frontSmooth * rPole;
+
+        // Subtle brow arch ridge (gives gorgeous key-light depth right above eyewear)
+        const browY = Math.exp(-Math.pow((yFrac - 0.60) / 0.055, 2));
+        const browSpan = Math.exp(-Math.pow(cosT / 0.62, 2));
+        z += h * (isMale ? 0.026 : 0.018) * browY * browSpan * frontSmooth;
+
+        // Soft recessed orbital plane behind sunglasses/eyeglasses
+        const orbitY = Math.exp(-Math.pow((yFrac - 0.51) / 0.055, 2));
+        const leftEye = Math.exp(-Math.pow((cosT + 0.36) / 0.22, 2));
+        const rightEye = Math.exp(-Math.pow((cosT - 0.36) / 0.22, 2));
+        z -= h * 0.018 * orbitY * (leftEye + rightEye) * frontSmooth;
+
+        // Subtle sculpted nose bridge profile (so glasses/sunglasses rest realistically on the nose!)
+        const noseY =
+          yFrac >= 0.30 && yFrac <= 0.60
+            ? Math.sin(((yFrac - 0.30) / 0.30) * Math.PI) *
+              (0.65 + 0.55 * Math.exp(-Math.pow((yFrac - 0.39) / 0.065, 2)))
+            : 0;
+        const noseX = Math.exp(-Math.pow(cosT / 0.145, 2));
+        z += h * (isMale ? 0.072 : 0.060) * noseY * noseX * Math.pow(frontFacing, 3.0);
+
+        // Subtle gentle philtrum / lip silhouette plane
+        const lipY = Math.exp(-Math.pow((yFrac - 0.22) / 0.042, 2));
+        const lipX = Math.exp(-Math.pow(cosT / 0.26, 2));
+        z += h * 0.018 * lipY * lipX * Math.pow(frontFacing, 2.5);
+      }
 
       pos.push(x, y, z);
       uv.push(u, v);
@@ -1837,6 +2045,41 @@ function buildFacelessMannequinHead(
   headMesh.receiveShadow = true;
   group.add(headMesh);
 
+  // Subtle sculpted left & right anatomical ears (temple arms hook cleanly behind ears; jhumkas hang from earlobes)
+  const earY = h * 0.455;
+  const earZ = h * -0.025;
+  const earPhi = Math.acos(1 - 2 * 0.455);
+  const earRingRx =
+    headW *
+    Math.sin(earPhi) *
+    THREE.MathUtils.lerp(isMale ? 0.82 : 0.70, 1.0, THREE.MathUtils.smoothstep(0.455, 0.04, 0.56)) *
+    (1.0 + 0.085 * Math.exp(-Math.pow((0.455 - 0.62) / 0.27, 2)));
+
+  const earGeo = new THREE.TorusGeometry(h * 0.072, h * 0.020, 10, 22, Math.PI * 1.45);
+  earGeo.scale(0.65, 1.38, 0.85);
+  const lobeGeo = new THREE.SphereGeometry(h * 0.036, 12, 10);
+  lobeGeo.scale(0.55, 0.92, 0.78);
+  geometries.push(earGeo, lobeGeo);
+
+  for (const side of [-1, 1] as const) {
+    const earGroup = new THREE.Group();
+    earGroup.position.set(side * (earRingRx - h * 0.006), earY, earZ);
+    earGroup.rotation.y = side * Math.PI * 0.46;
+    earGroup.rotation.z = side * -0.08;
+
+    const helix = new THREE.Mesh(earGeo, headSkinMat);
+    helix.rotation.z = side < 0 ? -Math.PI * 0.22 : Math.PI * 0.22;
+    helix.castShadow = true;
+    earGroup.add(helix);
+
+    const lobe = new THREE.Mesh(lobeGeo, headSkinMat);
+    lobe.position.set(0, -h * 0.078, h * 0.012);
+    lobe.castShadow = true;
+    earGroup.add(lobe);
+
+    group.add(earGroup);
+  }
+
   return { group, geometries, materials };
 }
 
@@ -1849,6 +2092,15 @@ export function buildAvatarRig(
   const lm = computeAvatarLandmarks(gender, measurements);
   const bodySkinMaterial = createHumanSkinMaterial(skinToneHex, gender, false);
   const headSkinMaterial = createHumanSkinMaterial(skinToneHex, gender, true);
+  const nailColor = new THREE.Color(skinToneHex).lerp(new THREE.Color('#eac2b8'), 0.52);
+  const nailMaterial = new THREE.MeshPhysicalMaterial({
+    color: nailColor,
+    roughness: 0.24,
+    metalness: 0.0,
+    clearcoat: 0.72,
+    clearcoatRoughness: 0.16,
+    side: THREE.DoubleSide,
+  });
 
   const { bones, skeleton, hipsBone, headBone } = createHumanoidSkeleton(lm);
 
@@ -1856,8 +2108,14 @@ export function buildAvatarRig(
   root.name = `humanoid_${gender}`;
   root.add(hipsBone);
 
-  const bodyMesh = buildSkinnedHumanoidBody(lm, skeleton, bodySkinMaterial);
+  const { bodyMesh, nailMesh } = buildSkinnedHumanoidBody(
+    lm,
+    skeleton,
+    bodySkinMaterial,
+    nailMaterial
+  );
   root.add(bodyMesh);
+  root.add(nailMesh);
 
   const footwear = buildFootwearSkinnedMeshes(lm, skeleton, shoeColorHex, 'oxford', bodySkinMaterial);
   const defaultFootwearGroup = new THREE.Group();
@@ -1865,7 +2123,7 @@ export function buildAvatarRig(
   footwear.meshes.forEach((m) => defaultFootwearGroup.add(m));
   root.add(defaultFootwearGroup);
 
-  const headPack = buildFacelessMannequinHead(lm, headSkinMaterial);
+  const headPack = buildDetailedHumanHead(lm, headSkinMaterial, weldWrapNormals);
   headBone.add(headPack.group);
 
   const garmentContainer = new THREE.Group();
@@ -1883,17 +2141,21 @@ export function buildAvatarRig(
     setDefaultFootwearVisible: (visible: boolean) => {
       defaultFootwearGroup.visible = visible;
     },
+    setHairTucked: headPack.setHairTucked,
     landmarks: lm,
     bodySkinMaterial,
     headSkinMaterial,
     dispose: () => {
       bodyMesh.geometry.dispose();
+      nailMesh.geometry.dispose();
+      nailMaterial.dispose();
       bodySkinMaterial.dispose();
       headSkinMaterial.dispose();
       footwear.geometries.forEach((g) => g.dispose());
       footwear.materials.forEach((m) => m.dispose());
       headPack.geometries.forEach((g) => g.dispose());
       headPack.materials.forEach((m) => m.dispose());
+      headPack.textures.forEach((t) => t.dispose());
       skeleton.dispose();
     },
   };

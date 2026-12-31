@@ -97,31 +97,31 @@ export const ImageLightboxModal: React.FC<ImageLightboxModalProps> = ({
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 md:p-6">
       {/* Dark Blur Backdrop */}
       <div
-        className="fixed inset-0 bg-black/85 backdrop-blur-md transition-opacity duration-300"
+        className="atelier-modal-backdrop fixed inset-0 transition-opacity duration-300"
         onClick={onClose}
       />
 
       {/* Main Lightbox Frame */}
       <div
-        className="relative z-10 flex h-full max-h-[96vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-white/10 bg-card shadow-2xl md:flex-row"
+        className="liquid-glass-card atelier-modal-enter relative z-10 flex h-full max-h-[96vh] w-full max-w-6xl flex-col overflow-hidden rounded-[26px] border border-border shadow-2xl md:flex-row"
         dir={isUrdu ? 'rtl' : 'ltr'}
       >
         {/* Top Floating Control Bar on Mobile / Header */}
-        <div className="absolute right-3 top-3 z-20 flex items-center gap-1.5 rounded-full bg-black/60 p-1 backdrop-blur-md border border-white/20">
+        <div className="absolute right-3 top-3 z-20 flex items-center gap-1.5 rounded-full bg-[#090A0D]/76 p-1 backdrop-blur-md border border-[#D6B36A]/30">
           <button
             onClick={handleZoomOut}
-            className="rounded-full p-2 text-white/80 hover:bg-white/20 hover:text-white transition"
+            className="rounded-full p-2 text-[#FAF6F0]/80 hover:bg-[#D6B36A]/20 hover:text-[#FAF6F0] transition cursor-pointer"
             title="Zoom Out"
             aria-label="Zoom Out"
           >
             <ZoomOut size={16} />
           </button>
-          <span className="px-1 text-sm font-mono text-white/90 select-none">
+          <span className="px-1 text-sm font-mono text-[#DFC07A] select-none tabular-nums">
             {Math.round(zoomLevel * 100)}%
           </span>
           <button
             onClick={handleZoomIn}
-            className="rounded-full p-2 text-white/80 hover:bg-white/20 hover:text-white transition"
+            className="rounded-full p-2 text-[#FAF6F0]/80 hover:bg-[#D6B36A]/20 hover:text-[#FAF6F0] transition cursor-pointer"
             title="Zoom In"
             aria-label="Zoom In"
           >
@@ -129,7 +129,7 @@ export const ImageLightboxModal: React.FC<ImageLightboxModalProps> = ({
           </button>
           <button
             onClick={handleResetZoom}
-            className="rounded-full p-2 text-white/80 hover:bg-white/20 hover:text-white transition"
+            className="rounded-full p-2 text-[#FAF6F0]/80 hover:bg-[#D6B36A]/20 hover:text-[#FAF6F0] transition cursor-pointer"
             title="Reset Zoom"
             aria-label="Reset Zoom"
           >
@@ -137,7 +137,7 @@ export const ImageLightboxModal: React.FC<ImageLightboxModalProps> = ({
           </button>
           <button
             onClick={handleDownload}
-            className="rounded-full p-2 text-white/80 hover:bg-white/20 hover:text-white transition"
+            className="rounded-full p-2 text-[#FAF6F0]/80 hover:bg-[#D6B36A]/20 hover:text-[#FAF6F0] transition cursor-pointer"
             title="Download Image"
             aria-label="Download Image"
           >
@@ -145,7 +145,7 @@ export const ImageLightboxModal: React.FC<ImageLightboxModalProps> = ({
           </button>
           <button
             onClick={onClose}
-            className="rounded-full bg-white/20 p-2 text-white hover:bg-white/30 transition ml-1"
+            className="rounded-full bg-[#D6B36A]/20 p-2 text-[#FAF6F0] hover:bg-[#D6B36A]/35 transition ml-1 cursor-pointer"
             title="Close Lightbox (Esc)"
             aria-label="Close Lightbox"
           >
@@ -154,7 +154,7 @@ export const ImageLightboxModal: React.FC<ImageLightboxModalProps> = ({
         </div>
 
         {/* Left / Center: Interactive Image Canvas with Pan & Zoom */}
-        <div className="relative flex min-h-[300px] flex-1 items-center justify-center overflow-hidden bg-black/95 p-4 sm:p-6 select-none">
+        <div className="relative flex min-h-[300px] flex-1 items-center justify-center overflow-hidden bg-[#090A0D]/95 p-4 sm:p-6 select-none">
           <div
             className="relative flex items-center justify-center transition-transform duration-200 ease-out"
             style={{ transform: `scale(${zoomLevel})` }}
@@ -174,14 +174,14 @@ export const ImageLightboxModal: React.FC<ImageLightboxModalProps> = ({
         </div>
 
         {/* Right Panel: Outfit Anatomy & Couture Details (Collapsible / Scrollable) */}
-        <div className="flex w-full flex-col border-t border-border bg-card p-5 md:w-[380px] md:border-l md:border-t-0 md:max-h-[96vh] overflow-y-auto">
+        <div className="flex w-full flex-col border-t border-border/70 p-5 md:w-[360px] md:border-l md:border-t-0 md:max-h-[96vh] overflow-y-auto text-foreground">
           <div className="flex items-start justify-between border-b border-border/70 pb-3">
             <div>
-              <div className="flex items-center gap-1.5 text-primary text-sm font-bold uppercase tracking-wider">
-                <Sparkles size={14} />
+              <div className="flex items-center gap-1.5 text-primary text-xs font-semibold tracking-wide">
+                <Sparkles size={13} />
                 <span>Pakistani Couture Visual</span>
               </div>
-              <h2 className="font-display text-sm font-bold text-foreground mt-0.5">
+              <h2 className="font-display text-lg font-bold text-foreground mt-0.5 leading-snug">
                 {imageCaption}
               </h2>
             </div>
@@ -191,14 +191,14 @@ export const ImageLightboxModal: React.FC<ImageLightboxModalProps> = ({
           {advice && (
             <div className="my-4 space-y-3 text-sm flex-1">
               {advice.intro && (
-                <div className="rounded-xl border border-border bg-secondary/30 p-3">
+                <div className="liquid-glass-subcard rounded-xl border border-border/80 p-3">
                   <p className="text-foreground leading-relaxed">{advice.intro}</p>
                 </div>
               )}
 
               {/* Top Wear */}
               {advice.top && (
-                <div className="rounded-xl border border-border bg-secondary/30 p-3">
+                <div className="liquid-glass-subcard rounded-xl border border-border/80 p-3">
                   <span className="font-bold uppercase tracking-wider text-primary text-sm block">
                     {t.topWear}
                   </span>
@@ -208,7 +208,7 @@ export const ImageLightboxModal: React.FC<ImageLightboxModalProps> = ({
 
               {/* Bottom Wear */}
               {advice.bottom && (
-                <div className="rounded-xl border border-border bg-secondary/30 p-3">
+                <div className="liquid-glass-subcard rounded-xl border border-border/80 p-3">
                   <span className="font-bold uppercase tracking-wider text-primary text-sm block">
                     {t.bottomWear}
                   </span>
@@ -220,7 +220,7 @@ export const ImageLightboxModal: React.FC<ImageLightboxModalProps> = ({
               {(advice.fabricRecommendation || advice.darziTip) && (
                 <div className="grid grid-cols-1 gap-2">
                   {advice.fabricRecommendation && (
-                    <div className="rounded-xl border border-border bg-secondary/30 p-2.5">
+                    <div className="liquid-glass-subcard rounded-xl border border-border/80 p-2.5">
                       <span className="font-bold uppercase tracking-wider text-primary text-sm block">
                         {t.fabricLabel}
                       </span>
@@ -231,7 +231,7 @@ export const ImageLightboxModal: React.FC<ImageLightboxModalProps> = ({
                   )}
 
                   {advice.darziTip && (
-                    <div className="rounded-xl border border-border bg-secondary/30 p-2.5">
+                    <div className="liquid-glass-subcard rounded-xl border border-border/80 p-2.5">
                       <span className="font-bold uppercase tracking-wider text-primary text-sm block flex items-center gap-1">
                         <Scissors size={11} />
                         <span>{t.darziCut}</span>
@@ -244,7 +244,7 @@ export const ImageLightboxModal: React.FC<ImageLightboxModalProps> = ({
 
               {/* Color Palette */}
               {advice.colorHexes && advice.colorHexes.length > 0 && (
-                <div className="rounded-xl border border-border bg-secondary/30 p-3">
+                <div className="liquid-glass-subcard rounded-xl border border-border/80 p-3">
                   <span className="font-bold uppercase tracking-wider text-primary text-sm block mb-1.5">
                     Coordinated Color Palette
                   </span>
@@ -265,7 +265,7 @@ export const ImageLightboxModal: React.FC<ImageLightboxModalProps> = ({
 
               {/* Markets & Estimated Budget */}
               {(advice.estimatedBudgetPkr || advice.marketLocations) && (
-                <div className="rounded-xl border border-border bg-secondary/30 p-2.5 text-sm space-y-1">
+                <div className="liquid-glass-subcard rounded-xl border border-border/80 p-2.5 text-sm space-y-1">
                   {advice.estimatedBudgetPkr && (
                     <div className="flex items-center justify-between">
                       <span className="text-muted-foreground">{t.budgetRange}:</span>
@@ -293,7 +293,7 @@ export const ImageLightboxModal: React.FC<ImageLightboxModalProps> = ({
               <button
                 onClick={onGenerateAiVariation}
                 disabled={isGeneratingAi}
-                className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-brand p-2.5 text-sm font-semibold text-primary-foreground shadow-elegant hover:opacity-95 transition disabled:opacity-50"
+                className="atelier-cta-sheen flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-brand p-2.5 text-sm font-semibold text-primary-foreground shadow-elegant hover:opacity-95 transition disabled:opacity-50"
               >
                 <Sparkles size={14} className={isGeneratingAi ? 'animate-spin' : ''} />
                 <span>
@@ -307,7 +307,7 @@ export const ImageLightboxModal: React.FC<ImageLightboxModalProps> = ({
             <div className="grid grid-cols-2 gap-2">
               <button
                 onClick={handleDownload}
-                className="flex items-center justify-center gap-1.5 rounded-lg border border-border bg-secondary p-2 text-sm font-medium text-foreground hover:bg-secondary/80 transition"
+                className="liquid-glass-pill flex items-center justify-center gap-1.5 rounded-xl border border-border/80 p-2 text-sm font-medium text-foreground hover:border-primary/50 transition cursor-pointer"
               >
                 <Download size={13} />
                 <span>Save High-Res</span>
@@ -315,9 +315,9 @@ export const ImageLightboxModal: React.FC<ImageLightboxModalProps> = ({
 
               <button
                 onClick={handleShare}
-                className="flex items-center justify-center gap-1.5 rounded-lg border border-border bg-secondary p-2 text-sm font-medium text-foreground hover:bg-secondary/80 transition"
+                className="liquid-glass-pill flex items-center justify-center gap-1.5 rounded-xl border border-border/80 p-2 text-sm font-medium text-foreground hover:border-primary/50 transition cursor-pointer"
               >
-                {isCopied ? <Check size={13} className="text-emerald-500" /> : <Share2 size={13} />}
+                {isCopied ? <Check size={13} className="text-primary" /> : <Share2 size={13} />}
                 <span>{isCopied ? 'Link Copied' : 'Share Look'}</span>
               </button>
             </div>

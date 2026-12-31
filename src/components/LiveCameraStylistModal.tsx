@@ -340,12 +340,6 @@ export const LiveCameraStylistModal: React.FC<Props> = ({
         return;
       }
 
-      // Match the live mirrored preview when using front camera
-      if (facingMode === 'user') {
-        ctx.translate(targetW, 0);
-        ctx.scale(-1, 1);
-      }
-
       ctx.drawImage(videoEl, 0, 0, targetW, targetH);
 
       const jpegDataUrl = canvas.toDataURL('image/jpeg', 0.7);
@@ -480,7 +474,7 @@ export const LiveCameraStylistModal: React.FC<Props> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-2 sm:p-4 backdrop-blur-md"
+      className="atelier-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label="Live Stylist Camera"
@@ -488,24 +482,24 @@ export const LiveCameraStylistModal: React.FC<Props> = ({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="liquid-glass-card animate-fade-in-up motion-reduce:animate-none relative flex max-h-[94dvh] sm:max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-3xl border border-border bg-card/95 text-foreground shadow-2xl"
+        className="liquid-glass-card atelier-modal-enter relative flex max-h-[94dvh] sm:max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-[26px] border border-border text-foreground shadow-2xl"
       >
         {/* Header */}
-        <div className="flex items-center justify-between gap-3 border-b border-border px-4 py-3.5 sm:px-6 sm:py-4 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-primary/35 bg-primary/15 text-primary">
-              <Camera size={20} strokeWidth={1.75} />
+        <div className="atelier-modal-header flex items-center justify-between gap-3 px-4 py-3 sm:px-5 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-primary/35 bg-primary/12 text-primary">
+              <Camera size={16} strokeWidth={1.75} />
             </span>
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h2 className="font-display text-sm sm:text-sm font-bold tracking-tight text-foreground truncate">
+                <h2 className="font-display text-lg sm:text-xl font-bold tracking-tight text-foreground truncate">
                   {labels.title}
                 </h2>
-                <span className="hidden sm:inline-flex rounded-full border border-primary/30 bg-primary/12 px-3 py-0.5 text-sm font-semibold text-primary">
+                <span className="hidden sm:inline-flex rounded-full border border-primary/30 bg-primary/12 px-2.5 py-0.5 text-xs font-semibold text-primary">
                   {status === 'preview' ? 'Preview' : facingMode === 'user' ? 'Front Mirror' : 'Rear Camera'}
                 </span>
               </div>
-              <p className="text-sm text-muted-foreground truncate">{labels.subtitle}</p>
+              <p className="text-xs text-muted-foreground truncate">{labels.subtitle}</p>
             </div>
           </div>
 
@@ -532,7 +526,7 @@ export const LiveCameraStylistModal: React.FC<Props> = ({
         <div className="flex-1 min-h-0 overflow-y-auto p-3.5 sm:p-6 space-y-3.5">
           {/* Non-blocking Notice / Error Toast inside Live/Preview View */}
           {(cameraNotice || (errorMessage && status !== 'error')) && (
-            <div className="flex items-center justify-between gap-2 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-sm font-medium text-amber-300">
+            <div className="liquid-glass-subcard flex items-center justify-between gap-2 rounded-2xl border border-border px-3.5 py-2.5 text-sm font-medium text-foreground">
               <span>{errorMessage || cameraNotice}</span>
               <button
                 type="button"
@@ -627,23 +621,23 @@ export const LiveCameraStylistModal: React.FC<Props> = ({
             {/* Full-Outfit Framing Silhouette Guide Overlay */}
             {status === 'live' && showGuide && (
               <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-between p-4 sm:p-5">
-                <div className="flex w-full items-center justify-between text-sm font-semibold uppercase tracking-widest text-white/75">
-                  <span className="rounded-full bg-black/50 px-2.5 py-0.5 backdrop-blur-sm border border-white/15">
+                <div className="flex w-full items-center justify-between text-sm font-semibold uppercase tracking-widest text-[#FAF6F0]/85">
+                  <span className="rounded-full bg-[#090A0D]/72 px-2.5 py-0.5 backdrop-blur-md border border-[#D6B36A]/30">
                     Head &amp; Shoulders
                   </span>
-                  <span className="rounded-full bg-black/50 px-2.5 py-0.5 backdrop-blur-sm border border-white/15">
+                  <span className="rounded-full bg-[#090A0D]/72 px-2.5 py-0.5 backdrop-blur-md border border-[#D6B36A]/30">
                     Full Outfit Frame
                   </span>
                 </div>
 
-                <div className="relative h-[74%] w-[64%] rounded-3xl border border-dashed border-white/40">
-                  <div className="absolute -left-px -top-px h-5 w-5 rounded-tl-2xl border-l-2 border-t-2 border-primary" />
-                  <div className="absolute -right-px -top-px h-5 w-5 rounded-tr-2xl border-r-2 border-t-2 border-primary" />
-                  <div className="absolute -bottom-px -left-px h-5 w-5 rounded-bl-2xl border-b-2 border-l-2 border-primary" />
-                  <div className="absolute -bottom-px -right-px h-5 w-5 rounded-br-2xl border-b-2 border-r-2 border-primary" />
+                <div className="relative h-[74%] w-[64%] rounded-3xl border border-dashed border-[#FAF6F0]/40">
+                  <div className="absolute -left-px -top-px h-5 w-5 rounded-tl-2xl border-l-2 border-t-2 border-[#D6B36A]" />
+                  <div className="absolute -right-px -top-px h-5 w-5 rounded-tr-2xl border-r-2 border-t-2 border-[#D6B36A]" />
+                  <div className="absolute -bottom-px -left-px h-5 w-5 rounded-bl-2xl border-b-2 border-l-2 border-[#D6B36A]" />
+                  <div className="absolute -bottom-px -right-px h-5 w-5 rounded-br-2xl border-b-2 border-r-2 border-[#D6B36A]" />
                 </div>
 
-                <span className="rounded-full bg-black/50 px-3 py-0.5 text-sm font-medium text-white/80 backdrop-blur-sm border border-white/15">
+                <span className="rounded-full bg-[#090A0D]/72 px-3 py-0.5 text-sm font-medium text-[#FAF6F0]/85 backdrop-blur-md border border-[#D6B36A]/30">
                   Keep shoes &amp; full outfit inside frame
                 </span>
               </div>
@@ -651,11 +645,11 @@ export const LiveCameraStylistModal: React.FC<Props> = ({
 
             {/* Self-Timer Countdown Overlay */}
             {countdown !== null && (
-              <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center bg-black/35 backdrop-blur-[2px]">
-                <span className="flex h-20 w-20 items-center justify-center rounded-full border-2 border-primary bg-black/70 font-display text-sm font-bold text-white shadow-xl">
+              <div className="pointer-events-none absolute inset-0 z-20 flex flex-col items-center justify-center bg-[#090A0D]/45 backdrop-blur-[2px]">
+                <span className="flex h-20 w-20 items-center justify-center rounded-full border-2 border-[#D6B36A] bg-[#090A0D]/80 font-display text-sm font-bold text-[#FAF6F0] shadow-xl">
                   {countdown}
                 </span>
-                <span className="mt-2 text-sm font-semibold uppercase tracking-widest text-white/90">
+                <span className="mt-2 text-sm font-semibold uppercase tracking-widest text-[#FAF6F0]/90">
                   Hold Pose...
                 </span>
               </div>
@@ -666,13 +660,13 @@ export const LiveCameraStylistModal: React.FC<Props> = ({
 
             {/* Requesting Permission State */}
             {status === 'requesting' && (
-              <div className="flex flex-col items-center justify-center gap-3 p-6 text-center text-white">
-                <span className="flex h-12 w-12 items-center justify-center rounded-2xl border border-white/15 bg-white/10">
-                  <RefreshCw size={22} className="animate-spin text-primary" />
+              <div className="flex flex-col items-center justify-center gap-3 p-6 text-center text-[#FAF6F0]">
+                <span className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[#D6B36A]/28 bg-white/10">
+                  <RefreshCw size={22} className="animate-spin text-[#D6B36A]" />
                 </span>
                 <div className="space-y-1">
                   <p className="text-sm font-semibold">Starting Live Camera...</p>
-                  <p className="text-sm text-white/80 max-w-xs">
+                  <p className="text-sm text-[#A8A39B] max-w-xs">
                     Please allow camera permission when prompted by your browser.
                   </p>
                 </div>
@@ -681,8 +675,8 @@ export const LiveCameraStylistModal: React.FC<Props> = ({
 
             {/* Permission / Camera Error State */}
             {status === 'error' && (
-              <div className="flex flex-col items-center justify-center gap-3.5 p-6 text-center text-white">
-                <span className="flex h-12 w-12 items-center justify-center rounded-2xl border border-amber-400/35 bg-amber-500/15 text-amber-300">
+              <div className="flex flex-col items-center justify-center gap-3.5 p-6 text-center text-[#FAF6F0]">
+                <span className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[#D6B36A]/30 bg-white/10 text-[#DFC07A]">
                   <AlertTriangle size={22} strokeWidth={1.75} />
                 </span>
                 <div className="space-y-1.5 max-w-xs">
@@ -695,13 +689,13 @@ export const LiveCameraStylistModal: React.FC<Props> = ({
                       ? 'Camera Busy'
                       : 'Camera Unavailable'}
                   </p>
-                  <p className="text-sm leading-relaxed text-white/80">{errorMessage}</p>
+                  <p className="text-sm leading-relaxed text-[#A8A39B]">{errorMessage}</p>
                 </div>
                 <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
                   <button
                     type="button"
                     onClick={() => startCamera(facingMode)}
-                    className="inline-flex items-center gap-1.5 rounded-full bg-gradient-brand px-4 py-2 text-sm font-semibold text-primary-foreground shadow-sm transition hover:opacity-92 cursor-pointer"
+                    className="atelier-cta-sheen inline-flex items-center gap-1.5 rounded-full bg-gradient-brand px-4 py-2 text-sm font-semibold text-primary-foreground shadow-sm transition hover:opacity-92 cursor-pointer"
                   >
                     <RefreshCw size={15} />
                     <span>Retry Camera</span>
@@ -709,7 +703,7 @@ export const LiveCameraStylistModal: React.FC<Props> = ({
                   <button
                     type="button"
                     onClick={() => uploadInputRef.current?.click()}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-white/25 bg-white/10 px-4 py-2 text-sm font-semibold text-white hover:bg-white/20 transition cursor-pointer"
+                    className="inline-flex items-center gap-1.5 rounded-full border border-[#D6B36A]/35 bg-white/10 px-4 py-2 text-sm font-semibold text-[#FAF6F0] hover:bg-white/20 transition cursor-pointer"
                   >
                     <Upload size={15} />
                     <span>Upload Photo from Gallery</span>
@@ -720,14 +714,14 @@ export const LiveCameraStylistModal: React.FC<Props> = ({
 
             {/* Captured Photo Preview State */}
             {status === 'preview' && capturedDataUrl && (
-              <div className="relative flex h-full w-full items-center justify-center bg-black">
+              <div className="relative flex h-full w-full items-center justify-center bg-[#090A0D]">
                 <img
                   src={capturedDataUrl}
                   alt="Captured full-outfit snapshot"
                   className="h-full w-full object-contain"
                 />
                 {captureDimensions && (
-                  <span className="absolute bottom-3 left-3 rounded-full border border-white/20 bg-black/65 px-2.5 py-0.5 text-sm font-semibold text-white/90 backdrop-blur-sm tabular-nums">
+                  <span className="absolute bottom-3 left-3 rounded-full border border-[#D6B36A]/30 bg-[#090A0D]/76 px-2.5 py-0.5 text-sm font-semibold text-[#FAF6F0] backdrop-blur-md tabular-nums">
                     {captureDimensions.w} × {captureDimensions.h}
                   </span>
                 )}
@@ -737,7 +731,7 @@ export const LiveCameraStylistModal: React.FC<Props> = ({
         </div>
 
         {/* Bottom Action Footer */}
-        <div className="border-t border-border bg-card/80 px-3.5 py-3 sm:px-6 sm:py-4 shrink-0">
+        <div className="atelier-modal-footer px-4 py-3 sm:px-5 shrink-0">
           {status === 'preview' && capturedDataUrl ? (
             <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-2.5">
               <div className="flex flex-wrap items-center gap-2">
@@ -796,7 +790,7 @@ export const LiveCameraStylistModal: React.FC<Props> = ({
                     onAnalyzePhoto(capturedDataUrl);
                     handleCloseModal();
                   }}
-                  className="inline-flex min-h-[44px] flex-1 sm:flex-none justify-center items-center gap-1.5 rounded-full bg-gradient-brand px-5 py-2 text-sm font-semibold text-[#F9FAFB] shadow-sm transition hover:opacity-92 cursor-pointer"
+                  className="atelier-cta-sheen inline-flex min-h-[44px] flex-1 sm:flex-none justify-center items-center gap-1.5 rounded-full bg-gradient-brand px-5 py-2 text-sm font-semibold text-primary-foreground shadow-sm transition hover:opacity-92 cursor-pointer"
                 >
                   <Sparkles size={16} strokeWidth={1.75} />
                   <span>{labels.analyze}</span>
@@ -804,18 +798,18 @@ export const LiveCameraStylistModal: React.FC<Props> = ({
               </div>
             </div>
           ) : (
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
-              <p className="text-sm text-muted-foreground">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs sm:text-sm text-muted-foreground min-w-0 flex-1">
                 {status === 'live'
                   ? 'Stand in good lighting so your outfit and colors are clear.'
                   : 'Use live camera or upload an existing outfit photo.'}
               </p>
 
-              <div className="flex items-center gap-2 sm:ml-auto">
+              <div className="flex flex-wrap items-center justify-end gap-2 ml-auto">
                 <button
                   type="button"
                   onClick={handleCloseModal}
-                  className="liquid-glass-pill inline-flex min-h-[44px] items-center rounded-full border border-border px-4 py-2 text-sm font-semibold text-foreground hover:border-primary/40 cursor-pointer"
+                  className="liquid-glass-pill inline-flex min-h-[40px] items-center rounded-full border border-border px-4 py-2 text-sm font-semibold text-foreground hover:border-primary/40 whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   Cancel
                 </button>
@@ -824,9 +818,9 @@ export const LiveCameraStylistModal: React.FC<Props> = ({
                   type="button"
                   onClick={handleCaptureClick}
                   disabled={status !== 'live'}
-                  className="inline-flex min-h-[44px] flex-1 sm:flex-none justify-center items-center gap-2 rounded-full bg-gradient-brand px-5 py-2 text-sm font-semibold text-[#F9FAFB] shadow-md transition hover:opacity-92 disabled:opacity-40 cursor-pointer"
+                  className="atelier-cta-sheen inline-flex min-h-[40px] justify-center items-center gap-1.5 rounded-full bg-gradient-brand px-4 py-2 text-sm font-semibold text-primary-foreground shadow-md transition hover:opacity-92 disabled:opacity-40 whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  <Sparkles size={16} strokeWidth={1.75} />
+                  <Sparkles size={15} strokeWidth={1.75} className="shrink-0" />
                   <span>{countdown !== null ? `Cancel Timer (${countdown}s)` : labels.capture}</span>
                 </button>
               </div>

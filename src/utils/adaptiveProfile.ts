@@ -134,6 +134,7 @@ export function detectPromptLanguage(
 export interface ExtractedProfileUpdates {
   gender?: 'men' | 'women' | 'unisex';
   ageGroup?: Exclude<AgeGroup, 'auto'>;
+  exactAge?: string;
   skinTone?: Exclude<SkinToneId, 'auto'>;
   skinType?: string;
   budgetTier?: Exclude<BudgetTierId, 'auto'>;
@@ -167,13 +168,17 @@ export function extractProfileUpdatesFromPrompt(prompt: string): ExtractedProfil
     updates.gender = 'men';
   }
 
-  // 2. Age Group (matches "13 age", "age 13", "13 saal", "19 year old", "umr 13", "13 yrs", etc.)
+  // 2. Age Group & Exact Age (matches "13 age", "age 13", "13 saal", "19 year old", "20 ka hun", "umr 13", "13 yrs", etc.)
   const explicitAgeMatch =
     clean.match(/\b(\d{1,2})\s*(?:age|yrs?|years?|yr|saal|sal|umr|umar|yo)\b/i) ||
     clean.match(/\b(\d{1,2})\s*(?:year|yr|saal)[-\s]*old\b/i) ||
-    clean.match(/\b(?:age|umar|umr|i'm|im|i\s+am|meri\s+umar|meri\s+umr)\s*[:\-]?\s*(\d{1,2})\b/i);
+    clean.match(/\b(\d{1,2})\s*(?:ka|ki)\s*(?:hun|hoon|hu|hai)\b/i) ||
+    clean.match(/\b(?:age|umar|umr|i'm|im|i\s+am|meri\s+umar|meri\s+umr|meri\s+age|age\s+is)\s*[:\-]?\s*(\d{1,2})\b/i);
   if (explicitAgeMatch && explicitAgeMatch[1]) {
     const yrs = parseInt(explicitAgeMatch[1], 10);
+    if (yrs >= 5 && yrs <= 99) {
+      updates.exactAge = `${yrs} yrs`;
+    }
     if (yrs >= 10 && yrs <= 17) updates.ageGroup = 'teen';
     else if (yrs >= 18 && yrs <= 24) updates.ageGroup = 'uni';
     else if (yrs >= 25 && yrs <= 39) updates.ageGroup = 'pro';
@@ -289,13 +294,10 @@ export function extractProfileUpdatesFromPrompt(prompt: string): ExtractedProfil
     updates.budgetTier = 'under_5k';
   }
 
-  // 5. Occasion & Style Preference
+  // 5. Occasion & Style Preference (NEVER invent style preference from occasion alone)
   if (/\b(walima|valima|barat|baraat|mehndi|nikkah|nikah|shadi|shaadi|wedding|dholki|mayun|engagement)\b/i.test(clean)) {
     updates.occasion = 'Wedding';
     updates.season = 'festive';
-    if (!/\b(modern|fusion|casual|formal)\b/i.test(clean)) {
-      updates.styleSelection = 'traditional';
-    }
   } else if (/\b(eid|jummah|festive)\b/i.test(clean)) {
     updates.occasion = 'Festive';
     updates.season = 'festive';
@@ -303,19 +305,17 @@ export function extractProfileUpdatesFromPrompt(prompt: string): ExtractedProfil
     updates.occasion = 'Party';
   } else if (/\b(office|corporate|interview|meeting|formal|executive|suiting)\b/i.test(clean)) {
     updates.occasion = 'Formal';
-    updates.styleSelection = 'luxury';
   } else if (/\b(casual|everyday|daily|rozana|uni|university|college|campus|minimal|simple\s*look)\b/i.test(clean)) {
     updates.occasion = 'Casual';
-    updates.styleSelection = 'minimalist';
   }
 
-  if (/\b(traditional\s*eastern|traditional|eastern|desi|riwayati|heritage|classic\s*pakistani|ethnic|shalwar\s*kameez)\b/i.test(clean)) {
+  if (/\b(traditional\s*eastern|traditional|eastern|desi|riwayati|heritage|classic\s*pakistani|ethnic)\b/i.test(clean)) {
     updates.styleSelection = 'traditional';
   } else if (/\b(fusion\s*\/?\s*modern|fusion|modern|indo[\s-]*western|contemporary|smart\s*casual|trendy)\b/i.test(clean)) {
     updates.styleSelection = 'fusion';
-  } else if (/\b(formal\s*\/?\s*executive|executive|corporate|black\s*tie|luxury|regal|royal\s*couture|tuxedo|suiting|formal)\b/i.test(clean)) {
+  } else if (/\b(formal\s*\/?\s*executive|executive|luxury|regal|royal\s*couture|tuxedo)\b/i.test(clean)) {
     updates.styleSelection = 'luxury';
-  } else if (/\b(casual\s*daily|daily\s*casual|casual|everyday|daily\s*wear|simple\s*look|minimalist|minimal)\b/i.test(clean)) {
+  } else if (/\b(casual\s*daily|daily\s*casual|minimalist|minimal|simple\s*look)\b/i.test(clean)) {
     updates.styleSelection = 'minimalist';
   }
 

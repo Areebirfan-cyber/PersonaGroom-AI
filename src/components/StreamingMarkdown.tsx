@@ -146,7 +146,7 @@ export const StreamingMarkdown: React.FC<StreamingMarkdownProps> = ({
       continue;
     }
 
-    const headingMatch = trimmed.match(/^(#{1,3})\s+(.+)$/);
+    const headingMatch = trimmed.match(/^(#{1,4})\s+(.+)$/);
     if (headingMatch) {
       flushList(false);
       const level = headingMatch[1].length;
@@ -166,7 +166,7 @@ export const StreamingMarkdown: React.FC<StreamingMarkdownProps> = ({
       continue;
     }
 
-    const bulletMatch = trimmed.match(/^[-*•]\s+(.+)$/);
+    const bulletMatch = trimmed.match(/^(?:[-*]\s+|•\s*)(.+)$/);
     if (bulletMatch) {
       if (listType === 'ol') flushList(false);
       listType = 'ul';

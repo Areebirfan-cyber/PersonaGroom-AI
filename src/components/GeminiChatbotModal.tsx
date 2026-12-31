@@ -256,19 +256,19 @@ export const GeminiChatbotModal: React.FC<Props> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 backdrop-blur-md animate-in fade-in duration-200">
-      <div className="relative flex h-[90vh] w-full max-w-2xl flex-col rounded-2xl border border-purple-500/30 bg-slate-900 text-white shadow-2xl overflow-hidden">
+    <div className="atelier-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 animate-in fade-in duration-200">
+      <div className="liquid-glass-card atelier-modal-enter relative flex h-[90vh] w-full max-w-2xl flex-col rounded-[26px] border border-border text-foreground shadow-2xl overflow-hidden">
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-800 bg-slate-950/80 px-5 py-3.5">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-purple-600/30 border border-purple-500/40 text-purple-300">
-              <Bot size={18} />
+        <div className="atelier-modal-header flex items-center justify-between px-4 sm:px-5 py-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-primary/12 border border-primary/30 text-primary">
+              <Bot size={16} />
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="font-display text-sm font-bold text-white">Trends &amp; Vision Stylist</h3>
-              </div>
-              <p className="text-sm text-slate-400">
+            <div className="min-w-0">
+              <h3 className="font-display text-lg sm:text-xl font-bold leading-tight text-foreground truncate">
+                Trends &amp; Vision Stylist
+              </h3>
+              <p className="text-xs text-muted-foreground truncate">
                 Live Couture Intelligence, Search, Google Maps &amp; Up to 4 Photo Uploads
               </p>
             </div>
@@ -276,73 +276,73 @@ export const GeminiChatbotModal: React.FC<Props> = ({
 
           <button
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white transition cursor-pointer"
+            className="liquid-glass-pill rounded-xl border p-1.5 text-muted-foreground hover:text-foreground transition cursor-pointer shrink-0"
           >
-            <X size={18} />
+            <X size={16} />
           </button>
         </div>
 
         {/* Role Switcher Toolbar */}
-        <div className="flex items-center gap-1.5 border-b border-slate-800 bg-slate-950/40 px-5 py-2 overflow-x-auto">
-          <span className="text-sm font-bold uppercase tracking-wider text-slate-400 shrink-0 mr-1">
+        <div className="flex items-center gap-1.5 border-b border-border/70 bg-secondary/40 px-4 py-2 overflow-x-auto no-scrollbar">
+          <span className="text-[11px] font-semibold text-muted-foreground shrink-0 mr-1">
             Stylist Role:
           </span>
 
           <button
             onClick={() => setRole('trends')}
-            className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-sm font-medium transition cursor-pointer shrink-0 ${
+            className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer shrink-0 border ${
               role === 'trends'
-                ? 'bg-purple-600 text-white border border-purple-400 shadow-sm'
-                : 'bg-slate-800/80 text-slate-300 hover:bg-slate-700'
+                ? 'bg-gradient-brand text-primary-foreground border-transparent shadow-sm'
+                : 'liquid-glass-subcard border-border text-foreground hover:border-primary/45'
             }`}
           >
-            <Search size={12} className="text-amber-400" />
+            <Search size={12} />
             <span>Latest Styles (Google Search)</span>
           </button>
 
           <button
             onClick={() => setRole('places')}
-            className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-sm font-medium transition cursor-pointer shrink-0 ${
+            className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer shrink-0 border ${
               role === 'places'
-                ? 'bg-purple-600 text-white border border-purple-400 shadow-sm'
-                : 'bg-slate-800/80 text-slate-300 hover:bg-slate-700'
+                ? 'bg-gradient-brand text-primary-foreground border-transparent shadow-sm'
+                : 'liquid-glass-subcard border-border text-foreground hover:border-primary/45'
             }`}
           >
-            <MapPin size={12} className="text-emerald-400" />
+            <MapPin size={12} />
             <span>Shops &amp; Tailors (Google Maps)</span>
           </button>
 
           <button
             onClick={() => setRole('architect')}
-            className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-sm font-medium transition cursor-pointer shrink-0 ${
+            className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer shrink-0 border ${
               role === 'architect'
-                ? 'bg-purple-600 text-white border border-purple-400 shadow-sm'
-                : 'bg-slate-800/80 text-slate-300 hover:bg-slate-700'
+                ? 'bg-gradient-brand text-primary-foreground border-transparent shadow-sm'
+                : 'liquid-glass-subcard border-border text-foreground hover:border-primary/45'
             }`}
           >
-            <Crown size={12} className="text-yellow-400" />
+            <Crown size={12} />
             <span>Outfit &amp; Tailor Helper</span>
           </button>
 
           <button
             onClick={() => setRole('speed')}
-            className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-sm font-medium transition cursor-pointer shrink-0 ${
+            className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer shrink-0 border ${
               role === 'speed'
-                ? 'bg-purple-600 text-white border border-purple-400 shadow-sm'
-                : 'bg-slate-800/80 text-slate-300 hover:bg-slate-700'
+                ? 'bg-gradient-brand text-primary-foreground border-transparent shadow-sm'
+                : 'liquid-glass-subcard border-border text-foreground hover:border-primary/45'
             }`}
           >
-            <Zap size={12} className="text-cyan-400" />
+            <Zap size={12} />
             <span>Quick Answers</span>
           </button>
         </div>
 
         {/* Scrollable Message Thread (capped to latest 40 messages in DOM) */}
-        <div className="flex-1 overflow-y-auto p-4 space-y-4">
+        <div className="flex-1 overflow-y-auto p-4 space-y-3.5">
           {messages.length === 0 && !loading && (
-            <div className="flex h-full flex-col items-center justify-center text-center px-6 py-10 text-sm text-slate-400 space-y-1.5">
-              <p className="font-semibold text-slate-200">Trends &amp; Vision Stylist Ready</p>
-              <p>Ask about current trends, local Pakistani markets, tailoring details, or attach 1–4 photos.</p>
+            <div className="flex h-full flex-col items-center justify-center text-center px-6 py-10 text-sm text-muted-foreground space-y-1.5">
+              <p className="font-display text-lg font-bold text-foreground">Trends &amp; Vision Stylist Ready</p>
+              <p className="max-w-md text-xs sm:text-sm">Ask about current trends, local Pakistani markets, tailoring details, or attach 1–4 photos.</p>
             </div>
           )}
 
@@ -352,19 +352,19 @@ export const GeminiChatbotModal: React.FC<Props> = ({
               className={`flex flex-col ${m.role === 'user' ? 'items-end' : 'items-start'}`}
             >
               <div
-                className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm shadow-md ${
+                className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm shadow-sm ${
                   m.role === 'user'
-                    ? 'rounded-br-xs bg-gradient-to-r from-purple-600 to-pink-600 text-white'
-                    : 'rounded-bl-xs border border-slate-700/80 bg-slate-800/90 text-slate-100'
+                    ? 'liquid-glass-bubble-user rounded-br-sm border border-primary/35 text-primary-foreground'
+                    : 'liquid-glass-subcard rounded-bl-sm border border-border text-foreground'
                 }`}
               >
                 {m.role === 'assistant' && (
-                  <div className="flex flex-wrap items-center gap-2 mb-1.5 border-b border-slate-700/60 pb-1">
-                    <Sparkles size={12} className="text-purple-400" />
-                    <span className="text-sm font-semibold text-purple-300">
+                  <div className="flex flex-wrap items-center gap-2 mb-1.5 border-b border-border/60 pb-1">
+                    <Sparkles size={12} className="text-primary" />
+                    <span className="text-xs font-semibold text-primary">
                       PersonaGroom Trends Stylist
                     </span>
-                    <span className="text-sm text-slate-400 ml-auto">{m.timestamp}</span>
+                    <span className="text-xs text-muted-foreground ml-auto tabular-nums">{m.timestamp}</span>
                   </div>
                 )}
 
@@ -375,7 +375,7 @@ export const GeminiChatbotModal: React.FC<Props> = ({
                         key={idx}
                         src={src}
                         alt={`Attachment ${idx + 1}`}
-                        className="max-h-40 w-full rounded-lg object-cover border border-white/20"
+                        className="max-h-40 w-full rounded-lg object-cover border border-border/70"
                       />
                     ))}
                   </div>
@@ -386,22 +386,22 @@ export const GeminiChatbotModal: React.FC<Props> = ({
                     text={stripAgentStateTags(m.text)}
                     isRtl={/[\u0600-\u06FF]/.test(m.text)}
                     isStreaming={Boolean(m.isStreaming)}
-                    className="text-slate-100"
+                    className="text-foreground"
                   />
                 ) : (
                   <p className="whitespace-pre-wrap leading-relaxed">{stripAgentStateTags(m.text)}</p>
                 )}
 
                 {m.disclaimer && (
-                  <p className="mt-2 rounded-lg border border-amber-500/30 bg-amber-950/30 px-2.5 py-1.5 text-sm text-amber-200 leading-relaxed">
+                  <p className="mt-2 rounded-lg border border-border bg-secondary/55 px-2.5 py-1.5 text-xs text-foreground/85 leading-relaxed">
                     {m.disclaimer}
                   </p>
                 )}
 
                 {/* Google Search Grounding Sources */}
                 {m.groundingSources && m.groundingSources.length > 0 && (
-                  <div className="mt-3 pt-2.5 border-t border-slate-700/70">
-                    <div className="flex items-center gap-1 text-sm font-semibold text-amber-300 mb-1.5">
+                  <div className="mt-3 pt-2.5 border-t border-border/60">
+                    <div className="flex items-center gap-1 text-xs font-semibold text-primary mb-1.5">
                       <Search size={11} />
                       <span>Google Search Live Sources:</span>
                     </div>
@@ -412,7 +412,7 @@ export const GeminiChatbotModal: React.FC<Props> = ({
                           href={src.url}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="flex items-center gap-1 rounded-md bg-slate-900/90 border border-slate-700 px-2 py-0.5 text-sm text-slate-300 hover:text-white hover:border-amber-400/50 transition"
+                          className="flex items-center gap-1 rounded-md liquid-glass-pill border border-border px-2 py-0.5 text-xs text-foreground hover:border-primary/50 transition"
                         >
                           <span className="truncate max-w-[160px]">{src.title}</span>
                           <ExternalLink size={9} className="opacity-70" />
@@ -424,8 +424,8 @@ export const GeminiChatbotModal: React.FC<Props> = ({
 
                 {/* Google Maps Grounded Place Links */}
                 {m.mapsSources && m.mapsSources.length > 0 && (
-                  <div className="mt-3 pt-2.5 border-t border-slate-700/70">
-                    <div className="flex items-center gap-1 text-sm font-semibold text-emerald-300 mb-1.5">
+                  <div className="mt-3 pt-2.5 border-t border-border/60">
+                    <div className="flex items-center gap-1 text-xs font-semibold text-primary mb-1.5">
                       <MapPin size={11} />
                       <span>Verified Locations on Google Maps:</span>
                     </div>
@@ -437,9 +437,9 @@ export const GeminiChatbotModal: React.FC<Props> = ({
                           target="_blank"
                           rel="noopener noreferrer"
                           title={mp.snippet || mp.title}
-                          className="flex items-center gap-1 rounded-md bg-slate-900/90 border border-emerald-500/40 px-2 py-0.5 text-sm text-emerald-200 hover:text-white hover:border-emerald-400 transition"
+                          className="liquid-glass-pill flex items-center gap-1 rounded-md border border-border px-2 py-0.5 text-xs text-foreground hover:border-primary/50 hover:text-primary transition"
                         >
-                          <MapPin size={9} className="text-emerald-400 shrink-0" />
+                          <MapPin size={9} className="shrink-0 text-primary" />
                           <span className="truncate max-w-[180px]">{mp.title}</span>
                           <ExternalLink size={9} className="opacity-70" />
                         </a>
@@ -450,14 +450,14 @@ export const GeminiChatbotModal: React.FC<Props> = ({
               </div>
 
               {m.role === 'user' && (
-                <span className="text-sm text-slate-500 mt-1 mr-1">{m.timestamp}</span>
+                <span className="text-xs text-muted-foreground mt-1 mr-1 tabular-nums">{m.timestamp}</span>
               )}
             </div>
           ))}
 
           {loading && (
-            <div className="flex items-center gap-2 rounded-xl bg-slate-800/70 border border-slate-700 p-3 max-w-[70%] text-slate-300 text-sm">
-              <RefreshCw size={13} className="animate-spin text-purple-400" />
+            <div className="liquid-glass-subcard flex items-center gap-2 rounded-xl border border-border px-3.5 py-2.5 max-w-[70%] text-muted-foreground text-sm">
+              <RefreshCw size={13} className="animate-spin text-primary" />
               <span>Crafting your look...</span>
             </div>
           )}
@@ -466,11 +466,11 @@ export const GeminiChatbotModal: React.FC<Props> = ({
         </div>
 
         {/* Input Bar with Multi-Image Support */}
-        <form onSubmit={handleSend} className="border-t border-slate-800 bg-slate-950/90 p-3 space-y-2">
+        <form onSubmit={handleSend} className="atelier-modal-footer p-3 space-y-2">
           {uploadError && (
-            <div className="flex items-center justify-between rounded-lg border border-rose-500/40 bg-rose-950/40 px-3 py-1.5 text-sm text-rose-200">
+            <div className="liquid-glass-subcard flex items-center justify-between rounded-lg border border-foreground/25 bg-foreground/[0.06] px-3 py-1.5 text-sm text-foreground">
               <span>{uploadError}</span>
-              <button type="button" onClick={() => setUploadError(null)} className="ml-2 text-rose-300 hover:text-white">
+              <button type="button" onClick={() => setUploadError(null)} className="ml-2 hover:opacity-75">
                 <X size={12} />
               </button>
             </div>
@@ -479,7 +479,7 @@ export const GeminiChatbotModal: React.FC<Props> = ({
           {attachedImages.length > 0 && (
             <div className="flex flex-wrap items-center gap-2">
               {attachedImages.map((img, idx) => (
-                <div key={img.id} className="group relative rounded-lg border border-slate-700 bg-slate-900 p-0.5">
+                <div key={img.id} className="group relative rounded-lg border border-border bg-secondary/60 p-0.5">
                   <img src={img.dataUrl} alt={img.name || `Upload ${idx + 1}`} className="h-14 w-14 rounded-md object-cover" />
                   <button
                     type="button"
@@ -488,7 +488,7 @@ export const GeminiChatbotModal: React.FC<Props> = ({
                       replaceInputRef.current?.click();
                     }}
                     title="Replace photo"
-                    className="absolute -bottom-1 -left-1 rounded-full bg-slate-800 border border-slate-600 p-1 text-slate-200 hover:text-white shadow"
+                    className="absolute -bottom-1 -left-1 rounded-full bg-secondary border border-border p-1 text-foreground hover:text-primary shadow"
                   >
                     <RotateCcw size={10} />
                   </button>
@@ -496,13 +496,13 @@ export const GeminiChatbotModal: React.FC<Props> = ({
                     type="button"
                     onClick={() => setAttachedImages((prev) => prev.filter((item) => item.id !== img.id))}
                     title="Remove photo"
-                    className="absolute -right-1 -top-1 rounded-full bg-rose-600 p-0.5 text-white hover:bg-rose-500 shadow"
+                    className="absolute -right-1 -top-1 rounded-full bg-foreground p-0.5 text-background hover:opacity-80 shadow cursor-pointer"
                   >
                     <X size={10} />
                   </button>
                 </div>
               ))}
-              <span className="text-sm text-slate-400">
+              <span className="text-xs text-muted-foreground tabular-nums">
                 {attachedImages.length}/{MAX_CHAT_IMAGES} photos
               </span>
             </div>
@@ -530,13 +530,13 @@ export const GeminiChatbotModal: React.FC<Props> = ({
             }}
           />
 
-          <div className="flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-3 py-1.5 focus-within:border-purple-500 transition">
+          <div className="liquid-glass-input flex items-center gap-2 rounded-2xl border px-3 py-1.5 focus-within:border-primary/60 transition">
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
               disabled={attachedImages.length >= MAX_CHAT_IMAGES}
               title={`Attach up to ${MAX_CHAT_IMAGES} outfit/fabric photos (JPG, PNG, WEBP)`}
-              className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-purple-300 disabled:opacity-40 transition cursor-pointer"
+              className="rounded-lg p-1.5 text-muted-foreground hover:bg-secondary/70 hover:text-primary disabled:opacity-40 transition cursor-pointer"
             >
               <Paperclip size={16} />
             </button>
@@ -554,12 +554,12 @@ export const GeminiChatbotModal: React.FC<Props> = ({
                   ? 'Ask about simple cuts, cloth choices, or matching colors...'
                   : 'Ask any quick clothing or grooming question...'
               }
-              className="flex-1 bg-transparent text-sm text-white placeholder:text-slate-500 outline-none"
+              className="flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground outline-none"
             />
             <button
               type="submit"
               disabled={loading || (!input.trim() && attachedImages.length === 0)}
-              className="flex items-center justify-center rounded-lg bg-purple-600 p-2 text-white hover:bg-purple-500 disabled:opacity-40 transition cursor-pointer"
+              className="atelier-cta-sheen flex items-center justify-center rounded-xl bg-gradient-brand p-2 text-primary-foreground shadow-sm hover:opacity-92 disabled:opacity-40 transition cursor-pointer"
             >
               <Send size={15} />
             </button>

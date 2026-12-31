@@ -28,6 +28,7 @@ import {
 
 export interface TryOnOutfitPrefill {
   imageUrl?: string | null;
+  personImageUrl?: string | null;
   description?: string;
   title?: string;
   advice?: Partial<StylingAdvice>;
@@ -54,6 +55,7 @@ interface CopyPack {
   outfitPhotoHint: string;
   uploadOutfitBtn: string;
   outfitDescLabel: string;
+  outfitDescHint: string;
   outfitDescPlaceholder: string;
   quickPresetsLabel: string;
   fitLabel: string;
@@ -93,8 +95,9 @@ function getTryOnCopy(language: Language): CopyPack {
       outfitPhotoLabel: '2. لباس کی تصویر (اختیاری)',
       outfitPhotoHint: 'اگر کسی خاص لباس کی تصویر ہے تو یہاں لگائیں',
       uploadOutfitBtn: 'لباس کی تصویر لگائیں',
-      outfitDescLabel: '3. لباس کی تفصیل لکھیں',
-      outfitDescPlaceholder: 'مثال: سیاہ شلوار قمیض اور میرون واسکٹ، یا ایمرلڈ سلک انارکلی...',
+      outfitDescLabel: '3. یا لباس لکھ دیں (اختیاری)',
+      outfitDescHint: 'تصویر نہیں ہے تو رنگ اور کپڑا لکھ دیں۔',
+      outfitDescPlaceholder: 'مثال: سیاہ شلوار قمیض اور میرون واسکٹ',
       quickPresetsLabel: 'تیز انتخاب:',
       fitLabel: 'فٹنگ کا انداز',
       fits: {
@@ -135,15 +138,16 @@ function getTryOnCopy(language: Language): CopyPack {
       isRtl: false,
       title: 'Photo Try-On Studio',
       subtitle: 'Apni photo upload karein aur seconds mein outfit try-on dekhein',
-      personLabel: '1. Aap Ki Photo (Zaroori)',
-      personHint: 'Saaf front-facing photo lagayein (instant compression)',
-      uploadPersonBtn: 'Apni Photo Upload Karein',
-      changePhoto: 'Photo Badlein',
-      outfitPhotoLabel: '2. Outfit Ki Photo (Optional)',
-      outfitPhotoHint: 'Agar kisi dress ki tasveer hai toh yahan upload karein',
+      personLabel: '1. Apni Photo Lagayein *',
+      personHint: 'Saaf, seedhi photo upload karein.',
+      uploadPersonBtn: 'Photo Upload Karein',
+      changePhoto: 'Badlein',
+      outfitPhotoLabel: '2. Kapron Ki Photo (Optional)',
+      outfitPhotoHint: 'Agar dress ki tasveer hai to lagayein.',
       uploadOutfitBtn: 'Outfit Photo Lagayein',
-      outfitDescLabel: '3. Outfit Ki Tafseel Likhein',
-      outfitDescPlaceholder: 'Maslan: Black Shalwar Kameez with Maroon Waistcoat...',
+      outfitDescLabel: '3. Ya Outfit Likh Dein (Optional)',
+      outfitDescHint: 'Photo nahi hai to color aur kapra likh dein.',
+      outfitDescPlaceholder: 'Maslan: Black shalwar kameez, maroon waistcoat',
       quickPresetsLabel: 'Quick Ideas:',
       fitLabel: 'Fitting Ka Style',
       fits: {
@@ -169,7 +173,7 @@ function getTryOnCopy(language: Language): CopyPack {
       missingOutfitErr: 'Meherbani karke outfit ki photo lagayein ya description likhein.',
       readyImageBadge: 'Try-On Tayyar',
       readyPreviewBadge: 'Instant Fit & Style Preview',
-      compressedLabel: 'Fast Ready',
+      compressedLabel: 'Tayyar',
       presets: [
         'Black Shalwar Kameez with Maroon Waistcoat',
         'Emerald Silk Anarkali with Gold Dupatta',
@@ -183,15 +187,16 @@ function getTryOnCopy(language: Language): CopyPack {
     isRtl: false,
     title: 'Photo Try-On Studio',
     subtitle: 'Upload your photo and preview Pakistani outfits directly in seconds',
-    personLabel: '1. Your Photo (Required)',
-    personHint: 'Clear front or half-body portrait (auto-compressed under 1s)',
-    uploadPersonBtn: 'Upload Your Photo',
-    changePhoto: 'Change Photo',
+    personLabel: '1. Upload Your Photo *',
+    personHint: 'Add a clear front-facing photo.',
+    uploadPersonBtn: 'Upload Photo',
+    changePhoto: 'Change',
     outfitPhotoLabel: '2. Outfit Photo (Optional)',
-    outfitPhotoHint: 'Attach a garment photo or rely on text description below',
+    outfitPhotoHint: 'Add a photo of the outfit if you have one.',
     uploadOutfitBtn: 'Upload Outfit Photo',
-    outfitDescLabel: '3. Outfit Description',
-    outfitDescPlaceholder: 'e.g., Black Shalwar Kameez with Maroon Waistcoat',
+    outfitDescLabel: '3. Or Describe the Outfit (Optional)',
+    outfitDescHint: 'No photo? Write the color and outfit style.',
+    outfitDescPlaceholder: 'e.g., White shirt with blue jeans',
     quickPresetsLabel: 'Quick Presets:',
     fitLabel: 'Tailoring Fit',
     fits: {
@@ -217,7 +222,7 @@ function getTryOnCopy(language: Language): CopyPack {
     missingOutfitErr: 'Please upload an outfit photo or enter an outfit description.',
     readyImageBadge: 'Try-On Ready',
     readyPreviewBadge: 'Instant Fit & Styling Preview',
-    compressedLabel: 'Fast Ready',
+    compressedLabel: 'Ready',
     presets: [
       'Black Shalwar Kameez with Maroon Waistcoat',
       'Emerald Silk Anarkali with Gold Dupatta',
@@ -255,6 +260,7 @@ export const UnifiedTryOnModal: React.FC<Props> = ({
   const personInputRef = useRef<HTMLInputElement | null>(null);
   const outfitInputRef = useRef<HTMLInputElement | null>(null);
   const appliedNonceRef = useRef<number | undefined>(undefined);
+  const [loadingStatus, setLoadingStatus] = useState<string>('');
 
   // Sync prefill from chat card / latest look whenever opened with a new nonce
   useEffect(() => {
@@ -271,6 +277,15 @@ export const UnifiedTryOnModal: React.FC<Props> = ({
       setOutfitPhoto({
         dataUrl: prefillOutfit.imageUrl,
         meta: prefillOutfit.title || 'Outfit reference',
+      });
+    }
+    if (
+      prefillOutfit.personImageUrl &&
+      prefillOutfit.personImageUrl.startsWith('data:image/')
+    ) {
+      setPersonPhoto({
+        dataUrl: prefillOutfit.personImageUrl,
+        meta: 'From Face & Skin Twin',
       });
     }
     setResult(null);
@@ -327,18 +342,24 @@ export const UnifiedTryOnModal: React.FC<Props> = ({
     }
 
     setErrorMsg(null);
+    setLoadingStatus('');
     setIsGenerating(true);
     triggerHaptic('light');
 
     try {
-      const tryOnRes = await generateVirtualTryOn({
-        personImage: personPhoto.dataUrl,
-        outfitImage: outfitPhoto?.dataUrl || undefined,
-        outfitDescription: outfitDescription.trim() || undefined,
-        fit: selectedFit,
-        language,
-        gender: gender && gender !== 'auto' ? gender : 'auto',
-      });
+      const tryOnRes = await generateVirtualTryOn(
+        {
+          personImage: personPhoto.dataUrl,
+          outfitImage: outfitPhoto?.dataUrl || undefined,
+          outfitDescription: outfitDescription.trim() || undefined,
+          fit: selectedFit,
+          language,
+          gender: gender && gender !== 'auto' ? gender : 'auto',
+        },
+        {
+          onProgress: (status) => setLoadingStatus(status),
+        }
+      );
       setResult(tryOnRes);
       setPreviewTab('after');
       triggerHaptic('outfitReady');
@@ -347,6 +368,7 @@ export const UnifiedTryOnModal: React.FC<Props> = ({
       triggerHaptic('error');
     } finally {
       setIsGenerating(false);
+      setLoadingStatus('');
     }
   };
 
@@ -363,8 +385,8 @@ export const UnifiedTryOnModal: React.FC<Props> = ({
 
   const renderStylingPreviewCard = (preview: TryOnStylingPreview) => (
     <div className="space-y-3.5 text-sm">
-      <div className="rounded-2xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 flex items-start gap-2.5">
-        <Sparkles size={16} className="text-amber-500 shrink-0 mt-0.5" />
+      <div className="liquid-glass-subcard rounded-2xl border border-border px-3.5 py-2.5 flex items-start gap-2.5">
+        <Sparkles size={16} className="text-primary shrink-0 mt-0.5" />
         <div className="space-y-0.5 min-w-0">
           <p className="font-bold text-foreground">{preview.headline}</p>
           <p className="text-xs text-muted-foreground leading-relaxed">{preview.fallbackNotice}</p>
@@ -390,7 +412,7 @@ export const UnifiedTryOnModal: React.FC<Props> = ({
             )}
 
             {preview.colorBreakdown && preview.colorBreakdown.length > 0 && (
-              <div className="rounded-2xl border border-border/75 bg-card/75 p-3 space-y-2">
+              <div className="liquid-glass-subcard rounded-2xl border border-border/75 p-3 space-y-2">
                 <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-primary">
                   <Palette size={13} />
                   <span>{copy.colorPaletteTitle}</span>
@@ -402,7 +424,7 @@ export const UnifiedTryOnModal: React.FC<Props> = ({
                       className="inline-flex items-center gap-2 rounded-xl border border-border/75 bg-secondary/50 px-2.5 py-1.5"
                     >
                       <span
-                        className="h-4 w-4 rounded-full border border-white/40 shrink-0"
+                        className="h-4 w-4 rounded-full border border-border/75 shrink-0"
                         style={{ backgroundColor: c.hex }}
                       />
                       <span className="text-xs font-semibold text-foreground">{c.name}</span>
@@ -417,7 +439,7 @@ export const UnifiedTryOnModal: React.FC<Props> = ({
       )}
 
       {preview.fitVerdict && (
-        <div className="rounded-2xl border border-border/75 bg-card/75 p-3.5 space-y-1">
+        <div className="liquid-glass-subcard rounded-2xl border border-border/75 p-3.5 space-y-1">
           <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-primary">
             <Scissors size={13} />
             <span>{copy.fitVerdictTitle}</span>
@@ -427,7 +449,7 @@ export const UnifiedTryOnModal: React.FC<Props> = ({
       )}
 
       {preview.fabricBreakdown && (
-        <div className="rounded-2xl border border-border/75 bg-card/75 p-3.5 space-y-1">
+        <div className="liquid-glass-subcard rounded-2xl border border-border/75 p-3.5 space-y-1">
           <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-primary">
             <Shirt size={13} />
             <span>{copy.fabricTitle}</span>
@@ -437,7 +459,7 @@ export const UnifiedTryOnModal: React.FC<Props> = ({
       )}
 
       {preview.stylingNotes && preview.stylingNotes.length > 0 && (
-        <div className="rounded-2xl border border-border/75 bg-card/75 p-3.5 space-y-1.5">
+        <div className="liquid-glass-subcard rounded-2xl border border-border/75 p-3.5 space-y-1.5">
           <p className="text-xs font-bold uppercase tracking-wider text-primary">
             {copy.stylingNotesTitle}
           </p>
@@ -467,29 +489,29 @@ export const UnifiedTryOnModal: React.FC<Props> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-2 sm:p-4 backdrop-blur-md"
+      className="atelier-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-label={copy.title}
     >
       <div
-        className={`liquid-glass-card relative flex w-full max-w-5xl max-h-[94dvh] flex-col overflow-hidden rounded-3xl border border-border/80 bg-popover/95 text-foreground shadow-2xl ${
+        className={`liquid-glass-card atelier-modal-enter relative flex w-full max-w-5xl max-h-[94dvh] flex-col overflow-hidden rounded-[26px] border border-border text-foreground shadow-2xl ${
           copy.isRtl ? 'font-urdu text-right' : ''
         }`}
         dir={copy.isRtl ? 'rtl' : 'ltr'}
       >
         {/* Top Studio Header */}
-        <div className="border-b border-border/70 px-4 py-3.5 sm:px-6 bg-card/75 backdrop-blur-xl shrink-0">
+        <div className="atelier-modal-header px-4 py-3 sm:px-5 shrink-0">
           <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-primary/35 bg-primary/15 text-primary">
-                <Shirt size={19} strokeWidth={1.8} />
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-primary/35 bg-primary/12 text-primary">
+                <Shirt size={16} strokeWidth={1.8} />
               </div>
               <div className="min-w-0">
-                <h2 className="font-display text-sm sm:text-base font-bold tracking-tight truncate">
+                <h2 className="font-display text-lg sm:text-xl font-bold tracking-tight truncate">
                   {copy.title}
                 </h2>
-                <p className="text-xs sm:text-sm text-muted-foreground truncate">
+                <p className="text-xs text-muted-foreground truncate">
                   {copy.subtitle}
                 </p>
               </div>
@@ -525,40 +547,37 @@ export const UnifiedTryOnModal: React.FC<Props> = ({
         {/* Main 2-Column Interactive Workspace */}
         <div className="flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-12">
           {/* LEFT COLUMN: Fast Uploads & Outfit Controls */}
-          <div className="lg:col-span-5 border-b lg:border-b-0 lg:border-r border-border/70 p-4 sm:p-5 space-y-4 bg-card/45">
+          <div className="lg:col-span-5 border-b lg:border-b-0 lg:border-r border-border/60 p-3.5 sm:p-4 space-y-3 bg-secondary/20 backdrop-blur-md">
             {/* 1. User Photo Upload */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs sm:text-sm font-bold text-foreground">{copy.personLabel}</span>
-                {personPhoto && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 border border-emerald-500/35 px-2 py-0.5 text-[11px] font-semibold text-emerald-500">
-                    <CheckCircle2 size={11} />
-                    <span>{copy.compressedLabel} ({personPhoto.meta})</span>
-                  </span>
-                )}
+            <div className="space-y-1.5">
+              <div>
+                <span className="block text-xs sm:text-sm font-bold text-foreground">{copy.personLabel}</span>
+                <p className="text-[11px] text-muted-foreground">{copy.personHint}</p>
               </div>
 
               {!personPhoto ? (
                 <button
                   type="button"
                   onClick={() => personInputRef.current?.click()}
-                  className="w-full rounded-2xl border-2 border-dashed border-primary/40 bg-primary/5 hover:bg-primary/10 px-4 py-5 flex flex-col items-center justify-center gap-2 text-center transition cursor-pointer"
+                  className="w-full rounded-2xl border-2 border-dashed border-primary/40 bg-primary/5 hover:bg-primary/10 px-4 py-4 flex flex-col items-center justify-center gap-1.5 text-center transition cursor-pointer"
                 >
-                  <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-primary/15 text-primary">
-                    <Upload size={20} />
+                  <span className="flex h-10 w-10 items-center justify-center rounded-2xl bg-primary/15 text-primary">
+                    <Upload size={19} />
                   </span>
                   <span className="text-sm font-bold text-foreground">{copy.uploadPersonBtn}</span>
-                  <span className="text-xs text-muted-foreground">{copy.personHint}</span>
                 </button>
               ) : (
-                <div className="flex items-center gap-3 rounded-2xl border border-border/80 bg-card/85 p-2.5">
+                <div className="liquid-glass-subcard flex items-center gap-3 rounded-2xl border border-border/80 p-2">
                   <img
                     src={personPhoto.dataUrl}
                     alt="Uploaded portrait"
-                    className="h-20 w-16 rounded-xl object-cover border border-border shrink-0 bg-black/40"
+                    className="h-16 w-14 rounded-xl object-cover border border-border shrink-0 bg-black/40"
                   />
                   <div className="min-w-0 flex-1 space-y-1.5">
-                    <p className="text-xs font-medium text-muted-foreground truncate">{personPhoto.meta}</p>
+                    <p className="inline-flex items-center gap-1 text-xs font-semibold text-foreground">
+                      <CheckCircle2 size={13} className="text-primary shrink-0" />
+                      <span>{copy.compressedLabel}</span>
+                    </p>
                     <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
@@ -585,109 +604,74 @@ export const UnifiedTryOnModal: React.FC<Props> = ({
             </div>
 
             {/* 2. Optional Outfit Photo Upload */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs sm:text-sm font-bold text-foreground">{copy.outfitPhotoLabel}</span>
-                {outfitPhoto && (
-                  <span className="text-[11px] font-medium text-muted-foreground">{outfitPhoto.meta}</span>
-                )}
+            <div className="space-y-1.5">
+              <div>
+                <span className="block text-xs sm:text-sm font-bold text-foreground">{copy.outfitPhotoLabel}</span>
+                <p className="text-[11px] text-muted-foreground">{copy.outfitPhotoHint}</p>
               </div>
 
               {!outfitPhoto ? (
                 <button
                   type="button"
                   onClick={() => outfitInputRef.current?.click()}
-                  className="w-full rounded-2xl border border-dashed border-border bg-secondary/35 hover:border-primary/45 px-3.5 py-3 flex items-center gap-3 text-left transition cursor-pointer"
+                  className="w-full rounded-2xl border border-dashed border-border bg-secondary/35 hover:border-primary/45 px-3.5 py-2.5 flex items-center gap-3 text-left transition cursor-pointer"
                 >
                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-secondary text-primary">
                     <ImageIcon size={17} />
                   </span>
                   <div className="min-w-0 flex-1">
                     <p className="text-xs sm:text-sm font-semibold text-foreground">{copy.uploadOutfitBtn}</p>
-                    <p className="text-[11px] text-muted-foreground truncate">{copy.outfitPhotoHint}</p>
                   </div>
                 </button>
               ) : (
-                <div className="flex items-center gap-3 rounded-2xl border border-border/80 bg-card/85 p-2">
+                <div className="liquid-glass-subcard flex items-center gap-3 rounded-2xl border border-border/80 p-2">
                   <img
                     src={outfitPhoto.dataUrl}
                     alt="Outfit reference"
-                    className="h-14 w-14 rounded-xl object-cover border border-border shrink-0 bg-black/40"
+                    className="h-16 w-14 rounded-xl object-cover border border-border shrink-0 bg-black/40"
                   />
-                  <div className="min-w-0 flex-1">
-                    <p className="text-xs font-semibold text-foreground truncate">{outfitPhoto.meta}</p>
-                    <button
-                      type="button"
-                      onClick={() => outfitInputRef.current?.click()}
-                      className="text-xs font-semibold text-primary hover:underline cursor-pointer mt-0.5"
-                    >
-                      {copy.changePhoto}
-                    </button>
+                  <div className="min-w-0 flex-1 space-y-1.5">
+                    <p className="inline-flex items-center gap-1 text-xs font-semibold text-foreground">
+                      <CheckCircle2 size={13} className="text-primary shrink-0" />
+                      <span>{copy.compressedLabel}</span>
+                    </p>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => outfitInputRef.current?.click()}
+                        className="rounded-full border border-border bg-secondary/80 px-3 py-1 text-xs font-semibold text-foreground hover:border-primary/50 cursor-pointer"
+                      >
+                        {copy.changePhoto}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setOutfitPhoto(null)}
+                        className="rounded-full border border-border/70 p-1.5 text-muted-foreground hover:text-destructive cursor-pointer"
+                        aria-label="Remove outfit photo"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setOutfitPhoto(null)}
-                    className="rounded-lg p-1.5 text-muted-foreground hover:text-destructive cursor-pointer"
-                    aria-label="Remove outfit photo"
-                  >
-                    <Trash2 size={14} />
-                  </button>
                 </div>
               )}
             </div>
 
-            {/* 3. Outfit Text Description + Presets */}
-            <div className="space-y-2">
-              <label className="block text-xs sm:text-sm font-bold text-foreground">
-                {copy.outfitDescLabel}
-              </label>
+            {/* 3. Outfit Text Description */}
+            <div className="space-y-1.5">
+              <div>
+                <label className="block text-xs sm:text-sm font-bold text-foreground">
+                  {copy.outfitDescLabel}
+                </label>
+                <p className="text-[11px] text-muted-foreground">{copy.outfitDescHint}</p>
+              </div>
               <textarea
                 rows={2}
                 value={outfitDescription}
                 onChange={(e) => setOutfitDescription(e.target.value)}
                 placeholder={copy.outfitDescPlaceholder}
-                className="w-full rounded-2xl border border-border bg-background/70 px-3.5 py-2.5 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:border-primary/60 resize-none"
+                className="w-full rounded-2xl border border-border/80 bg-secondary/45 backdrop-blur-md px-3.5 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:border-primary/60 resize-none"
               />
-              <div className="space-y-1.5">
-                <span className="text-[11px] font-semibold text-muted-foreground">{copy.quickPresetsLabel}</span>
-                <div className="flex flex-wrap gap-1.5">
-                  {copy.presets.map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => setOutfitDescription(preset)}
-                      className={`rounded-full border px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
-                        outfitDescription.trim() === preset
-                          ? 'border-primary bg-primary/15 text-primary'
-                          : 'border-border/80 bg-secondary/50 text-muted-foreground hover:text-foreground hover:border-primary/40'
-                      }`}
-                    >
-                      {preset}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {/* 4. Fit Selector */}
-            <div className="space-y-1.5">
-              <span className="block text-xs sm:text-sm font-bold text-foreground">{copy.fitLabel}</span>
-              <div className="grid grid-cols-3 gap-1.5">
-                {(['Tailored Slim', 'Classic Regular', 'Relaxed Festive'] as TryOnFit[]).map((fitOption) => (
-                  <button
-                    key={fitOption}
-                    type="button"
-                    onClick={() => setSelectedFit(fitOption)}
-                    className={`rounded-xl border px-2 py-2 text-xs font-semibold transition cursor-pointer text-center ${
-                      selectedFit === fitOption
-                        ? 'border-primary bg-primary text-primary-foreground shadow-sm'
-                        : 'border-border bg-card/75 text-muted-foreground hover:text-foreground'
-                    }`}
-                  >
-                    {copy.fits[fitOption]}
-                  </button>
-                ))}
-              </div>
             </div>
 
             {errorMsg && (
@@ -702,27 +686,27 @@ export const UnifiedTryOnModal: React.FC<Props> = ({
               type="button"
               onClick={handleGenerate}
               disabled={isGenerating}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-brand px-4 py-3 text-sm font-bold text-primary-foreground shadow-md hover:opacity-95 transition cursor-pointer disabled:opacity-60"
+              className="atelier-cta-sheen w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-brand px-4 py-3 text-sm font-bold text-primary-foreground shadow-md hover:opacity-95 transition cursor-pointer disabled:opacity-60"
             >
               {isGenerating ? <Loader2 size={17} className="animate-spin" /> : <Sparkles size={17} />}
-              <span>{isGenerating ? copy.generatingBtn : copy.generateBtn}</span>
+              <span>{isGenerating ? (loadingStatus || copy.generatingBtn) : copy.generateBtn}</span>
             </button>
           </div>
 
           {/* RIGHT COLUMN: Live Try-On Result Viewport */}
-          <div className="lg:col-span-7 p-4 sm:p-5 flex flex-col gap-3 bg-black/10">
+          <div className="lg:col-span-7 p-4 sm:p-5 flex flex-col gap-3 bg-background/15">
             {isGenerating ? (
-              <div className="flex-1 min-h-[320px] rounded-3xl border border-primary/30 bg-card/55 flex flex-col items-center justify-center p-6 text-center gap-3">
+              <div className="liquid-glass-subcard flex-1 min-h-[320px] rounded-3xl border border-primary/30 flex flex-col items-center justify-center p-6 text-center gap-3">
                 <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/15 text-primary">
                   <Loader2 size={28} className="animate-spin" />
                 </div>
-                <p className="text-sm font-bold text-foreground">{copy.generatingBtn}</p>
+                <p className="text-sm font-bold text-foreground">{loadingStatus || copy.generatingBtn}</p>
                 <p className="text-xs sm:text-sm text-muted-foreground max-w-sm leading-relaxed">
                   {copy.generatingNote}
                 </p>
               </div>
             ) : !result ? (
-              <div className="flex-1 min-h-[320px] rounded-3xl border border-dashed border-border bg-card/35 flex flex-col items-center justify-center p-6 text-center gap-3">
+              <div className="liquid-glass-subcard flex-1 min-h-[320px] rounded-3xl border border-dashed border-border/80 flex flex-col items-center justify-center p-6 text-center gap-3">
                 <div className="flex h-14 w-14 items-center justify-center rounded-2xl border border-primary/30 bg-primary/10 text-primary">
                   <Shirt size={26} />
                 </div>
@@ -736,8 +720,8 @@ export const UnifiedTryOnModal: React.FC<Props> = ({
             ) : result.mode === 'styling_preview' && result.stylingPreview ? (
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/35 bg-emerald-500/12 px-3 py-1 text-xs font-bold text-emerald-500">
-                    <CheckCircle2 size={13} />
+                  <span className="liquid-glass-pill inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1 text-xs font-bold text-foreground">
+                    <CheckCircle2 size={13} className="text-primary" />
                     <span>{copy.readyPreviewBadge}</span>
                   </span>
                 </div>
@@ -747,7 +731,7 @@ export const UnifiedTryOnModal: React.FC<Props> = ({
               <div className="flex flex-col gap-3 flex-1">
                 {/* Image Toolbar */}
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="inline-flex items-center gap-1 rounded-xl border border-border bg-card/85 p-1">
+                  <div className="liquid-glass-subcard inline-flex items-center gap-1 rounded-xl border border-border/80 p-1">
                     <button
                       type="button"
                       onClick={() => setPreviewTab('after')}
@@ -799,7 +783,7 @@ export const UnifiedTryOnModal: React.FC<Props> = ({
                 {/* Output Canvas / Photos */}
                 {previewTab === 'split' && personPhoto?.dataUrl ? (
                   <div className="grid grid-cols-2 gap-3 flex-1 items-stretch">
-                    <div className="rounded-2xl border border-border/80 bg-card/75 p-2 flex flex-col gap-1.5">
+                    <div className="liquid-glass-subcard rounded-2xl border border-border/80 p-2 flex flex-col gap-1.5">
                       <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground px-1">
                         {copy.viewBefore}
                       </span>
@@ -811,7 +795,7 @@ export const UnifiedTryOnModal: React.FC<Props> = ({
                         />
                       </div>
                     </div>
-                    <div className="rounded-2xl border border-primary/40 bg-card/75 p-2 flex flex-col gap-1.5">
+                    <div className="liquid-glass-subcard rounded-2xl border border-primary/40 p-2 flex flex-col gap-1.5">
                       <span className="text-[11px] font-bold uppercase tracking-wider text-primary px-1">
                         {copy.viewAfter}
                       </span>

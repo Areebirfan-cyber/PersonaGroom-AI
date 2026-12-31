@@ -14,10 +14,10 @@ export const SizeSelector: React.FC<SizeSelectorProps> = ({ selectedSize, onChan
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between">
-        <span className="text-xs font-bold uppercase tracking-wider text-zinc-400">
+        <span className="text-xs font-bold uppercase tracking-wider text-[#A8A39B]">
           Size | سائز
         </span>
-        <span className="text-xs font-semibold text-purple-300">{selectedSize}</span>
+        <span className="text-xs font-semibold text-[#DFC07A]">{selectedSize}</span>
       </div>
 
       <div className="grid grid-cols-5 gap-1.5">
@@ -30,8 +30,8 @@ export const SizeSelector: React.FC<SizeSelectorProps> = ({ selectedSize, onChan
               onClick={() => onChange(opt.id)}
               className={`min-h-[36px] rounded-lg border text-xs font-bold transition cursor-pointer ${
                 active
-                  ? 'border-purple-400 bg-purple-600 text-[#F9FAFB] shadow-sm'
-                  : 'border-zinc-800 bg-zinc-950/70 text-zinc-200 hover:border-zinc-700 hover:bg-zinc-800'
+                  ? 'border-[#D6B36A] bg-[#D6B36A] text-[#090A0D] shadow-sm'
+                  : 'border-[#D6B36A]/18 bg-white/[0.04] text-[#FAF6F0]/85 hover:border-[#D6B36A]/42 hover:bg-white/[0.07]'
               }`}
             >
               {opt.id}

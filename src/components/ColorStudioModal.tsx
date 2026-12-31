@@ -159,27 +159,29 @@ export const ColorStudioModal: React.FC<Props> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-in fade-in duration-200">
+    <div className="atelier-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-200">
       <div
-        className={`relative flex max-h-[92vh] w-full max-w-3xl flex-col rounded-2xl border border-border bg-card text-foreground shadow-2xl overflow-hidden ${
+        className={`liquid-glass-card atelier-modal-enter relative flex max-h-[92vh] w-full max-w-3xl flex-col rounded-[26px] border border-border text-foreground shadow-2xl overflow-hidden ${
           isUrdu ? 'font-urdu text-right' : ''
         }`}
         dir={isUrdu ? 'rtl' : 'ltr'}
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-border px-6 py-4 bg-muted/40">
-          <div className="flex items-center gap-2">
-            <Palette className="h-5 w-5 text-primary" />
-            <h2 className="font-display text-sm font-bold">
+        <div className="atelier-modal-header flex items-center justify-between px-5 py-3.5">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl border border-primary/30 bg-primary/12 text-primary shrink-0">
+              <Palette className="h-4 w-4" />
+            </span>
+            <h2 className="font-display text-lg sm:text-xl font-bold tracking-tight">
               {isUrdu ? 'رنگ اور جلد کی رہنمائی' : 'Skin & Color Guide'}
             </h2>
           </div>
           <button
             onClick={onClose}
-            className="rounded-lg p-2 text-muted-foreground hover:bg-secondary hover:text-foreground transition"
+            className="liquid-glass-pill rounded-xl border p-1.5 text-muted-foreground hover:text-foreground transition cursor-pointer"
             aria-label="Close"
           >
-            <X size={18} />
+            <X size={16} />
           </button>
         </div>
 
@@ -201,10 +203,10 @@ export const ColorStudioModal: React.FC<Props> = ({
                   <button
                     key={item.id}
                     onClick={() => setSkinTone(item.id)}
-                    className={`rounded-lg border p-2.5 text-sm font-medium transition ${
+                    className={`rounded-xl border p-2.5 text-sm font-medium transition cursor-pointer ${
                       skinTone === item.id
-                        ? 'border-primary bg-primary text-primary-foreground shadow-sm'
-                        : 'border-border bg-card hover:border-primary/40'
+                        ? 'border-primary bg-gradient-brand text-primary-foreground shadow-sm'
+                        : 'liquid-glass-subcard border-border hover:border-primary/45'
                     }`}
                   >
                     {item.label}
@@ -227,10 +229,10 @@ export const ColorStudioModal: React.FC<Props> = ({
                     <button
                       key={item.id}
                       onClick={() => setVeinColor(item.id)}
-                      className={`rounded-lg border p-2 text-sm font-medium transition ${
+                      className={`rounded-xl border p-2 text-sm font-medium transition cursor-pointer ${
                         veinColor === item.id
-                          ? 'border-primary bg-primary text-primary-foreground'
-                          : 'border-border bg-card hover:border-primary/40'
+                          ? 'border-primary bg-gradient-brand text-primary-foreground'
+                          : 'liquid-glass-subcard border-border hover:border-primary/45'
                       }`}
                     >
                       {item.label}
@@ -252,10 +254,10 @@ export const ColorStudioModal: React.FC<Props> = ({
                       <button
                         key={item.id}
                         onClick={() => setMetalPref(item.id)}
-                        className={`rounded-lg border p-2 text-sm font-medium transition ${
+                        className={`rounded-xl border p-2 text-sm font-medium transition cursor-pointer ${
                           metalPref === item.id
-                            ? 'border-primary bg-primary text-primary-foreground'
-                            : 'border-border bg-card hover:border-primary/40'
+                            ? 'border-primary bg-gradient-brand text-primary-foreground'
+                            : 'liquid-glass-subcard border-border hover:border-primary/45'
                         }`}
                       >
                         {item.label}
@@ -269,7 +271,7 @@ export const ColorStudioModal: React.FC<Props> = ({
             <button
               onClick={handleAnalyze}
               disabled={loading}
-              className="w-full flex items-center justify-center gap-2 rounded-xl bg-primary py-3 text-sm font-semibold text-primary-foreground shadow-elegant hover:opacity-90 transition disabled:opacity-50"
+              className="atelier-cta-sheen w-full flex items-center justify-center gap-2 rounded-xl bg-gradient-brand py-3 text-sm font-semibold text-primary-foreground shadow-elegant hover:opacity-92 transition disabled:opacity-50 cursor-pointer"
             >
               {loading ? (
                 <>
@@ -287,7 +289,7 @@ export const ColorStudioModal: React.FC<Props> = ({
 
           {/* Results section */}
           {result && (
-            <div className="rounded-xl border border-border bg-muted/20 p-5 space-y-5 animate-in fade-in duration-300">
+            <div className="liquid-glass-subcard rounded-2xl border border-border p-5 space-y-5 animate-in fade-in duration-300">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/60 pb-3">
                 <div>
                   <span className="text-sm uppercase font-bold tracking-wider text-primary">
@@ -296,7 +298,7 @@ export const ColorStudioModal: React.FC<Props> = ({
                   <h3 className="font-display text-sm font-bold">{result.season}</h3>
                   <p className="text-sm text-muted-foreground">Undertone: {result.undertone}</p>
                 </div>
-                <div className="rounded-lg bg-card border border-border px-3 py-1.5 text-sm font-medium text-foreground">
+                <div className="liquid-glass-pill rounded-xl border border-border px-3 py-1.5 text-sm font-medium text-foreground">
                   Best Metal: <strong className="text-primary">{result.bestMetal}</strong>
                 </div>
               </div>
@@ -310,7 +312,7 @@ export const ColorStudioModal: React.FC<Props> = ({
                   {result.bestColors.map((color, idx) => (
                     <div
                       key={idx}
-                      className="flex items-center gap-3 rounded-lg border border-border bg-card p-2.5 shadow-2xs"
+                      className="liquid-glass-subcard flex items-center gap-3 rounded-xl border border-border p-2.5"
                     >
                       <span
                         className="h-9 w-9 shrink-0 rounded-lg border border-black/15 shadow-inner"
@@ -336,7 +338,7 @@ export const ColorStudioModal: React.FC<Props> = ({
                   {result.avoidColors.map((color, idx) => (
                     <div
                       key={idx}
-                      className="flex items-center gap-2.5 rounded-lg border border-border/80 bg-card p-2 opacity-85"
+                      className="liquid-glass-subcard flex items-center gap-2.5 rounded-xl border border-border/80 p-2 opacity-85"
                     >
                       <span
                         className="h-7 w-7 shrink-0 rounded-md border border-black/15"
@@ -352,7 +354,7 @@ export const ColorStudioModal: React.FC<Props> = ({
               </div>
 
               {/* Cultural advice */}
-              <div className="rounded-lg bg-card border border-border p-3.5 text-sm space-y-1">
+              <div className="liquid-glass-subcard rounded-xl border border-border p-3.5 text-sm space-y-1">
                 <span className="font-semibold text-primary block">Pakistani Cultural Styling Insight:</span>
                 <p className="text-muted-foreground leading-relaxed">{result.culturalInsight}</p>
               </div>
@@ -360,7 +362,7 @@ export const ColorStudioModal: React.FC<Props> = ({
               {/* Action */}
               <button
                 onClick={applyColors}
-                className="w-full flex items-center justify-center gap-2 rounded-xl bg-primary py-2.5 text-sm font-semibold text-primary-foreground shadow-elegant hover:opacity-90 transition"
+                className="atelier-cta-sheen w-full flex items-center justify-center gap-2 rounded-xl bg-gradient-brand py-2.5 text-sm font-semibold text-primary-foreground shadow-elegant hover:opacity-92 transition cursor-pointer"
               >
                 <span>Style an Outfit with This Palette in AI Agent</span>
                 <ArrowRight size={14} />

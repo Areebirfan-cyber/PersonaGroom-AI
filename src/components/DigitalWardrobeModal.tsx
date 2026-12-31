@@ -1,4 +1,4 @@
-import React, { useState, useRef, useMemo } from 'react';
+import React, { useState, useRef, useMemo, useEffect, useCallback } from 'react';
 import {
   WardrobeItem,
   WardrobeCategory,
@@ -22,6 +22,7 @@ import {
   Shirt,
   ArrowLeft,
   Wand2,
+  SwitchCamera,
 } from 'lucide-react';
 
 interface DigitalWardrobeModalProps {
@@ -31,6 +32,7 @@ interface DigitalWardrobeModalProps {
   onSaveItem: (item: WardrobeItem) => Promise<void> | void;
   onDeleteItem: (itemId: string) => Promise<void> | void;
   onStyleItem: (item: WardrobeItem) => void;
+  onTryOn3D?: (item: WardrobeItem) => void;
   onStyleFromWardrobe: () => void;
   onInspectPhoto?: (src: string, caption: string) => void;
   language: Language;
@@ -81,6 +83,7 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
   onSaveItem,
   onDeleteItem,
   onStyleItem,
+  onTryOn3D,
   onStyleFromWardrobe,
   onInspectPhoto,
   language,
@@ -109,7 +112,105 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
   const [analyzeStatusNote, setAnalyzeStatusNote] = useState<string | null>(null);
 
   const fileUploadRef = useRef<HTMLInputElement | null>(null);
-  const cameraCaptureRef = useRef<HTMLInputElement | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const [isCameraOpen, setIsCameraOpen] = useState(false);
+  const [cameraFacingMode, setCameraFacingMode] = useState<'environment' | 'user'>('environment');
+  const [hasMultipleCameras, setHasMultipleCameras] = useState(false);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+
+  const stopCameraStream = useCallback(() => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => {
+        try {
+          track.stop();
+        } catch {
+          // ignore track stop errors
+        }
+      });
+      streamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+    setIsCameraOpen(false);
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen) {
+      stopCameraStream();
+      setCameraError(null);
+    }
+    return () => {
+      stopCameraStream();
+    };
+  }, [isOpen, stopCameraStream]);
+
+  useEffect(() => {
+    if (isCameraOpen && videoRef.current && streamRef.current) {
+      videoRef.current.srcObject = streamRef.current;
+      videoRef.current.play().catch(() => {});
+    }
+  }, [isCameraOpen]);
+
+  const startCameraStream = useCallback(
+    async (facing: 'environment' | 'user' = 'environment') => {
+      setCameraError(null);
+      setFormError(null);
+      if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+        setCameraError('Camera access blocked or not found. Allow camera permission in browser or use Choose Photo.');
+        return;
+      }
+
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach((t) => {
+          try {
+            t.stop();
+          } catch {}
+        });
+        streamRef.current = null;
+      }
+
+      let stream: MediaStream | null = null;
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: facing } },
+          audio: false,
+        });
+      } catch (err: any) {
+        const errName = String(err?.name || '');
+        if (errName === 'OverconstrainedError' || errName === 'NotFoundError') {
+          try {
+            stream = await navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+          } catch {
+            setCameraError('Camera access blocked or not found. Allow camera permission in browser or use Choose Photo.');
+            return;
+          }
+        } else {
+          setCameraError('Camera access blocked or not found. Allow camera permission in browser or use Choose Photo.');
+          return;
+        }
+      }
+
+      streamRef.current = stream;
+      setCameraFacingMode(facing);
+      setIsCameraOpen(true);
+
+      try {
+        const devices = await navigator.mediaDevices.enumerateDevices();
+        const videoInputs = devices.filter((d) => d.kind === 'videoinput');
+        setHasMultipleCameras(videoInputs.length > 1);
+      } catch {
+        setHasMultipleCameras(false);
+      }
+    },
+    []
+  );
+
+  const handleFlipCamera = () => {
+    const nextFacing = cameraFacingMode === 'environment' ? 'user' : 'environment';
+    startCameraStream(nextFacing);
+  };
 
   const filteredItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -253,6 +354,40 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
     }
   };
 
+  const handleCaptureCameraFrame = () => {
+    const video = videoRef.current;
+    if (!video || !video.videoWidth || !video.videoHeight) return;
+    const maxDim = 1024;
+    let width = video.videoWidth;
+    let height = video.videoHeight;
+    if (width > maxDim || height > maxDim) {
+      if (width >= height) {
+        height = Math.round((height * maxDim) / width);
+        width = maxDim;
+      } else {
+        width = Math.round((width * maxDim) / height);
+        height = maxDim;
+      }
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    // Save UN-mirrored frame regardless of front/rear camera preview CSS
+    ctx.drawImage(video, 0, 0, width, height);
+    stopCameraStream();
+    canvas.toBlob(
+      async (blob) => {
+        if (!blob) return;
+        const file = new File([blob], `wardrobe-snap-${Date.now()}.jpg`, { type: 'image/jpeg' });
+        await handleSnapshotFile(file);
+      },
+      'image/jpeg',
+      0.85
+    );
+  };
+
   const toggleSeason = (s: Season) => {
     setSeasons((prev) =>
       prev.includes(s) ? prev.filter((x) => x !== s) : prev.length < 4 ? [...prev, s] : prev
@@ -322,14 +457,22 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-3 sm:p-5 backdrop-blur-md">
+    <div
+      className="atelier-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) {
+          stopCameraStream();
+          onClose();
+        }
+      }}
+    >
       <div
-        className={`liquid-glass-card relative flex max-h-[92vh] w-full max-w-4xl flex-col rounded-3xl border border-border text-foreground shadow-2xl overflow-hidden ${
+        className={`liquid-glass-card atelier-modal-enter relative flex max-h-[92vh] w-full max-w-4xl flex-col rounded-[26px] border border-border text-foreground shadow-2xl overflow-hidden ${
           isUrdu ? 'font-urdu text-right' : ''
         }`}
         dir={isUrdu ? 'rtl' : 'ltr'}
       >
-        {/* Hidden File Inputs */}
+        {/* Hidden File Input (Choose Photo untouched) */}
         <input
           ref={fileUploadRef}
           type="file"
@@ -341,26 +484,15 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
             e.target.value = '';
           }}
         />
-        <input
-          ref={cameraCaptureRef}
-          type="file"
-          accept="image/jpeg,image/png,image/webp"
-          capture="environment"
-          hidden
-          onChange={async (e) => {
-            const f = e.target.files?.[0];
-            if (f) await handleSnapshotFile(f);
-            e.target.value = '';
-          }}
-        />
 
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/80 px-5 py-4 bg-card/50">
+        <div className="atelier-modal-header flex flex-wrap items-center justify-between gap-3 px-5 py-3">
           <div className="flex items-center gap-3 min-w-0">
             {viewMode === 'form' ? (
               <button
                 type="button"
                 onClick={() => {
+                  stopCameraStream();
                   resetForm();
                   setViewMode('gallery');
                 }}
@@ -376,7 +508,7 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
             )}
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h2 className="font-display text-sm sm:text-sm font-bold truncate">
+                <h2 className="font-display text-lg sm:text-xl font-bold tracking-tight truncate">
                   {viewMode === 'form'
                     ? editingItemId
                       ? 'Edit Wardrobe Piece'
@@ -396,7 +528,7 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
               <button
                 type="button"
                 onClick={onStyleFromWardrobe}
-                className="inline-flex items-center gap-1.5 rounded-full bg-gradient-brand px-3.5 py-2 text-sm font-semibold text-primary-foreground shadow-sm hover:opacity-92 transition cursor-pointer"
+                className="atelier-cta-sheen inline-flex items-center gap-1.5 rounded-full bg-gradient-brand px-3.5 py-2 text-sm font-semibold text-primary-foreground shadow-sm hover:opacity-92 transition cursor-pointer"
               >
                 <Sparkles size={13} />
                 <span>{labels.styleClosetBtn}</span>
@@ -417,7 +549,10 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
 
             <button
               type="button"
-              onClick={onClose}
+              onClick={() => {
+                stopCameraStream();
+                onClose();
+              }}
               className="rounded-xl p-2 text-muted-foreground hover:bg-secondary hover:text-foreground transition cursor-pointer"
               aria-label="Close Digital Wardrobe"
             >
@@ -439,7 +574,7 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Search by title, color, fabric, or occasion (e.g. ivory, boski, Eid)..."
-                    className="w-full rounded-2xl border border-border bg-card/75 py-2.5 pl-10 pr-4 text-sm sm:text-sm text-foreground placeholder:text-muted-foreground outline-none focus:border-primary/60 transition"
+                    className="w-full rounded-2xl border border-border/80 bg-secondary/45 backdrop-blur-md py-2.5 pl-10 pr-4 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:border-primary/60 transition"
                   />
                 </div>
 
@@ -455,8 +590,8 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
                         onClick={() => setActiveCategoryFilter(cat.id)}
                         className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-semibold transition cursor-pointer ${
                           active
-                            ? 'border-primary bg-primary text-primary-foreground shadow-xs'
-                            : 'border-border bg-card/70 text-foreground hover:border-primary/40'
+                            ? 'border-primary bg-gradient-brand text-primary-foreground shadow-sm'
+                            : 'liquid-glass-pill border-border/80 text-foreground hover:border-primary/40'
                         }`}
                       >
                         <StudioIcon name={cat.iconKey} size={13} />
@@ -489,15 +624,18 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
                   <button
                     type="button"
                     onClick={() => fileUploadRef.current?.click()}
-                    className="inline-flex items-center gap-2 rounded-full bg-gradient-brand px-5 py-2.5 text-sm font-semibold text-primary-foreground shadow-sm hover:opacity-92 transition cursor-pointer"
+                    className="atelier-cta-sheen inline-flex items-center gap-2 rounded-full bg-gradient-brand px-5 py-2.5 text-sm font-semibold text-primary-foreground shadow-sm hover:opacity-92 transition cursor-pointer"
                   >
                     <Upload size={14} />
                     <span>Upload Garment Photo</span>
                   </button>
                   <button
                     type="button"
-                    onClick={() => cameraCaptureRef.current?.click()}
-                    className="liquid-glass-pill inline-flex items-center gap-2 rounded-full border border-border bg-card px-5 py-2.5 text-sm font-semibold text-foreground hover:border-primary/50 transition cursor-pointer"
+                    onClick={() => {
+                      openAddForm();
+                      startCameraStream('environment');
+                    }}
+                    className="liquid-glass-pill inline-flex items-center gap-2 rounded-full border border-border/80 px-5 py-2.5 text-sm font-semibold text-foreground hover:border-primary/50 transition cursor-pointer"
                   >
                     <Camera size={14} className="text-primary" />
                     <span>Take Snapshot</span>
@@ -543,7 +681,7 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
                               }}
                             >
                               <span
-                                className="h-12 w-12 rounded-2xl border border-white/30 flex items-center justify-center shadow-sm"
+                                className="h-12 w-12 rounded-2xl border border-border/75 flex items-center justify-center shadow-sm"
                                 style={{ backgroundColor: item.colorHex }}
                               >
                                 <Shirt size={22} className="text-white drop-shadow-xs" />
@@ -553,8 +691,8 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
                               </span>
                             </div>
                           )}
-                          <div className="absolute top-2 left-2 rounded-full bg-black/75 px-2.5 py-0.5 text-sm font-semibold text-white backdrop-blur-md flex items-center gap-1.5">
-                            <StudioIcon name={catInfo?.iconKey || 'shirt'} size={11} />
+                          <div className="absolute top-2 left-2 rounded-full border border-[#D6B36A]/30 bg-[#090A0D]/76 px-2.5 py-0.5 text-sm font-semibold text-[#FAF6F0] backdrop-blur-md flex items-center gap-1.5">
+                            <StudioIcon name={catInfo?.iconKey || 'shirt'} size={11} className="text-[#D6B36A]" />
                             <span>{catInfo?.label || item.category}</span>
                           </div>
                           <div className="absolute top-2 right-2 flex items-center gap-1">
@@ -564,7 +702,7 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
                                 e.stopPropagation();
                                 openEditForm(item);
                               }}
-                              className="rounded-full bg-black/70 p-1.5 text-white hover:bg-primary transition backdrop-blur-md cursor-pointer"
+                              className="rounded-full border border-[#D6B36A]/30 bg-[#090A0D]/76 p-1.5 text-[#FAF6F0] hover:bg-[#D6B36A] hover:text-[#090A0D] transition backdrop-blur-md cursor-pointer"
                               title="Edit details"
                               aria-label="Edit garment"
                             >
@@ -576,7 +714,7 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
                                 e.stopPropagation();
                                 onDeleteItem(item.id);
                               }}
-                              className="rounded-full bg-black/70 p-1.5 text-white hover:bg-rose-600 transition backdrop-blur-md cursor-pointer"
+                              className="rounded-full border border-[#D6B36A]/30 bg-[#090A0D]/76 p-1.5 text-[#FAF6F0] hover:bg-[#D6B36A] hover:text-[#090A0D] transition backdrop-blur-md cursor-pointer"
                               title="Remove from closet"
                               aria-label="Delete garment"
                             >
@@ -592,14 +730,14 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
                           </h4>
 
                           <div className="flex flex-wrap items-center gap-1.5 text-sm">
-                            <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-card/80 px-2 py-0.5 font-medium text-foreground">
+                            <span className="inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-secondary/50 backdrop-blur-sm px-2 py-0.5 font-medium text-foreground">
                               <span
                                 className="h-2.5 w-2.5 rounded-full border border-black/25 shrink-0"
                                 style={{ backgroundColor: item.colorHex }}
                               />
                               <span className="truncate max-w-[110px]">{item.colorName}</span>
                             </span>
-                            <span className="rounded-full border border-border bg-card/80 px-2 py-0.5 text-muted-foreground truncate max-w-[125px]">
+                            <span className="rounded-full border border-border/80 bg-secondary/50 backdrop-blur-sm px-2 py-0.5 text-muted-foreground truncate max-w-[125px]">
                               {item.fabric}
                             </span>
                           </div>
@@ -633,15 +771,25 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
                         </div>
                       </div>
 
-                      <div className="px-3.5 pb-3.5 pt-1">
+                      <div className="px-3.5 pb-3.5 pt-1 flex items-center gap-1.5">
                         <button
                           type="button"
                           onClick={() => onStyleItem(item)}
-                          className="w-full inline-flex items-center justify-center gap-1.5 rounded-xl border border-primary/35 bg-primary/12 px-3 py-2 text-sm font-semibold text-primary hover:bg-primary hover:text-primary-foreground transition cursor-pointer"
+                          className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-xl border border-primary/35 bg-primary/12 px-2.5 py-2 text-sm font-semibold text-primary hover:bg-primary hover:text-primary-foreground transition cursor-pointer"
                         >
                           <Wand2 size={13} />
-                          <span>Style This Piece</span>
+                          <span>Style</span>
                         </button>
+                        {onTryOn3D && (
+                          <button
+                            type="button"
+                            onClick={() => onTryOn3D(item)}
+                            className="inline-flex items-center justify-center gap-1 rounded-xl border border-[#D6B36A]/45 bg-[#D6B36A]/15 px-2.5 py-2 text-sm font-semibold text-[#D6B36A] hover:bg-[#D6B36A] hover:text-[#090A0D] transition cursor-pointer whitespace-nowrap"
+                          >
+                            <Sparkles size={13} />
+                            <span>Try 3D</span>
+                          </button>
+                        )}
                       </div>
                     </div>
                   );
@@ -653,7 +801,7 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
           /* Add / Edit Form View */
           <form onSubmit={handleSubmitGarment} className="flex-1 overflow-y-auto p-5 space-y-5">
             {formError && (
-              <div className="rounded-2xl border border-rose-500/40 bg-rose-500/12 px-4 py-2.5 text-sm font-medium text-rose-400 [.theme-light_&]:text-rose-700">
+              <div className="liquid-glass-subcard rounded-2xl border border-foreground/25 bg-foreground/[0.06] px-4 py-2.5 text-sm font-medium text-foreground">
                 {formError}
               </div>
             )}
@@ -669,7 +817,47 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
               {/* Left Column: Snapshot Upload & Preview */}
               <div className="md:col-span-5 space-y-3">
                 <div className="relative overflow-hidden rounded-2xl border border-border bg-secondary/35 aspect-[4/5] flex flex-col items-center justify-center">
-                  {imageDataUrl ? (
+                  {isCameraOpen ? (
+                    <div className="relative h-full w-full bg-black z-20">
+                      <video
+                        ref={videoRef}
+                        autoPlay
+                        playsInline
+                        muted
+                        className={`h-full w-full object-cover ${
+                          cameraFacingMode === 'user' ? 'scale-x-[-1]' : ''
+                        }`}
+                      />
+                      <div className="absolute inset-x-0 bottom-0 z-30 flex items-center justify-center gap-2 bg-gradient-to-t from-black/80 via-black/45 to-transparent p-3">
+                        <button
+                          type="button"
+                          onClick={stopCameraStream}
+                          className="liquid-glass-pill rounded-full border border-white/30 bg-black/55 px-3 py-1.5 text-xs font-semibold text-white hover:bg-black/75 transition cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleCaptureCameraFrame}
+                          className="inline-flex items-center gap-1.5 rounded-full bg-gradient-brand px-4 py-1.5 text-xs font-semibold text-primary-foreground shadow-md hover:opacity-95 transition cursor-pointer"
+                        >
+                          <Camera size={13} />
+                          <span>Capture</span>
+                        </button>
+                        {hasMultipleCameras && (
+                          <button
+                            type="button"
+                            onClick={handleFlipCamera}
+                            aria-label="Flip camera"
+                            className="liquid-glass-pill inline-flex items-center gap-1 rounded-full border border-white/30 bg-black/55 px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-black/75 transition cursor-pointer"
+                          >
+                            <SwitchCamera size={13} />
+                            <span>Flip</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ) : imageDataUrl ? (
                     <>
                       <img
                         src={imageDataUrl}
@@ -677,13 +865,13 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
                         className="h-full w-full object-cover"
                       />
                       {isAnalyzing && (
-                        <div className="absolute inset-0 bg-slate-950/75 backdrop-blur-sm flex flex-col items-center justify-center gap-2.5 p-4 text-center">
-                          <RefreshCw size={24} className="animate-spin text-primary" />
-                          <span className="text-sm font-bold text-white">
+                        <div className="absolute inset-0 bg-[#090A0D]/82 backdrop-blur-sm flex flex-col items-center justify-center gap-2.5 p-4 text-center">
+                          <RefreshCw size={24} className="animate-spin text-[#D6B36A]" />
+                          <span className="text-sm font-bold text-[#FAF6F0]">
                             AI Inspecting Garment...
                           </span>
-                          <span className="text-sm text-slate-300">
-                            Detecting category, color swatch, weave & occasions
+                          <span className="text-sm text-[#A8A39B]">
+                            Detecting category, color swatch, weave &amp; occasions
                           </span>
                         </div>
                       )}
@@ -692,8 +880,14 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
                     <div className="p-6 text-center space-y-3">
                       <Shirt size={36} className="mx-auto text-primary/70" />
                       <p className="text-sm text-muted-foreground leading-relaxed">
-                        Upload or snap a clear photo of a single kurta, waistcoat, trouser, shoe, or dupatta.
+                        {cameraError ||
+                          'Upload or snap a clear photo of a single kurta, waistcoat, trouser, shoe, or dupatta.'}
                       </p>
+                    </div>
+                  )}
+                  {isCameraOpen && cameraError && (
+                    <div className="absolute inset-0 z-40 flex items-center justify-center bg-background/95 p-5 text-center text-sm text-foreground">
+                      {cameraError}
                     </div>
                   )}
                 </div>
@@ -701,18 +895,22 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
-                    onClick={() => fileUploadRef.current?.click()}
+                    onClick={() => {
+                      stopCameraStream();
+                      setCameraError(null);
+                      fileUploadRef.current?.click();
+                    }}
                     disabled={isAnalyzing}
-                    className="liquid-glass-pill inline-flex items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2 text-sm font-semibold text-foreground hover:border-primary/50 transition cursor-pointer disabled:opacity-50"
+                    className="liquid-glass-pill inline-flex items-center justify-center gap-1.5 rounded-xl border border-border/80 px-3 py-2 text-sm font-semibold text-foreground hover:border-primary/50 transition cursor-pointer disabled:opacity-50"
                   >
                     <Upload size={13} className="text-primary" />
                     <span>{imageDataUrl ? 'Replace Photo' : 'Choose Photo'}</span>
                   </button>
                   <button
                     type="button"
-                    onClick={() => cameraCaptureRef.current?.click()}
+                    onClick={() => startCameraStream('environment')}
                     disabled={isAnalyzing}
-                    className="liquid-glass-pill inline-flex items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2 text-sm font-semibold text-foreground hover:border-primary/50 transition cursor-pointer disabled:opacity-50"
+                    className="liquid-glass-pill inline-flex items-center justify-center gap-1.5 rounded-xl border border-border/80 px-3 py-2 text-sm font-semibold text-foreground hover:border-primary/50 transition cursor-pointer disabled:opacity-50"
                   >
                     <Camera size={13} className="text-primary" />
                     <span>Camera</span>
@@ -733,7 +931,7 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
                     placeholder="e.g. Ivory Ban-Collar Boski Kurta"
-                    className="w-full rounded-xl border border-border bg-card/80 px-3.5 py-2 text-sm text-foreground outline-none focus:border-primary"
+                    className="w-full rounded-xl border border-border/80 bg-secondary/45 backdrop-blur-md px-3.5 py-2 text-sm text-foreground outline-none focus:border-primary"
                   />
                 </div>
 
@@ -745,7 +943,7 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
                     <select
                       value={category}
                       onChange={(e) => setCategory(e.target.value as WardrobeCategory)}
-                      className="w-full rounded-xl border border-border bg-card/80 px-3 py-2 text-sm text-foreground outline-none focus:border-primary"
+                      className="w-full rounded-xl border border-border/80 bg-secondary/45 backdrop-blur-md px-3 py-2 text-sm text-foreground outline-none focus:border-primary"
                     >
                       {WARDROBE_CATEGORIES.filter((c) => c.id !== 'all').map((c) => (
                         <option key={c.id} value={c.id}>
@@ -766,7 +964,7 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
                       value={fabric}
                       onChange={(e) => setFabric(e.target.value)}
                       placeholder="e.g. 8lb Boski Silk, Khaddar, Leather"
-                      className="w-full rounded-xl border border-border bg-card/80 px-3.5 py-2 text-sm text-foreground outline-none focus:border-primary"
+                      className="w-full rounded-xl border border-border/80 bg-secondary/45 backdrop-blur-md px-3.5 py-2 text-sm text-foreground outline-none focus:border-primary"
                     />
                   </div>
                 </div>
@@ -785,7 +983,7 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
                         value={colorName}
                         onChange={(e) => setColorName(e.target.value)}
                         placeholder="e.g. Ivory Cream"
-                        className="w-full rounded-xl border border-border bg-card/80 px-3.5 py-2 text-sm text-foreground outline-none focus:border-primary"
+                        className="w-full rounded-xl border border-border/80 bg-secondary/45 backdrop-blur-md px-3.5 py-2 text-sm text-foreground outline-none focus:border-primary"
                       />
                     </div>
                     <div>
@@ -805,7 +1003,7 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
                           value={colorHex}
                           onChange={(e) => setColorHex(e.target.value.toUpperCase())}
                           placeholder="#0F766E"
-                          className="flex-1 rounded-xl border border-border bg-card/80 px-3 py-2 text-sm font-mono text-foreground outline-none focus:border-primary"
+                          className="flex-1 rounded-xl border border-border/80 bg-secondary/45 backdrop-blur-md px-3 py-2 text-sm font-mono text-foreground outline-none focus:border-primary"
                         />
                       </div>
                     </div>
@@ -818,7 +1016,7 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
                         onClick={() => setColorHex(hex)}
                         className={`h-5 w-5 rounded-full border transition cursor-pointer ${
                           colorHex.toUpperCase() === hex
-                            ? 'scale-110 ring-2 ring-primary border-white'
+                            ? 'scale-110 ring-2 ring-primary border-foreground'
                             : 'border-black/25 hover:scale-105'
                         }`}
                         style={{ backgroundColor: hex }}
@@ -843,8 +1041,8 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
                           onClick={() => toggleSeason(s.id)}
                           className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-sm font-semibold transition cursor-pointer ${
                             active
-                              ? 'border-primary bg-primary text-primary-foreground'
-                              : 'border-border bg-card text-foreground hover:border-primary/40'
+                              ? 'border-primary bg-gradient-brand text-primary-foreground'
+                              : 'liquid-glass-pill border-border/80 text-foreground hover:border-primary/40'
                           }`}
                         >
                           <StudioIcon name={s.iconKey} size={12} />
@@ -871,7 +1069,7 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
                           className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-sm font-semibold transition cursor-pointer ${
                             active
                               ? 'border-primary bg-primary/15 text-primary'
-                              : 'border-border bg-card text-muted-foreground hover:border-primary/40 hover:text-foreground'
+                              : 'liquid-glass-pill border-border/80 text-muted-foreground hover:border-primary/40 hover:text-foreground'
                           }`}
                         >
                           {active ? <Check size={11} /> : <Plus size={11} />}
@@ -893,7 +1091,7 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
                         }
                       }}
                       placeholder="Add custom occasion (e.g. Dholki)..."
-                      className="flex-1 rounded-xl border border-border bg-card/80 px-3 py-1.5 text-sm text-foreground outline-none focus:border-primary"
+                      className="flex-1 rounded-xl border border-border/80 bg-secondary/45 backdrop-blur-md px-3 py-1.5 text-sm text-foreground outline-none focus:border-primary"
                     />
                     <button
                       type="button"
@@ -916,7 +1114,7 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
                     placeholder="e.g. 1.25 inch ban collar, pairs nicely with walnut Peshawari chappal..."
-                    className="w-full resize-none rounded-xl border border-border bg-card/80 px-3.5 py-2 text-sm text-foreground outline-none focus:border-primary"
+                    className="w-full resize-none rounded-xl border border-border/80 bg-secondary/45 backdrop-blur-md px-3.5 py-2 text-sm text-foreground outline-none focus:border-primary"
                   />
                 </div>
               </div>
@@ -936,7 +1134,7 @@ export const DigitalWardrobeModal: React.FC<DigitalWardrobeModalProps> = ({
               <button
                 type="submit"
                 disabled={isSaving || isAnalyzing || !imageDataUrl}
-                className="inline-flex items-center gap-1.5 rounded-full bg-gradient-brand px-5 py-2 text-sm font-semibold text-primary-foreground shadow-sm hover:opacity-92 transition disabled:opacity-50 cursor-pointer"
+                className="atelier-cta-sheen inline-flex items-center gap-1.5 rounded-full bg-gradient-brand px-5 py-2 text-sm font-semibold text-primary-foreground shadow-sm hover:opacity-92 transition disabled:opacity-50 cursor-pointer"
               >
                 {isSaving ? <RefreshCw size={14} className="animate-spin" /> : <Check size={14} />}
                 <span>{isSaving ? 'Saving...' : editingItemId ? 'Update Piece' : 'Save to Digital Wardrobe'}</span>

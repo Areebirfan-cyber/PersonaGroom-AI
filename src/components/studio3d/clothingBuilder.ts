@@ -26,6 +26,7 @@ import {
   getSilkTieTexture,
   getZariPlacketTexture,
 } from './materials';
+import { ProductCustomizationOverrides } from './studioActions';
 
 export interface ClothingBuildConfig {
   garment: GarmentDefinition;
@@ -39,6 +40,9 @@ export interface ClothingBuildConfig {
   size: SizeCode;
   fit: FitType;
   photoTexture?: THREE.Texture | null;
+  patternTexture?: THREE.Texture | null;
+  productOverrides?: ProductCustomizationOverrides;
+  shortenLeftSleeveForWrist?: boolean;
 }
 
 export interface BuiltOutfitHandles {
@@ -76,10 +80,13 @@ function getTailoredEase(size: SizeCode, fit: FitType) {
 function getUpperGarmentRadialAtY(
   lm: AvatarLandmarks,
   worldY: number,
-  targetTorsoClearance: number
+  targetTorsoClearance: number,
+  isOuterLayer = false
 ): number {
-  const neckOffset = Math.min(targetTorsoClearance, 0.011);
-  // Smoothly expand from tailored neckline below clavicle down to full +0.035 clearance across chest/waist/hem
+  // Keep outer blazers, suits & waistcoats cleanly outside the inner shirt all the way up to the collar/shoulders
+  const neckCap = isOuterLayer ? 0.023 : 0.010;
+  const neckOffset = Math.min(targetTorsoClearance, neckCap);
+  // Smoothly expand from tailored neckline below clavicle down to full clearance across chest/waist/hem
   const t = THREE.MathUtils.smoothstep(
     lm.neckBaseY - worldY,
     0.015,
@@ -198,6 +205,7 @@ function buildSkinnedTorsoShell(
     yTop: number;
     radialOffset: number;
     useUpperClearanceProfile?: boolean;
+    isOuterLayer?: boolean;
     flareFactor?: number;
     foldAmp?: number;
     frontCutawayHalfAngleFn?: (worldY: number) => number;
@@ -221,10 +229,10 @@ function buildSkinnedTorsoShell(
     const gapHalf = opts.frontCutawayHalfAngleFn ? opts.frontCutawayHalfAngleFn(y) : 0;
 
     const baseRad = opts.useUpperClearanceProfile
-      ? getUpperGarmentRadialAtY(lm, y, opts.radialOffset)
+      ? getUpperGarmentRadialAtY(lm, y, opts.radialOffset, opts.isOuterLayer)
       : opts.radialOffset;
     // Slight hem band stiffening thickness at bottom 1.6cm edge
-    const hemLip = vNorm < 0.04 ? (1 - vNorm / 0.04) * 0.0018 : 0;
+    const hemLip = vNorm < 0.04 ? (1 - vNorm / 0.04) * 0.0024 : 0;
 
     const startTheta = Math.PI * 0.5 + gapHalf;
     const spanTheta = Math.PI * 2 - gapHalf * 2;
@@ -292,7 +300,7 @@ function buildSkinnedBlazerLapels(
     for (let i = 0; i <= rows; i++) {
       const t = i / rows;
       const y = THREE.MathUtils.lerp(yStart, yEnd, t);
-      const radAtY = getUpperGarmentRadialAtY(lm, y, radialOffset);
+      const radAtY = getUpperGarmentRadialAtY(lm, y, radialOffset, true);
       const gap = vHalfAngleFn(y);
       const innerTheta = Math.PI * 0.5 - side * gap;
       // Distinct tailored V-notch cutout around t = 0.68..0.76
@@ -300,8 +308,8 @@ function buildSkinnedBlazerLapels(
       const lapelWidth = Math.sin(t * Math.PI) * 0.30 + notchCut;
       const outerTheta = innerTheta - side * Math.max(0.055, lapelWidth);
 
-      const pInner = sampleGarmentTorsoPoint(lm, y, innerTheta, radAtY + 0.0025, 1.0, 0);
-      const pOuter = sampleGarmentTorsoPoint(lm, y, outerTheta, radAtY + 0.0095, 1.0, 0);
+      const pInner = sampleGarmentTorsoPoint(lm, y, innerTheta, radAtY + 0.003, 1.0, 0);
+      const pOuter = sampleGarmentTorsoPoint(lm, y, outerTheta, radAtY + 0.011, 1.0, 0);
       const sw = computeTorsoSkinWeights(lm, y);
 
       b.pushVertex(pInner.x, pInner.y, pInner.z, 0, t * 0.5, sw.indices, sw.weights);
@@ -323,15 +331,15 @@ function buildSkinnedBlazerLapels(
     }
   }
 
-  // Sculpted back collar roll connecting left and right lapels neatly around the neck
+  // Sculpted back collar roll connecting left and right lapels neatly around the neck (outside inner shirt spread collar!)
   const colStart = b.positions.length / 3;
   const colSegs = 22;
-  const neckRad = getUpperGarmentRadialAtY(lm, lm.neckBaseY, radialOffset);
+  const neckRad = getUpperGarmentRadialAtY(lm, lm.neckBaseY, radialOffset, true);
   for (let j = 0; j <= colSegs; j++) {
     const u = j / colSegs;
     const theta = THREE.MathUtils.lerp(Math.PI * 0.72, Math.PI * 2.28, u);
-    const pLow = sampleGarmentTorsoPoint(lm, lm.neckBaseY - 0.012, theta, neckRad + 0.0025, 1, 0);
-    const pHigh = sampleGarmentTorsoPoint(lm, lm.neckBaseY + 0.028, theta, neckRad + 0.0085, 1, 0);
+    const pLow = sampleGarmentTorsoPoint(lm, lm.neckBaseY - 0.012, theta, neckRad + 0.003, 1, 0);
+    const pHigh = sampleGarmentTorsoPoint(lm, lm.neckBaseY + 0.028, theta, neckRad + 0.0095, 1, 0);
     const sw = computeTorsoSkinWeights(lm, lm.neckBaseY);
     b.pushVertex(pLow.x, pLow.y, pLow.z, u * 0.45, 0, sw.indices, sw.weights);
     b.pushVertex(pHigh.x, pHigh.y, pHigh.z, u * 0.45, 0.06, sw.indices, sw.weights);
@@ -742,7 +750,8 @@ function buildSkinnedSleeves(
   radialOffset: number,
   mode: 'full' | 'suit-jacket' | 'short' | 'rolled' | 'bell' | 'cap',
   cuffMat?: THREE.Material,
-  cuffButtonMat?: THREE.Material
+  cuffButtonMat?: THREE.Material,
+  shortenLeftSleeve = false
 ): { meshes: THREE.SkinnedMesh[]; geometries: THREE.BufferGeometry[] } {
   const lm = rig.landmarks;
   const maxT =
@@ -753,8 +762,14 @@ function buildSkinnedSleeves(
       : mode === 'rolled'
       ? 0.72
       : mode === 'suit-jacket'
-      ? 0.935
-      : 0.975;
+      ? 0.955
+      : 1.008;
+
+  const canClearWrist =
+    shortenLeftSleeve &&
+    (mode === 'full' || mode === 'suit-jacket' || mode === 'rolled' || mode === 'bell');
+  const getSideMaxT = (side: -1 | 1): number =>
+    canClearWrist && side === -1 ? maxT * 0.86 : maxT;
 
   const armRings = 32;
   const armCols = 26;
@@ -770,13 +785,14 @@ function buildSkinnedSleeves(
   const sleeveEase = Math.min(radialOffset * 0.44 + 0.004, 0.019);
 
   for (const side of [-1, 1] as const) {
+    const sideMaxT = getSideMaxT(side);
     const tCap = evaluateArmCrossSection(lm, side, -0.05).tCap;
     const startIdx = b.positions.length / 3;
     sleeveStarts.push(startIdx);
 
     for (let i = 0; i <= armRings; i++) {
       const frac = i / armRings;
-      const t = THREE.MathUtils.lerp(tCap, maxT, frac);
+      const t = THREE.MathUtils.lerp(tCap, sideMaxT, frac);
       const sec = evaluateArmCrossSection(lm, side, t);
       const sw = computeArmSkinWeights(side, t);
 
@@ -866,30 +882,39 @@ function buildSkinnedSleeves(
     const cuffMaterial = mode === 'suit-jacket' && cuffMat ? cuffMat : mat;
     const cuffB = createSkinnedBuffer();
     const cuffStarts: number[] = [];
-    const cuffRows = 5;
-    const cuffCols = 20;
-    const tStart = mode === 'suit-jacket' ? 0.905 : maxT - 0.085;
-    const tEnd = mode === 'suit-jacket' ? 0.978 : maxT + 0.003;
+    const cuffRows = 6; // extra row folds inward at cuff mouth for real 3D fabric thickness
+    const cuffCols = 22;
+    const tStart = mode === 'suit-jacket' ? 0.915 : maxT - 0.088;
+    const tEnd = mode === 'suit-jacket' ? 1.002 : maxT + 0.008;
 
     for (const side of [-1, 1] as const) {
+      const sideMaxT = getSideMaxT(side);
+      const sideTStart =
+        mode === 'suit-jacket' ? sideMaxT - 0.04 : sideMaxT - 0.088;
+      const sideTEnd =
+        mode === 'suit-jacket' ? sideMaxT + 0.006 : sideMaxT + 0.008;
       const startIdx = cuffB.positions.length / 3;
       cuffStarts.push(startIdx);
 
       for (let i = 0; i <= cuffRows; i++) {
-        const frac = i / cuffRows;
-        const t = THREE.MathUtils.lerp(tStart, tEnd, frac);
+        const isInnerLip = i === cuffRows;
+        const frac = isInnerLip ? 0.86 : i / (cuffRows - 1);
+        const t = THREE.MathUtils.lerp(sideTStart, sideTEnd, frac);
         const sec = evaluateArmCrossSection(lm, side, t);
         const sw = computeArmSkinWeights(side, Math.min(t, 1.0));
-        const cuffEase =
+        const outerEase =
           mode === 'suit-jacket'
-            ? sleeveEase * 0.42
-            : Math.max(0.0085, sleeveEase * 0.85) + 0.0042 * Math.sin(Math.min(frac * 1.15, 1) * Math.PI * 0.85);
+            ? Math.max(0.0072, sleeveEase * 0.56)
+            : Math.max(0.0088, sleeveEase * 0.85) + 0.0044 * Math.sin(Math.min(frac * 1.15, 1) * Math.PI * 0.85);
+
+        const rxTarget = isInnerLip ? Math.max(sec.rx * 0.88, lm.wristR * 0.92) : sec.rx + outerEase;
+        const rzTarget = isInnerLip ? Math.max(sec.rz * 0.88, lm.wristR * 0.76) : sec.rz + outerEase;
 
         for (let j = 0; j <= cuffCols; j++) {
           const uNorm = j / cuffCols;
           const theta = uNorm * Math.PI * 2;
-          const ox = Math.cos(theta) * (sec.rx + cuffEase);
-          const oz = Math.sin(theta) * (sec.rz + cuffEase);
+          const ox = Math.cos(theta) * rxTarget;
+          const oz = Math.sin(theta) * rzTarget;
           cuffB.pushVertex(
             sec.cx + ox * sec.cosA,
             sec.cy + ox * sec.sinA,
@@ -933,6 +958,8 @@ function buildSkinnedSleeves(
       const btnR = 0.0052;
       const segs = 10;
       for (const side of [-1, 1] as const) {
+        const sideMaxT = getSideMaxT(side);
+        const tMid = sideMaxT - 0.04;
         const sec = evaluateArmCrossSection(lm, side, tMid);
         const sw = computeArmSkinWeights(side, Math.min(tMid, 1.0));
         const rOut = sec.rx + Math.max(0.0085, sleeveEase * 0.85) + 0.0055;
@@ -1488,23 +1515,31 @@ export function buildOutfitOnRig(
   const { ease, shoulderPad, drapeFlare } = getTailoredEase(config.size, config.fit);
   const arch = config.garment.archetype;
 
-  // Guaranteed +0.035 outer radial clearance over inner torso & trouser waist
+  // Guaranteed +0.032 outer radial clearance over inner torso & trouser waist;
+  // outer coats/blazers/waistcoats sit a generous +14mm+ outside the inner white shirt so zero white ever bleeds through!
   const upperBaseClearance = ease + UPPER_WAIST_CLEARANCE;
-  const outerCoatClearance = upperBaseClearance + 0.0085 + shoulderPad;
+  const outerCoatClearance = upperBaseClearance + 0.014 + shoulderPad;
 
+  const activeUpperTex = config.photoTexture || config.patternTexture || null;
   const upperMat = createFabricMaterial(config.fabric, config.upperColor, {
-    photoTexture: config.photoTexture,
+    photoTexture: activeUpperTex,
     doubleSided: true,
     polygonOffsetUnits: -3,
     polygonOffsetFactor: -2,
-    striped: config.garment.stripedPattern && config.fabric === 'cotton' && !config.photoTexture,
+    striped:
+      config.garment.stripedPattern &&
+      config.fabric === 'cotton' &&
+      !activeUpperTex,
   });
   const outerShellMat = createFabricMaterial(config.fabric, config.upperColor, {
-    photoTexture: config.photoTexture,
+    photoTexture: activeUpperTex,
     doubleSided: true,
     polygonOffsetUnits: -5,
     polygonOffsetFactor: -3,
-    striped: config.garment.stripedPattern && config.fabric === 'cotton' && !config.photoTexture,
+    striped:
+      config.garment.stripedPattern &&
+      config.fabric === 'cotton' &&
+      !activeUpperTex,
   });
 
   const bottomFabric =
@@ -1523,6 +1558,13 @@ export function buildOutfitOnRig(
     doubleSided: true,
     polygonOffsetUnits: -2,
     polygonOffsetFactor: -1,
+  });
+
+  // Positive depth offset keeps the tucked inner shirt strictly BEHIND dark suit/blazer/waistcoat shells
+  const innerShirtMat = createFabricMaterial('cotton', '#f8fafc', {
+    doubleSided: true,
+    polygonOffsetUnits: 1,
+    polygonOffsetFactor: 1,
   });
 
   const hasCustomAccessoryHex =
@@ -1544,11 +1586,23 @@ export function buildOutfitOnRig(
     polygonOffsetUnits: -4,
   });
 
-  const beltLeatherMat = createFabricMaterial('leather', '#1b1410', {
-    polygonOffsetUnits: 2,
-    polygonOffsetFactor: 2,
-  });
-  const buckleMetalMat = createTrimMaterial('#cbd5e1', true, 2);
+  const beltLeatherMat = createFabricMaterial(
+    'leather',
+    config.productOverrides?.beltStrapHex && /^#[0-9a-f]{6}$/i.test(config.productOverrides.beltStrapHex)
+      ? config.productOverrides.beltStrapHex
+      : '#1b1410',
+    {
+      polygonOffsetUnits: 2,
+      polygonOffsetFactor: 2,
+    }
+  );
+  const buckleMetalMat = createTrimMaterial(
+    config.productOverrides?.beltBuckleHex && /^#[0-9a-f]{6}$/i.test(config.productOverrides.beltBuckleHex)
+      ? config.productOverrides.beltBuckleHex
+      : '#cbd5e1',
+    true,
+    2
+  );
   const buttonMat = createTrimMaterial('#2a2624', false, -6);
   const pearlButtonMat = createTrimMaterial('#e5e7eb', false, -6);
   const goldButtonMat = createTrimMaterial('#d4af37', true, -6);
@@ -1577,6 +1631,7 @@ export function buildOutfitOnRig(
     outerShellMat,
     lowerMat,
     crispShirtMat,
+    innerShirtMat,
     tieMat,
     beltLeatherMat,
     buckleMetalMat,
@@ -1605,7 +1660,11 @@ export function buildOutfitOnRig(
     rig.skeleton,
     shoeHex,
     footwearStyle,
-    rig.bodySkinMaterial
+    rig.bodySkinMaterial,
+    {
+      soleColorHex: config.productOverrides?.shoeSoleHex,
+      accentColorHex: config.productOverrides?.shoeAccentHex,
+    }
   );
   rig.setDefaultFootwearVisible(false);
   outfitFootwear.meshes.forEach((m) => {
@@ -1625,17 +1684,17 @@ export function buildOutfitOnRig(
 
   // Helper: Crisp tucked Dress Shirt + Tie under Blazers / Suits / Waistcoats
   const addInnerFormalShirtAndTie = (withTie: boolean, withCuffsInSleeve: boolean) => {
-    const shirt = buildSkinnedTorsoShell(rig, crispShirtMat, {
+    const shirt = buildSkinnedTorsoShell(rig, innerShirtMat, {
       yBottom: lm.waistY - 0.04,
       yTop: lm.neckBaseY + 0.005,
       radialOffset: upperBaseClearance,
       useUpperClearanceProfile: true,
       flareFactor: 1.0,
-      foldAmp: 0.0012,
+      foldAmp: 0.0008,
     });
     addPart(shirt.mesh, shirt.geo);
 
-    const collar = buildSkinnedCollar(rig, crispShirtMat, 'spread', upperBaseClearance);
+    const collar = buildSkinnedCollar(rig, innerShirtMat, 'spread', upperBaseClearance);
     addPart(collar.mesh, collar.geo);
 
     if (withTie) {
@@ -1646,11 +1705,12 @@ export function buildOutfitOnRig(
     if (!withCuffsInSleeve) {
       const sleeves = buildSkinnedSleeves(
         rig,
-        crispShirtMat,
+        innerShirtMat,
         upperBaseClearance,
         'full',
         undefined,
-        pearlButtonMat
+        pearlButtonMat,
+        Boolean(config.shortenLeftSleeveForWrist)
       );
       sleeves.meshes.forEach((m, idx) => addPart(m, sleeves.geometries[idx]));
     }
@@ -1673,7 +1733,8 @@ export function buildOutfitOnRig(
       upperBaseClearance,
       lm.gender === 'female' ? 'short' : 'full',
       undefined,
-      pearlButtonMat
+      pearlButtonMat,
+      Boolean(config.shortenLeftSleeveForWrist)
     );
     sleeves.meshes.forEach((m, idx) => addPart(m, sleeves.geometries[idx]));
 
@@ -1777,6 +1838,7 @@ export function buildOutfitOnRig(
       yTop: lm.neckBaseY + 0.006,
       radialOffset: outerCoatClearance,
       useUpperClearanceProfile: true,
+      isOuterLayer: true,
       flareFactor: 1.04 * drapeFlare,
       frontCutawayHalfAngleFn: vGapFn,
       foldAmp: 0.0014,
@@ -1797,7 +1859,9 @@ export function buildOutfitOnRig(
       outerShellMat,
       outerCoatClearance,
       'suit-jacket',
-      crispShirtMat
+      crispShirtMat,
+      undefined,
+      Boolean(config.shortenLeftSleeveForWrist)
     );
     sleeves.meshes.forEach((m, idx) => addPart(m, sleeves.geometries[idx]));
 
@@ -1881,6 +1945,7 @@ export function buildOutfitOnRig(
       yTop: lm.neckBaseY + 0.002,
       radialOffset: outerCoatClearance,
       useUpperClearanceProfile: true,
+      isOuterLayer: true,
       frontCutawayHalfAngleFn: vGapFn,
       foldAmp: 0.0012,
     });
@@ -1919,7 +1984,8 @@ export function buildOutfitOnRig(
       upperBaseClearance,
       isCasual ? 'rolled' : 'full',
       undefined,
-      pearlButtonMat
+      pearlButtonMat,
+      Boolean(config.shortenLeftSleeveForWrist)
     );
     sleeves.meshes.forEach((m, idx) => addPart(m, sleeves.geometries[idx]));
 
@@ -2073,7 +2139,15 @@ export function buildOutfitOnRig(
     });
     addPart(ribHem.mesh, ribHem.geo);
 
-    const sleeves = buildSkinnedSleeves(rig, upperMat, knitClearance, 'full');
+    const sleeves = buildSkinnedSleeves(
+      rig,
+      upperMat,
+      knitClearance,
+      'full',
+      undefined,
+      undefined,
+      Boolean(config.shortenLeftSleeveForWrist)
+    );
     sleeves.meshes.forEach((m, idx) => addPart(m, sleeves.geometries[idx]));
 
     if (activeBottomKind === 'skirt') {
@@ -2116,7 +2190,15 @@ export function buildOutfitOnRig(
     const hood = buildSkinnedCollar(rig, upperMat, 'hood', hoodClearance);
     addPart(hood.mesh, hood.geo);
 
-    const sleeves = buildSkinnedSleeves(rig, upperMat, hoodClearance, 'full');
+    const sleeves = buildSkinnedSleeves(
+      rig,
+      upperMat,
+      hoodClearance,
+      'full',
+      undefined,
+      undefined,
+      Boolean(config.shortenLeftSleeveForWrist)
+    );
     sleeves.meshes.forEach((m, idx) => addPart(m, sleeves.geometries[idx]));
 
     const pouch = buildSkinnedCurvedPatch(
@@ -2165,7 +2247,15 @@ export function buildOutfitOnRig(
     const collar = buildSkinnedCollar(rig, outerShellMat, 'mandarin', outerCoatClearance);
     addPart(collar.mesh, collar.geo);
 
-    const sleeves = buildSkinnedSleeves(rig, outerShellMat, outerCoatClearance, 'full');
+    const sleeves = buildSkinnedSleeves(
+      rig,
+      outerShellMat,
+      outerCoatClearance,
+      'full',
+      undefined,
+      undefined,
+      Boolean(config.shortenLeftSleeveForWrist)
+    );
     sleeves.meshes.forEach((m, idx) => addPart(m, sleeves.geometries[idx]));
 
     const zipTrack = buildSkinnedCurvedPatch(
@@ -2261,7 +2351,8 @@ export function buildOutfitOnRig(
       coatClearance,
       'full',
       undefined,
-      isSherwani || isGharara ? goldButtonMat : pearlButtonMat
+      isSherwani || isGharara ? goldButtonMat : pearlButtonMat,
+      Boolean(config.shortenLeftSleeveForWrist)
     );
     sleeves.meshes.forEach((m, idx) => addPart(m, sleeves.geometries[idx]));
 
@@ -2356,7 +2447,10 @@ export function buildOutfitOnRig(
       rig,
       upperMat,
       bodiceClearance,
-      isAbaya ? 'bell' : isGown ? 'cap' : 'full'
+      isAbaya ? 'bell' : isGown ? 'cap' : 'full',
+      undefined,
+      undefined,
+      Boolean(config.shortenLeftSleeveForWrist)
     );
     sleeves.meshes.forEach((m, idx) => addPart(m, sleeves.geometries[idx]));
 

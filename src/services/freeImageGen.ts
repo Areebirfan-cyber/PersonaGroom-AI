@@ -569,34 +569,67 @@ export function renderStudioGarmentIllustration(
   return canvas.toDataURL('image/png');
 }
 
+function stripLocationAndBuildingRiskTerms(text: string): string {
+  return String(text || '')
+    .replace(
+      /\b(lahore|karachi|islamabad|rawalpindi|pindi|multan|faisalabad|peshawar|quetta|sialkot|gujranwala|hyderabad|murree|badshahi|minar[-\s]*e[-\s]*pakistan|anarkali\s*bazaar|liberty\s*market|tariq\s*road|raja\s*bazaar|blue\s*area|ichhra|gulberg|clifton|saddar|dha|bahria|bazaar|bazar|market|markets|mall|malls|shop|shops|store|stores|street|road|city|cities|pakistan\s*monument|building|buildings|monument|monuments|architecture)\b/gi,
+      ' '
+    )
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 function buildEnhancedFashionPrompt(
   rawPrompt: string,
   options: FreeImageGenOptions = {}
 ): string {
   const { gender = 'men', stylePreference = 'traditional', advice } = options;
-  const cleanUser = (rawPrompt || advice?.top || 'Pakistani traditional outfit')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, 260);
+  const cleanPart = (v?: string, maxLen = 120) =>
+    stripLocationAndBuildingRiskTerms(
+      String(v || '')
+        .replace(/https?:\/\/\S+/gi, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+    ).slice(0, maxLen);
 
-  const audience =
-    gender === 'women'
-      ? 'Pakistani womenswear garment'
-      : gender === 'men'
-      ? 'Pakistani menswear garment'
-      : 'South Asian garment';
+  const ctxGender = `${gender || ''} ${advice?.detectedContext?.gender || ''}`.toLowerCase();
+  const garmentText = `${rawPrompt || ''} ${advice?.top || ''} ${advice?.bottom || ''} ${advice?.specificTopic || ''}`;
+  const isFemale =
+    /\b(women|woman|female|girl|girls|lady|ladies|bride|bridal|dulhan|larki|ladki|lrki|aurat|khawateen)\b/i.test(ctxGender) ||
+    (!/\b(men|man|male|boy|boys|guy|groom|dulha|larka|ladka|lrka|mard)\b/i.test(ctxGender) &&
+      /\b(lehenga|lehnga|sharara|gharara|anarkali|frock|maxi|saree|sari|dupatta|kurti|abaya|hijab|jhumka|bangles|women|woman|female|girl|larki|ladki)\b/i.test(
+        garmentText
+      ));
+  const isMale =
+    !isFemale &&
+    (/\b(men|man|male|boy|boys|guy|groom|dulha|larka|ladka|lrka|mard)\b/i.test(ctxGender) ||
+      /\b(sherwani|prince\s*coat|men|man|male|boy|larka|ladka|mard|groom|dulha)\b/i.test(garmentText));
 
-  const extras = [advice?.top, advice?.bottom, advice?.fabricRecommendation]
-    .filter(Boolean)
-    .join(', ')
-    .slice(0, 140);
+  const garmentTitle = cleanPart(advice?.specificTopic || rawPrompt || advice?.top || 'Pakistani couture outfit', 160);
+  const topAndBottom = [cleanPart(advice?.top, 110), cleanPart(advice?.bottom, 90)].filter(Boolean).join(', ');
+  const fabric = cleanPart(advice?.fabricRecommendation, 70);
+  const color = cleanPart(advice?.color, 65);
+  const footwear = cleanPart(advice?.footwear, 70);
+  const accessories = cleanPart(advice?.accessories, 70);
+
+  const genderPrefix = isFemale
+    ? `Pakistani woman wearing ${garmentTitle}`
+    : isMale
+    ? `Pakistani man wearing ${garmentTitle}`
+    : `South Asian fashion model wearing ${garmentTitle}`;
 
   return [
-    cleanUser,
-    extras,
-    audience,
-    `${stylePreference} style`,
-    'isolated studio clothing photograph, clean plain background, crisp fabric texture, high-resolution, no text, no watermark',
+    `${genderPrefix}`,
+    `full-body head-to-toe Pakistani fashion editorial lookbook photograph standing naturally on a plain neutral indoor studio floor`,
+    topAndBottom ? `outfit pieces: ${topAndBottom}` : '',
+    color ? `color palette: ${color}` : '',
+    fabric ? `fabric and craftsmanship: ${fabric}` : '',
+    footwear ? `complete footwear clearly visible on feet: ${footwear}` : 'complete matching traditional Pakistani footwear clearly visible on feet',
+    accessories ? `styling details: ${accessories}` : '',
+    stylePreference && String(stylePreference) !== 'auto' ? `${stylePreference} fashion aesthetic` : '',
+    'vertical 3:4 full-length framing showing entire body from top of head with headroom down to shoes resting on the studio floor',
+    'soft editorial studio lighting, photorealistic natural skin and authentic fabric drape, ultra sharp textile weave, plain seamless studio background',
+    'no buildings, no monuments, no city landmarks, no outdoor street scene, no architecture background, no random close-up portrait, no cropped head, no cut-off feet, no missing shoes, no incomplete garment, no collage, no text, no watermark',
   ]
     .filter(Boolean)
     .join(', ');
@@ -752,87 +785,12 @@ async function callServerImageEndpoint(payload: Record<string, any>, timeoutMs =
   }
 }
 
-async function tryClientOptionalEnvKeys(enhancedPrompt: string): Promise<string | null> {
-  const env = (import.meta as any)?.env || {};
-  const hfToken = typeof env.VITE_HF_TOKEN === 'string' ? env.VITE_HF_TOKEN.trim() : '';
-
-  if (hfToken) {
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 14000);
-    try {
-      const resp = await fetch(
-        'https://router.huggingface.co/hf-inference/models/black-forest-labs/FLUX.1-schnell',
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${hfToken}`,
-            'Content-Type': 'application/json',
-            Accept: 'image/png',
-          },
-          body: JSON.stringify({
-            inputs: enhancedPrompt.slice(0, 450),
-          }),
-          signal: controller.signal,
-        }
-      );
-      if (resp.ok) {
-        const blob = await resp.blob();
-        return await validateImageBlob(blob);
-      }
-    } catch {
-      // Silent advance
-    } finally {
-      window.clearTimeout(timer);
-    }
-  }
-
-  const cfAccountId = typeof env.VITE_CF_ACCOUNT_ID === 'string' ? env.VITE_CF_ACCOUNT_ID.trim() : '';
-  const cfToken = typeof env.VITE_CF_API_TOKEN === 'string' ? env.VITE_CF_API_TOKEN.trim() : '';
-
-  if (cfAccountId && cfToken) {
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 14000);
-    try {
-      const resp = await fetch(
-        `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(cfAccountId)}/ai/run/@cf/black-forest-labs/flux-1-schnell`,
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${cfToken}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            prompt: enhancedPrompt.slice(0, 450),
-            steps: 4,
-          }),
-          signal: controller.signal,
-        }
-      );
-      if (resp.ok) {
-        const contentType = (resp.headers.get('content-type') || '').toLowerCase();
-        if (contentType.includes('application/json')) {
-          const data = await resp.json().catch(() => null);
-          const b64Img = data?.result?.image;
-          if (typeof b64Img === 'string' && b64Img.length > 100) {
-            const dataUrl = b64Img.startsWith('data:') ? b64Img : `data:image/png;base64,${b64Img}`;
-            return await validateReturnedImageUrl(dataUrl, 10000);
-          }
-        } else if (contentType.startsWith('image/')) {
-          const blob = await resp.blob();
-          return await validateImageBlob(blob);
-        }
-      }
-    } catch {
-      // Silent advance
-    } finally {
-      window.clearTimeout(timer);
-    }
-  }
-
+async function tryClientOptionalEnvKeys(_enhancedPrompt: string): Promise<string | null> {
   return null;
 }
 
 export type OutfitImageSourceLayer =
+  | 'cloudflare'
   | 'gemini'
   | 'openverse'
   | 'svg_fallback';
@@ -845,13 +803,20 @@ export interface OutfitImageCandidate {
 export interface OutfitVisualSpec {
   garment?: string;
   title?: string;
+  bottom?: string;
   fabric?: string;
   colorName?: string;
   primaryColorHex?: string;
   secondaryColorHex?: string;
+  footwear?: string;
+  accessories?: string;
+  occasion?: string;
   gender?: 'men' | 'women' | 'unisex' | string;
+  category?: 'outfit' | 'skincare_grooming' | 'product_review' | 'greeting' | 'clarification' | 'general_advice' | string;
   searchQuery?: string;
   seedKey?: string;
+  pregeneratedImageUrl?: string;
+  pregeneratedImageSource?: string;
 }
 
 export interface OutfitVisualResult {
@@ -863,6 +828,7 @@ export interface OutfitVisualResult {
   primaryHex: string;
   secondaryHex: string;
   fabricLabel: string;
+  errorCode?: string;
 }
 
 function normalizeSixHex(hex?: string, defaultHex = '#0F4C3A'): string {
@@ -888,71 +854,172 @@ export function buildRealMarketDesignsUrl(spec: OutfitVisualSpec): string {
 
 export function buildFaceFreeStudioPrompt(spec: OutfitVisualSpec): string {
   const cleanText = (v?: string) =>
-    String(v || '')
-      .replace(/https?:\/\/\S+/gi, '')
-      .replace(/[^\w\s,\-/&]/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-  const color = cleanText(spec.colorName).slice(0, 45);
-  const fabric = cleanText(spec.fabric).slice(0, 45);
-  const garment = cleanText(spec.garment || spec.title || 'couture kurta outfit').slice(0, 90);
-  const combined = [color, fabric, garment].filter(Boolean).join(' ');
-  return `Flat-lay clothing and matching footwear outfit photograph of Pakistani ${combined}, neatly folded garments paired with matching shoes side-by-side on a clean plain studio surface, crisp studio lighting, strictly clothing and shoes only, zero human face, no head, no model`;
+    stripLocationAndBuildingRiskTerms(
+      String(v || '')
+        .replace(/https?:\/\/\S+/gi, '')
+        .replace(/[^\w\s,\-/&+#]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+    );
+  const cat = String(spec.category || 'outfit').toLowerCase();
+  if (cat === 'skincare_grooming' || cat === 'product_review') {
+    const product = cleanText(spec.title || spec.garment || 'skincare product bottle').slice(0, 95);
+    return `Clean luxury commercial product photograph of ${product}, minimal stone studio plinth, soft diffused editorial lighting, crisp label-free bottle aesthetics, sharp focus, zero text overlay, no human face, no clothing, no buildings`;
+  }
+
+  const genderKey = String(spec.gender || '').toLowerCase();
+  const garmentCueText = `${spec.title || ''} ${spec.garment || ''} ${spec.bottom || ''} ${spec.searchQuery || ''}`;
+  const isFemaleSpec =
+    /\b(women|woman|female|girl|lady|ladies|bride|bridal|dulhan|larki|ladki|aurat)\b/i.test(genderKey) ||
+    (!/\b(men|man|male|boy|guy|groom|dulha|larka|ladka|mard)\b/i.test(genderKey) &&
+      /\b(lehenga|lehnga|sharara|gharara|anarkali|frock|maxi|saree|sari|dupatta|kurti|abaya|hijab|women|female)\b/i.test(garmentCueText));
+  const isMaleSpec =
+    !isFemaleSpec &&
+    (/\b(men|man|male|boy|guy|groom|dulha|larka|ladka|mard)\b/i.test(genderKey) ||
+      /\b(men|male|sherwani|prince\s*coat|waistcoat|kurta\s*pajama)\b/i.test(garmentCueText));
+
+  const title = cleanText(spec.title).slice(0, 75);
+  const garment = cleanText(spec.garment).slice(0, 100);
+  const bottom = cleanText(spec.bottom).slice(0, 70);
+  const fabric = cleanText(spec.fabric).slice(0, 60);
+  const color = cleanText(spec.colorName).slice(0, 55);
+  const primaryHex = spec.primaryColorHex ? normalizeSixHex(spec.primaryColorHex) : '';
+  const secondaryHex = spec.secondaryColorHex ? normalizeSixHex(spec.secondaryColorHex) : '';
+  const footwear = cleanText(spec.footwear).slice(0, 65);
+  const accessories = cleanText(spec.accessories).slice(0, 65);
+  const occasion = cleanText(spec.occasion).slice(0, 40);
+
+  const outfitCoreRaw = [title, garment, bottom].filter(Boolean).join(', ') || 'smart tailored outfit';
+  const positiveCueForDomain = outfitCoreRaw.replace(
+    /\b(?:no|not|without|avoid)\s+(?:a\s+|an\s+|any\s+)?(?:kurta(?:\s*[- ]\s*shalwar|\s+pajama)?|shalwar\s*kameez|shalwar|kameez|dupatta|traditional\s+(?:embroidered\s+)?tunic|tunic|sherwani|lehenga|lehnga|gharara|sharara|anarkali)\b/gi,
+    ' '
+  );
+  const isTraditionalSpec =
+    /\b(kurta|sherwani|shalwar|kameez|lehenga|lehnga|gharara|sharara|anarkali|kalidar|sari|saree|kurti|prince\s*coat|waistcoat|bandhgala|dupatta)\b/i.test(
+      positiveCueForDomain
+    );
+  const isWesternSpec =
+    !isTraditionalSpec &&
+    /\b(shirt|button[\s-]*down|oxford|t-shirt|tee|polo|pant|pants|trouser|trousers|chino|chinos|jeans|denim|blazer|suit|jacket|coat|sneakers?|loafers?)\b/i.test(
+      positiveCueForDomain
+    );
+  const outfitCore = isWesternSpec
+    ? positiveCueForDomain
+        .replace(/\b(pakistani|traditional)\b/gi, ' ')
+        .replace(/\s+,/g, ',')
+        .replace(/,\s*,+/g, ', ')
+        .replace(/\s+/g, ' ')
+        .trim()
+    : outfitCoreRaw;
+  const colorCue = [color, primaryHex ? `primary shade ${primaryHex}` : '', secondaryHex ? `accent shade ${secondaryHex}` : '']
+    .filter(Boolean)
+    .join(' ');
+  const westernLabel = isFemaleSpec ? 'Western womenswear' : isMaleSpec ? 'Western menswear' : 'Western fashion';
+  const leadPhrase = isFemaleSpec
+    ? isWesternSpec ? `${westernLabel}, woman wearing ${outfitCore}` : `Pakistani woman wearing ${outfitCore}`
+    : isMaleSpec
+    ? isWesternSpec ? `${westernLabel}, man wearing ${outfitCore}` : `Pakistani man wearing ${outfitCore}`
+    : isWesternSpec
+    ? `${westernLabel}, fashion model wearing ${outfitCore}`
+    : `fashion model wearing ${outfitCore}`;
+
+  return [
+    leadPhrase,
+    isWesternSpec
+      ? `full-body head-to-toe ${westernLabel} studio fashion editorial photograph standing poised on a plain neutral indoor studio floor`
+      : 'full-body head-to-toe Pakistani fashion editorial photograph standing poised on a plain neutral indoor studio floor',
+    colorCue ? `exact colors: ${colorCue}` : '',
+    fabric ? `fabric texture: ${fabric}` : '',
+    footwear
+      ? `matching footwear clearly visible on floor: ${footwear}`
+      : isWesternSpec
+      ? 'clean white sneakers or leather loafers clearly visible on floor'
+      : 'matching Pakistani traditional footwear clearly visible on floor',
+    accessories ? `tasteful styling accessories: ${accessories}` : '',
+    occasion ? `${occasion} occasion aesthetic` : '',
+    'vertical 3:4 full-length portrait with generous headroom above head and visible floor below shoes, full garment silhouette completely visible, crisp fabric drape, soft magazine studio lighting, plain seamless studio backdrop',
+    isWesternSpec
+      ? 'no buildings, no monuments, no city landmarks, no outdoor street scene, no architecture background, no random close-up portrait, no cropped head, no cut-off feet, no missing shoes, no incomplete outfit, no side collage, no duplicate person, NOT kurta, NOT shalwar kameez, NOT traditional tunic, NOT dupatta, no text, no watermark'
+      : 'no buildings, no monuments, no city landmarks, no outdoor street scene, no architecture background, no random close-up portrait, no cropped head, no cut-off feet, no missing shoes, no incomplete outfit, no side collage, no duplicate person, no unrelated western attire, no text, no watermark',
+  ]
+    .filter(Boolean)
+    .join(', ');
 }
 
-export function buildGarmentSvgDataUri(spec: OutfitVisualSpec): string {
-  const primary = normalizeSixHex(spec.primaryColorHex, '#0F4C3A');
-  const secondary = normalizeSixHex(spec.secondaryColorHex, '#F4EFE6');
-  const textLower = `${spec.garment || ''} ${spec.title || ''} ${spec.gender || ''}`.toLowerCase();
-  const isWomen =
-    spec.gender === 'women' ||
-    /\b(women|bridal|lehenga|lehnga|sharara|gharara|anarkali|frock|kurti|saree|sari|dupatta)\b/i.test(
-      textLower
-    );
-  const safeTitle = (spec.title || spec.garment || 'Pakistani Couture Outfit')
-    .replace(/[<>&"]/g, '')
-    .slice(0, 44);
-  const safeFabric = (spec.fabric || 'Breathable Cotton / Silk Blend')
-    .replace(/[<>&"]/g, '')
-    .slice(0, 34);
+export function buildGarmentSvgDataUri(_spec: OutfitVisualSpec): string {
+  return '';
+}
 
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 640" width="512" height="640">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#0F172A"/>
-      <stop offset="100%" stop-color="#1E293B"/>
-    </linearGradient>
-    <linearGradient id="garment" x1="0" y1="0" x2="0.8" y2="1">
-      <stop offset="0%" stop-color="${primary}"/>
-      <stop offset="100%" stop-color="#090D16" stop-opacity="0.72"/>
-    </linearGradient>
-  </defs>
-  <rect width="512" height="640" fill="url(#bg)"/>
-  <circle cx="256" cy="240" r="175" fill="${primary}" fill-opacity="0.14"/>
-  <rect x="28" y="24" width="456" height="58" rx="14" fill="#0B1220" fill-opacity="0.78" stroke="${secondary}" stroke-opacity="0.35"/>
-  <text x="46" y="47" font-family="sans-serif" font-size="11" font-weight="700" fill="${secondary}" letter-spacing="1.4">STUDIO GARMENT CONCEPT</text>
-  <text x="46" y="69" font-family="sans-serif" font-size="15" font-weight="700" fill="#F8FAFC">${safeTitle}</text>
+function isValidImageUrl(url: unknown): url is string {
+  if (typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  return /^https:\/\//i.test(trimmed) || /^data:image\/[a-zA-Z0-9.+-]+;base64,/i.test(trimmed);
+}
 
-  <g transform="translate(256, 305)">
-    ${
-      isWomen
-        ? `<path d="M-54,-145 L-110,-112 L-92,-48 L-48,-82 L-62,65 L-145,205 L145,205 L62,65 L48,-82 L92,-48 L110,-112 L54,-145 Q0,-115 -54,-145 Z" fill="url(#garment)" stroke="${secondary}" stroke-width="2.5"/>
-           <path d="M-135,182 L135,182 L142,202 L-142,202 Z" fill="${secondary}" fill-opacity="0.78"/>
-           <path d="M-90,-115 Q0,-50 115,45 L95,70 Q-20,-20 -106,-92 Z" fill="${secondary}" fill-opacity="0.32" stroke="${secondary}" stroke-width="1.5"/>`
-        : `<path d="M-52,68 L-65,205 L-20,205 L-6,105 L6,105 L20,205 L65,205 L52,68 Z" fill="${secondary}" stroke="#94A3B8" stroke-width="1.5"/>
-           <path d="M-62,-145 L-118,-112 L-98,-44 L-52,-82 L-62,102 L62,102 L52,-82 L98,-44 L118,-112 L62,-145 Q0,-124 -62,-145 Z" fill="url(#garment)" stroke="${secondary}" stroke-width="2.5"/>
-           <rect x="-6" y="-132" width="12" height="145" rx="4" fill="${secondary}" fill-opacity="0.88"/>`
+async function readJsonSafely(resp: Response): Promise<any | null> {
+  const ct = (resp.headers.get('content-type') || '').toLowerCase();
+  if (!ct.includes('application/json')) return null;
+  try {
+    return await resp.json();
+  } catch {
+    return null;
+  }
+}
+
+async function tryCloudflareProxyEndpoint(
+  prompt: string,
+  timeoutMs = 18000
+): Promise<{ url?: string; errorCode?: string }> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const resp = await fetch('/api/cloudflare/ai', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt }),
+      signal: controller.signal,
+    });
+    if (resp.status === 400 || resp.status === 401 || resp.status === 403) {
+      return { errorCode: `CF_${resp.status}` };
     }
-  </g>
+    const data = await readJsonSafely(resp);
+    if (resp.ok && isValidImageUrl(data?.imageDataUrl)) {
+      return { url: data.imageDataUrl };
+    }
+    return { errorCode: String(data?.error || `CF_${resp.status}`) };
+  } catch {
+    return { errorCode: 'CF_TIMEOUT' };
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
 
-  <rect x="28" y="544" width="456" height="72" rx="14" fill="#0B1220" fill-opacity="0.9" stroke="#334155"/>
-  <circle cx="62" cy="580" r="14" fill="${primary}" stroke="#FFFFFF" stroke-width="2"/>
-  <circle cx="96" cy="580" r="14" fill="${secondary}" stroke="#FFFFFF" stroke-width="2"/>
-  <text x="126" y="575" font-family="sans-serif" font-size="11" font-weight="700" fill="${secondary}">FABRIC SWATCH</text>
-  <text x="126" y="596" font-family="sans-serif" font-size="14" font-weight="600" fill="#F8FAFC">${safeFabric}</text>
-</svg>`;
-
-  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+async function tryPixabayProxyEndpoint(
+  query: string,
+  timeoutMs = 10000
+): Promise<{ url?: string; errorCode?: string }> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const resp = await fetch('/api/pixabay', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query }),
+      signal: controller.signal,
+    });
+    if (resp.status === 400 || resp.status === 401 || resp.status === 403) {
+      return { errorCode: `PIXABAY_${resp.status}` };
+    }
+    const data = await readJsonSafely(resp);
+    if (resp.ok && isValidImageUrl(data?.imageUrl)) {
+      return { url: data.imageUrl };
+    }
+    return { errorCode: String(data?.error || `PIXABAY_${resp.status}`) };
+  } catch {
+    return { errorCode: 'PIXABAY_TIMEOUT' };
+  } finally {
+    window.clearTimeout(timer);
+  }
 }
 
 function verifyImageLoadsWithinTimeout(src: string, timeoutMs = 6500): Promise<boolean> {
@@ -987,7 +1054,7 @@ function verifyImageLoadsWithinTimeout(src: string, timeoutMs = 6500): Promise<b
   });
 }
 
-const GEMINI_SESSION_CACHE_PREFIX = 'pg_gemini_outfit_v2:';
+const GEMINI_SESSION_CACHE_PREFIX = 'pg_gemini_outfit_v3:';
 let geminiQueueTail: Promise<void> = Promise.resolve();
 let lastGeminiDispatchMs = 0;
 
@@ -1009,8 +1076,8 @@ function enqueueStaggeredGeminiTask<T>(task: () => Promise<T>, staggerMs = 300):
 }
 
 function buildGeminiSessionKey(spec: OutfitVisualSpec): string {
-  const raw = `${spec.garment || ''}|${spec.title || ''}|${spec.fabric || ''}|${spec.colorName || ''}|${spec.primaryColorHex || ''}`;
-  return `${GEMINI_SESSION_CACHE_PREFIX}${raw.toLowerCase().trim().slice(0, 140)}`;
+  const raw = `${spec.seedKey || ''}|${spec.gender || ''}|${spec.title || ''}|${spec.garment || ''}|${spec.fabric || ''}|${spec.colorName || ''}|${spec.primaryColorHex || ''}|${spec.secondaryColorHex || ''}|${spec.footwear || ''}`;
+  return `${GEMINI_SESSION_CACHE_PREFIX}${raw.toLowerCase().trim().slice(0, 220)}`;
 }
 
 function readGeminiSessionCache(key: string): string | null {
@@ -1033,21 +1100,62 @@ function writeGeminiSessionCache(key: string, imageUrl: string): void {
   }
 }
 
+async function tryBackupOutfitImageEndpoint(
+  endpoint: '/api/agent/generate-outfit-image' | '/api/agent/free-image',
+  spec: OutfitVisualSpec,
+  timeoutMs = 16000
+): Promise<{ url?: string; sourceLayer?: OutfitImageSourceLayer; errorCode?: string }> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const resp = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        tier: 'all',
+        prompt: buildFaceFreeStudioPrompt(spec),
+        colorName: spec.colorName || '',
+        fabric: spec.fabric || '',
+        garment: spec.garment || spec.title || '',
+        title: spec.title || '',
+        bottom: spec.bottom || '',
+        footwear: spec.footwear || '',
+        accessories: spec.accessories || '',
+        gender: spec.gender || 'men',
+      }),
+      signal: controller.signal,
+    });
+    const data = await readJsonSafely(resp);
+    if (resp.ok && isValidImageUrl(data?.imageUrl)) {
+      const layer: OutfitImageSourceLayer =
+        data?.sourceLayer === 'gemini' ? 'gemini' : 'cloudflare';
+      return { url: data.imageUrl, sourceLayer: layer };
+    }
+    return { errorCode: String(data?.errorCode || `BACKUP_${resp.status}`) };
+  } catch {
+    return { errorCode: 'BACKUP_TIMEOUT' };
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 async function tryGeminiOutfitImageEndpoint(
   spec: OutfitVisualSpec,
-  timeoutMs = 10000,
+  timeoutMs = 12000,
   bypassCache = false
-): Promise<string | null> {
+): Promise<{ url?: string; errorCode?: string }> {
   const sessionKey = buildGeminiSessionKey(spec);
   if (!bypassCache) {
     const cached = readGeminiSessionCache(sessionKey);
-    if (cached) return cached;
+    if (cached && isValidImageUrl(cached)) return { url: cached };
   }
 
   return enqueueStaggeredGeminiTask(async () => {
     if (!bypassCache) {
       const cachedWhileWaiting = readGeminiSessionCache(sessionKey);
-      if (cachedWhileWaiting) return cachedWhileWaiting;
+      if (cachedWhileWaiting && isValidImageUrl(cachedWhileWaiting)) {
+        return { url: cachedWhileWaiting };
+      }
     }
 
     const controller = new AbortController();
@@ -1063,18 +1171,24 @@ async function tryGeminiOutfitImageEndpoint(
           fabric: spec.fabric || '',
           garment: spec.garment || spec.title || '',
           title: spec.title || '',
+          bottom: spec.bottom || '',
+          footwear: spec.footwear || '',
+          accessories: spec.accessories || '',
           gender: spec.gender || 'men',
         }),
         signal: controller.signal,
       });
-      const data = await resp.json().catch(() => null);
-      if (resp.ok && data?.imageUrl && typeof data.imageUrl === 'string') {
-        writeGeminiSessionCache(sessionKey, data.imageUrl);
-        return data.imageUrl;
+      if (resp.status === 400 || resp.status === 401 || resp.status === 403) {
+        return { errorCode: `GEMINI_${resp.status}` };
       }
-      return null;
+      const data = await readJsonSafely(resp);
+      if (resp.ok && isValidImageUrl(data?.imageUrl)) {
+        writeGeminiSessionCache(sessionKey, data.imageUrl);
+        return { url: data.imageUrl };
+      }
+      return { errorCode: `GEMINI_${resp.status}` };
     } catch {
-      return null;
+      return { errorCode: 'GEMINI_TIMEOUT' };
     } finally {
       window.clearTimeout(timer);
     }
@@ -1082,11 +1196,11 @@ async function tryGeminiOutfitImageEndpoint(
 }
 
 async function fetchOpenverseOutfitPhotos(garment: string): Promise<string[]> {
-  const cleanGarment = (garment || 'Pakistani kurta')
+  const cleanGarment = (garment || 'tailored fashion outfit')
     .replace(/[^a-zA-Z0-9\s-]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
-    .slice(0, 60) || 'Pakistani kurta';
+    .slice(0, 60) || 'tailored fashion outfit';
 
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), 4500);
@@ -1127,54 +1241,25 @@ export async function generateImageWithFailover(
   const spec: OutfitVisualSpec = {
     title: options.advice?.specificTopic || options.advice?.top || prompt,
     garment: options.advice?.top || prompt,
+    bottom: options.advice?.bottom,
     fabric: options.advice?.fabricRecommendation,
     colorName: options.advice?.color,
     primaryColorHex: options.advice?.colorHexes?.[0],
     secondaryColorHex: options.advice?.colorHexes?.[1],
+    footwear: options.advice?.footwear,
+    accessories: options.advice?.accessories,
+    occasion: options.advice?.detectedContext?.occasion,
     gender: options.gender || 'men',
+    seedKey: `${options.advice?.specificTopic || ''}-${enhancedPrompt.length}`,
   };
 
-  // Image API 1: Gemini Native Image Generation (gemini-2.5-flash-image, 300ms staggered, sessionStorage cached)
-  const geminiUrl = await tryGeminiOutfitImageEndpoint(spec, 11000, false);
-  if (geminiUrl) {
-    return { imageUrl: geminiUrl, caption: 'Studio Outfit Preview (Gemini)' };
+  const generated = await generateOrFetchOutfitImage(spec);
+  if (generated.imageUrl && isValidImageUrl(generated.imageUrl)) {
+    return { imageUrl: generated.imageUrl, caption: 'Studio Outfit Preview' };
   }
-
-  // Optional Free Keys
-  const clientEnvImg = await tryClientOptionalEnvKeys(enhancedPrompt);
-  if (clientEnvImg) {
-    return { imageUrl: clientEnvImg, caption: 'Studio Outfit Preview' };
-  }
-
-  try {
-    const serverOptionalUrl = await callServerImageEndpoint(
-      {
-        tier: 'optional_keys',
-        prompt: enhancedPrompt,
-        advice: options.advice,
-        gender: options.gender || 'men',
-        stylePreference: options.stylePreference || 'traditional',
-      },
-      8000
-    );
-    return { imageUrl: serverOptionalUrl, caption: 'Studio Outfit Preview' };
-  } catch {
-    // Silent advance to Openverse -> Local Hex SVG
-  }
-
-  // Image API 2: Openverse Photograph Search
-  const openverseUrls = await fetchOpenverseOutfitPhotos(spec.garment || spec.title || 'kurta');
-  for (const ovUrl of openverseUrls) {
-    if (await verifyImageLoadsWithinTimeout(ovUrl, 5000)) {
-      return { imageUrl: ovUrl, caption: 'Studio Reference Concept (Openverse)' };
-    }
-  }
-
-  // Tier 3: Clean Hex-Color SVG Garment Card
-  const fallbackSvg = buildGarmentSvgDataUri(spec);
   return {
-    imageUrl: fallbackSvg,
-    caption: 'Studio Garment Concept',
+    imageUrl: '',
+    caption: generated.errorCode || 'IMAGE_UNAVAILABLE',
   };
 }
 
@@ -1200,27 +1285,30 @@ export async function editImageWithFailover(
     );
     return { imageUrl: editedUrl, caption: 'Edited Studio Look' };
   } catch {
-    const fallbackSvg = buildGarmentSvgDataUri({
-      title: editInstruction,
-      garment: editInstruction,
-      gender: options.gender || 'men',
-      primaryColorHex: options.advice?.colorHexes?.[0],
-      secondaryColorHex: options.advice?.colorHexes?.[1],
-    });
     return {
-      imageUrl: fallbackSvg,
-      caption: 'Studio Garment Concept',
+      imageUrl: '',
+      caption: 'IMAGE_EDIT_FAILED',
     };
   }
 }
 
 const outfitVisualCache = new Map<string, OutfitVisualResult>();
+let sequentialImageQueue: Promise<void> = Promise.resolve();
+
+function runSequentially<T>(task: () => Promise<T>): Promise<T> {
+  const next = sequentialImageQueue.then(task, task);
+  sequentialImageQueue = next.then(
+    () => undefined,
+    () => undefined
+  );
+  return next;
+}
 
 /**
- * Clean 3-Tier Automatic Outfit Image Waterfall:
- * - Image API 1: Gemini Native Image Generation (gemini-2.5-flash-image, staggered 300ms, cached in sessionStorage, face-free clothing flat-lay)
- * - Image API 2: Openverse Photograph Search API (?q=<garment> clothing&category=photograph&page_size=1)
- * - Tier 3: Guaranteed Hex-Color Vector Outfit Illustration (SVG fallback onError)
+ * Sequential 3-Tier Image Pipeline (no Promise.all across cards):
+ * 1) POST /api/cloudflare/ai (Flux -> SDXL Lightning backup)
+ * 2) POST /api/agent/generate-outfit-image (Gemini tier)
+ * 3) POST /api/pixabay (vertical photo search)
  */
 export async function generateOrFetchOutfitImage(
   spec: OutfitVisualSpec,
@@ -1229,69 +1317,131 @@ export async function generateOrFetchOutfitImage(
   const { preferredTierIndex = 0, refreshNonce = 0, bypassCache = false } = options;
   const primaryHex = normalizeSixHex(spec.primaryColorHex, '#0F4C3A');
   const secondaryHex = normalizeSixHex(spec.secondaryColorHex, '#F4EFE6');
-  const fabricLabel = (spec.fabric || 'Cotton / Silk Blend').trim();
+  const fabricLabel = (spec.fabric || '').trim();
   const marketDesignsUrl = buildRealMarketDesignsUrl(spec);
-  const fallbackSvgUrl = buildGarmentSvgDataUri({
-    ...spec,
-    primaryColorHex: primaryHex,
-    secondaryColorHex: secondaryHex,
-    fabric: fabricLabel,
-  });
+  const categoryKey = String(spec.category || 'outfit').toLowerCase();
 
-  const cacheKey = JSON.stringify([spec.garment, spec.title, primaryHex, secondaryHex, fabricLabel]);
+  if (
+    categoryKey === 'greeting' ||
+    categoryKey === 'clarification' ||
+    categoryKey === 'general_advice'
+  ) {
+    return {
+      imageUrl: '',
+      candidates: [],
+      fallbackSvgUrl: '',
+      marketDesignsUrl,
+      sourceLayer: 'svg_fallback',
+      primaryHex,
+      secondaryHex,
+      fabricLabel,
+      errorCode: 'SKIPPED_CATEGORY',
+    };
+  }
+
+  const promptText = buildFaceFreeStudioPrompt(spec);
+  const cacheKey = `${categoryKey}::${String(spec.seedKey || '').toLowerCase()}::${String(spec.gender || '').toLowerCase()}::${promptText.toLowerCase()}`;
+
   if (!bypassCache && refreshNonce === 0 && preferredTierIndex === 0) {
     const cached = outfitVisualCache.get(cacheKey);
     if (cached) return cached;
   }
 
-  const garmentQuery = spec.garment || spec.title || 'Pakistani kurta';
-  const svgCandidate: OutfitImageCandidate = { url: fallbackSvgUrl, sourceLayer: 'svg_fallback' };
+  const hasPregenerated =
+    !bypassCache &&
+    refreshNonce === 0 &&
+    isValidImageUrl(spec.pregeneratedImageUrl);
 
-  const geminiPromise =
-    preferredTierIndex === 0
-      ? tryGeminiOutfitImageEndpoint(spec, 10000, bypassCache)
-      : Promise.resolve<string | null>(null);
-  const openversePromise = fetchOpenverseOutfitPhotos(garmentQuery);
-
-  const [geminiRes, openverseRes] = await Promise.allSettled([
-    geminiPromise,
-    openversePromise,
-  ]);
-
-  const geminiUrl = geminiRes.status === 'fulfilled' ? geminiRes.value : null;
-  const openverseUrls = openverseRes.status === 'fulfilled' ? openverseRes.value : [];
-
-  const allCandidates: OutfitImageCandidate[] = [];
-  if (geminiUrl) {
-    allCandidates.push({ url: geminiUrl, sourceLayer: 'gemini' });
-  }
-  for (const ov of openverseUrls) {
-    allCandidates.push({ url: ov, sourceLayer: 'openverse' });
-  }
-  allCandidates.push(svgCandidate);
-
-  let orderedCandidates = allCandidates;
-  if (refreshNonce > 0 && allCandidates.length > 2) {
-    const nonSvg = allCandidates.slice(0, -1);
-    const shift = refreshNonce % nonSvg.length;
-    orderedCandidates = [...nonSvg.slice(shift), ...nonSvg.slice(0, shift), svgCandidate];
+  if (hasPregenerated && spec.pregeneratedImageUrl) {
+    const layer: OutfitImageSourceLayer =
+      spec.pregeneratedImageSource === 'cloudflare' ? 'cloudflare' : 'gemini';
+    const preResult: OutfitVisualResult = {
+      imageUrl: spec.pregeneratedImageUrl,
+      candidates: [{ url: spec.pregeneratedImageUrl, sourceLayer: layer }],
+      fallbackSvgUrl: '',
+      marketDesignsUrl,
+      sourceLayer: layer,
+      primaryHex,
+      secondaryHex,
+      fabricLabel,
+    };
+    outfitVisualCache.set(cacheKey, preResult);
+    return preResult;
   }
 
-  const result: OutfitVisualResult = {
-    imageUrl: orderedCandidates[0].url,
-    candidates: orderedCandidates,
-    fallbackSvgUrl,
-    marketDesignsUrl,
-    sourceLayer: orderedCandidates[0].sourceLayer,
-    primaryHex,
-    secondaryHex,
-    fabricLabel,
-  };
+  return runSequentially(async () => {
+    if (!bypassCache && refreshNonce === 0 && preferredTierIndex === 0) {
+      const cachedNow = outfitVisualCache.get(cacheKey);
+      if (cachedNow) return cachedNow;
+    }
 
-  if (refreshNonce === 0 && preferredTierIndex === 0) {
-    outfitVisualCache.set(cacheKey, result);
-  }
-  return result;
+    const candidates: OutfitImageCandidate[] = [];
+    const errors: string[] = [];
+
+    // Tier 1: Cloudflare Proxy (validate rendered image pixels/dimensions before accepting)
+    if (preferredTierIndex <= 0) {
+      const cf = await tryCloudflareProxyEndpoint(promptText, 18000);
+      if (cf.url) {
+        const isOk = await verifyImageLoadsWithinTimeout(cf.url, 6000);
+        if (isOk) {
+          candidates.push({ url: cf.url, sourceLayer: 'cloudflare' });
+        } else {
+          errors.push('CF_INVALID_IMAGE');
+        }
+      } else if (cf.errorCode) {
+        errors.push(cf.errorCode);
+      }
+    }
+
+    // Tier 2: Gemini Image (only if Tier 1 didn't yield a verified outfit image)
+    if (candidates.length === 0 && preferredTierIndex <= 1) {
+      const gm = await tryGeminiOutfitImageEndpoint(spec, 12000, bypassCache);
+      if (gm.url) {
+        const isOk = await verifyImageLoadsWithinTimeout(gm.url, 6000);
+        if (isOk) {
+          candidates.push({ url: gm.url, sourceLayer: 'gemini' });
+        } else {
+          errors.push('GEMINI_INVALID_IMAGE');
+        }
+      } else if (gm.errorCode) {
+        errors.push(gm.errorCode);
+      }
+    }
+
+    // Tier 3: Automatic Backup Switch on Gemini 503/429 or failure (Cloudflare / Hugging Face multi-provider chain)
+    if (candidates.length === 0) {
+      for (const backupEndpoint of ['/api/agent/generate-outfit-image', '/api/agent/free-image'] as const) {
+        const backup = await tryBackupOutfitImageEndpoint(backupEndpoint, spec, 16000);
+        if (backup.url) {
+          const isOk = await verifyImageLoadsWithinTimeout(backup.url, 6000);
+          if (isOk) {
+            candidates.push({ url: backup.url, sourceLayer: backup.sourceLayer || 'cloudflare' });
+            break;
+          }
+        } else if (backup.errorCode) {
+          errors.push(backup.errorCode);
+        }
+      }
+    }
+
+    // Never fall back to unrelated stock/location/monument photos when outfit generation fails.
+    const result: OutfitVisualResult = {
+      imageUrl: candidates[0]?.url || '',
+      candidates,
+      fallbackSvgUrl: '',
+      marketDesignsUrl,
+      sourceLayer: candidates[0]?.sourceLayer || 'svg_fallback',
+      primaryHex,
+      secondaryHex,
+      fabricLabel,
+      errorCode: candidates.length === 0 ? errors[errors.length - 1] || 'IMAGE_UNAVAILABLE' : undefined,
+    };
+
+    if (candidates.length > 0 && refreshNonce === 0 && preferredTierIndex === 0) {
+      outfitVisualCache.set(cacheKey, result);
+    }
+    return result;
+  });
 }
 
 export async function fetchOutfitVisual(spec: OutfitVisualSpec): Promise<OutfitVisualResult> {

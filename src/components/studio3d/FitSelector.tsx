@@ -15,10 +15,10 @@ export const FitSelector: React.FC<FitSelectorProps> = ({ selectedFit, onChange 
   return (
     <div className="space-y-2">
       <div className="flex items-center justify-between">
-        <span className="text-xs font-bold uppercase tracking-wider text-zinc-400">
+        <span className="text-xs font-bold uppercase tracking-wider text-[#A8A39B]">
           Fit | فٹنگ
         </span>
-        <span className="text-xs font-medium text-emerald-400">
+        <span className="text-xs font-medium text-[#DFC07A]">
           {activeSpec?.label}
         </span>
       </div>
@@ -33,12 +33,12 @@ export const FitSelector: React.FC<FitSelectorProps> = ({ selectedFit, onChange 
               onClick={() => onChange(fit.id)}
               className={`w-full rounded-xl border px-3 py-2 text-left transition cursor-pointer ${
                 active
-                  ? 'border-purple-500 bg-purple-600/25 text-[#F9FAFB] shadow-sm'
-                  : 'border-zinc-800 bg-zinc-950/60 text-zinc-200 hover:border-zinc-700 hover:bg-zinc-900'
+                  ? 'border-[#D6B36A]/55 bg-[#D6B36A]/[0.14] text-[#FAF6F0] shadow-sm'
+                  : 'border-[#D6B36A]/18 bg-white/[0.04] text-[#FAF6F0]/85 hover:border-[#D6B36A]/40 hover:bg-white/[0.07]'
               }`}
             >
               <div className="text-xs font-bold">{fit.label}</div>
-              <div className="mt-0.5 text-[11px] text-zinc-400">{fit.easeDesc}</div>
+              <div className="mt-0.5 text-[11px] text-[#A8A39B]">{fit.easeDesc}</div>
             </button>
           );
         })}

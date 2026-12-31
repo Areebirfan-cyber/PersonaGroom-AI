@@ -101,10 +101,10 @@ export const AdviceRatingCard: React.FC<AdviceRatingCardProps> = ({
 
   return (
     <div
-      className={`mt-3 rounded-xl border transition-all duration-300 ${
+      className={`mt-3 w-full max-w-full min-w-0 rounded-2xl border transition-all duration-300 ${
         isSubmitted && !isEditing
-          ? 'border-primary/30 bg-primary/5 p-3.5'
-          : 'border-border bg-card/70 p-4 shadow-xs'
+          ? 'liquid-glass-subcard border-primary/35 p-3.5'
+          : 'liquid-glass-subcard border-border p-4'
       }`}
       dir={isUrdu ? 'rtl' : 'ltr'}
     >
@@ -134,8 +134,8 @@ export const AdviceRatingCard: React.FC<AdviceRatingCardProps> = ({
                     size={18}
                     className={`transition-colors ${
                       active
-                        ? 'fill-amber-400 text-amber-400 drop-shadow-[0_0_6px_rgba(251,191,36,0.5)]'
-                        : 'text-muted-foreground/45 hover:text-amber-300'
+                        ? 'fill-primary text-primary drop-shadow-[0_0_8px_var(--primary-glow)]'
+                        : 'text-muted-foreground/45 hover:text-primary/80'
                     }`}
                   />
                 </button>
@@ -147,13 +147,13 @@ export const AdviceRatingCard: React.FC<AdviceRatingCardProps> = ({
             <span className="text-sm font-semibold text-foreground">
               {score}/5
               {score >= 4 ? (
-                <span className="ml-1 text-sm text-emerald-600 dark:text-emerald-400 font-normal">
+                <span className="ml-1 text-sm text-muted-foreground font-normal">
                   (Loved it)
                 </span>
               ) : score <= 2 ? (
-                <span className="ml-1 text-sm text-rose-500 font-normal">(Needs adjustment)</span>
+                <span className="ml-1 text-sm text-muted-foreground font-normal">(Needs adjustment)</span>
               ) : (
-                <span className="ml-1 text-sm text-amber-500 font-normal">(Good)</span>
+                <span className="ml-1 text-sm text-muted-foreground font-normal">(Good)</span>
               )}
             </span>
           )}
@@ -162,8 +162,8 @@ export const AdviceRatingCard: React.FC<AdviceRatingCardProps> = ({
         {/* Status / Toggle Controls */}
         <div className="flex items-center gap-2">
           {isSubmitted && !isEditing ? (
-            <div className="flex items-center gap-1 text-sm text-emerald-600 dark:text-emerald-400 font-medium">
-              <Check size={14} />
+            <div className="flex items-center gap-1 text-sm text-foreground font-medium">
+              <Check size={14} className="text-primary" />
               <span>{t.feedbackSaved}</span>
             </div>
           ) : (
@@ -219,9 +219,7 @@ export const AdviceRatingCard: React.FC<AdviceRatingCardProps> = ({
                     onClick={() => handleToggleTag(tag.id)}
                     className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium transition cursor-pointer ${
                       isSelected
-                        ? tag.type === 'positive'
-                          ? 'border border-emerald-500/50 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-semibold'
-                          : 'border border-rose-500/50 bg-rose-500/15 text-rose-700 dark:text-rose-300 font-semibold'
+                        ? 'atelier-cta-sheen border border-primary bg-gradient-brand text-primary-foreground font-semibold'
                         : 'border border-border bg-secondary/50 text-foreground hover:bg-secondary'
                     }`}
                   >
@@ -253,7 +251,7 @@ export const AdviceRatingCard: React.FC<AdviceRatingCardProps> = ({
                     : 'e.g. Love the mint shade, but prefer cigarette pants over loose shalwar next time.'
                 }
                 rows={2}
-                className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/65 focus:border-primary focus:outline-none"
+                className="w-full rounded-xl border border-border bg-secondary/50 px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/70 focus:border-primary focus:outline-none"
               />
             </div>
           ) : (
@@ -271,12 +269,12 @@ export const AdviceRatingCard: React.FC<AdviceRatingCardProps> = ({
           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
             <span className="text-sm text-muted-foreground">
               {score >= 4 ? (
-                <span className="text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
-                  <ThumbsUp size={13} /> Will favor this aesthetic in future suggestions
+                <span className="text-foreground flex items-center gap-1">
+                  <ThumbsUp size={13} className="text-primary" /> Will favor this aesthetic in future suggestions
                 </span>
               ) : score <= 2 ? (
-                <span className="text-rose-500 flex items-center gap-1">
-                  <ThumbsDown size={13} /> Will avoid these elements in future looks
+                <span className="text-muted-foreground flex items-center gap-1">
+                  <ThumbsDown size={13} className="text-primary" /> Will avoid these elements in future looks
                 </span>
               ) : (
                 'Helps refine future suggestions'
@@ -297,7 +295,7 @@ export const AdviceRatingCard: React.FC<AdviceRatingCardProps> = ({
               <button
                 type="button"
                 onClick={() => handleSubmit()}
-                className="rounded-md bg-primary px-3.5 py-1.5 text-sm font-semibold text-[#F9FAFB] shadow-xs hover:bg-primary/90 transition flex items-center gap-1.5 cursor-pointer"
+                className="atelier-cta-sheen rounded-xl bg-gradient-brand px-3.5 py-1.5 text-sm font-semibold text-primary-foreground shadow-xs hover:opacity-92 transition flex items-center gap-1.5 cursor-pointer"
               >
                 <Check size={14} />
                 <span>Save Feedback</span>

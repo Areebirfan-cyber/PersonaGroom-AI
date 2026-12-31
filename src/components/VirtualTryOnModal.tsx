@@ -284,23 +284,23 @@ export const VirtualTryOnModal: React.FC<Props> = ({
 
         // Draw crisp split divider line & before/after labels
         ctx.save();
-        ctx.strokeStyle = '#d4af37';
+        ctx.strokeStyle = '#DFC07A';
         ctx.lineWidth = 2.5;
         ctx.beginPath();
         ctx.moveTo(splitX, 0);
         ctx.lineTo(splitX, h);
         ctx.stroke();
 
-        ctx.fillStyle = '#d4af37';
+        ctx.fillStyle = '#DFC07A';
         ctx.beginPath();
         ctx.arc(splitX, h / 2, 16, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = '#09090b';
+        ctx.strokeStyle = '#090A0D';
         ctx.lineWidth = 2;
         ctx.stroke();
 
         // Arrows inside split handle
-        ctx.strokeStyle = '#09090b';
+        ctx.strokeStyle = '#090A0D';
         ctx.lineWidth = 2;
         ctx.beginPath();
         ctx.moveTo(splitX - 6, h / 2);
@@ -315,12 +315,12 @@ export const VirtualTryOnModal: React.FC<Props> = ({
 
         // Before / After corner badges rendered neatly on Canvas
         ctx.font = '600 13px sans-serif';
-        ctx.fillStyle = 'rgba(0,0,0,0.68)';
+        ctx.fillStyle = 'rgba(9,10,13,0.82)';
         ctx.fillRect(14, 14, 72, 26);
         ctx.fillRect(w - 86, 14, 72, 26);
-        ctx.fillStyle = '#ffffff';
+        ctx.fillStyle = '#A8A39B';
         ctx.fillText('BEFORE', 24, 32);
-        ctx.fillStyle = '#fde68a';
+        ctx.fillStyle = '#FAF6F0';
         ctx.fillText('AFTER', w - 72, 32);
         ctx.restore();
       } else {
@@ -589,22 +589,22 @@ export const VirtualTryOnModal: React.FC<Props> = ({
   });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-2 sm:p-4 backdrop-blur-md">
+    <div className="atelier-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4">
       <div
-        className={`liquid-glass-card relative flex h-[95dvh] w-full max-w-6xl flex-col overflow-hidden rounded-3xl border border-border text-foreground shadow-2xl ${
+        className={`liquid-glass-card atelier-modal-enter relative flex h-[95dvh] w-full max-w-6xl flex-col overflow-hidden rounded-[26px] border border-border text-foreground shadow-2xl ${
           isUrdu ? 'font-urdu text-right' : ''
         }`}
         dir={isUrdu ? 'rtl' : 'ltr'}
       >
         {/* Header */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/80 bg-card/75 px-4 py-3 sm:px-6 shrink-0">
+        <div className="atelier-modal-header flex flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-6 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl border border-primary/35 bg-primary/15 text-primary">
               <Shirt size={19} strokeWidth={1.75} />
             </span>
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h2 className="font-display text-sm sm:text-sm font-bold truncate">
+                <h2 className="font-display text-lg sm:text-xl font-bold tracking-tight truncate">
                   Virtual Outfit Try-On Studio
                 </h2>
                 <span className="hidden sm:inline-block text-sm font-medium text-muted-foreground">
@@ -665,10 +665,10 @@ export const VirtualTryOnModal: React.FC<Props> = ({
         {/* Main 2-Column Workspace */}
         <div className="flex-1 overflow-y-auto lg:overflow-hidden grid grid-cols-1 lg:grid-cols-12">
           {/* LEFT COLUMN: Interactive HTML5 Canvas + View Mode Bar + Fine Controls */}
-          <div className="lg:col-span-7 flex flex-col border-b lg:border-b-0 lg:border-r border-border/75 bg-black/15 p-3 sm:p-4 gap-3 lg:overflow-y-auto">
+          <div className="lg:col-span-7 flex flex-col border-b lg:border-b-0 lg:border-r border-border/60 bg-background/15 p-3 sm:p-4 gap-3 lg:overflow-y-auto">
             {/* View Switcher & Quick Canvas Toolbar */}
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="inline-flex items-center gap-1 rounded-xl border border-border bg-card/80 p-1">
+              <div className="liquid-glass-subcard inline-flex items-center gap-1 rounded-xl border border-border/80 p-1">
                 <button
                   type="button"
                   onClick={() => setViewMode('editor')}
@@ -740,7 +740,7 @@ export const VirtualTryOnModal: React.FC<Props> = ({
 
             {/* Primary Viewport: No Photo Yet vs Interactive Canvas vs Side-by-Side */}
             {!photoDataUrl ? (
-              <div className="flex flex-1 min-h-[340px] flex-col items-center justify-center gap-4 rounded-3xl border border-dashed border-border bg-card/45 p-6 text-center">
+              <div className="liquid-glass-subcard flex flex-1 min-h-[340px] flex-col items-center justify-center gap-4 rounded-3xl border border-dashed border-border/80 p-6 text-center">
                 <span className="flex h-14 w-14 items-center justify-center rounded-2xl border border-primary/35 bg-primary/12 text-primary">
                   <Camera size={24} strokeWidth={1.75} />
                 </span>
@@ -757,7 +757,7 @@ export const VirtualTryOnModal: React.FC<Props> = ({
                       onClose();
                       onOpenCameraForPhoto();
                     }}
-                    className="inline-flex min-h-[42px] items-center gap-2 rounded-full bg-gradient-brand px-5 py-2 text-sm font-semibold text-primary-foreground shadow-sm hover:opacity-92 transition cursor-pointer"
+                    className="atelier-cta-sheen inline-flex min-h-[42px] items-center gap-2 rounded-full bg-gradient-brand px-5 py-2 text-sm font-semibold text-primary-foreground shadow-sm hover:opacity-92 transition cursor-pointer"
                   >
                     <Camera size={14} />
                     <span>Open Live Camera</span>
@@ -867,7 +867,7 @@ export const VirtualTryOnModal: React.FC<Props> = ({
 
                 <div className="flex flex-wrap items-center gap-1.5">
                   {/* Layer Mode Toggle: Full Outfit vs Top/Jacket Only */}
-                  <div className="inline-flex rounded-full border border-border bg-card/80 p-0.5 text-sm">
+                  <div className="liquid-glass-subcard inline-flex rounded-full border border-border/80 p-0.5 text-sm">
                     <button
                       type="button"
                       onClick={() => setTransform((p) => ({ ...p, layerMode: 'full' }))}
@@ -1008,7 +1008,7 @@ export const VirtualTryOnModal: React.FC<Props> = ({
                         }}
                         title={swatch.name}
                         className={`h-6 w-6 rounded-full border-2 transition cursor-pointer ${
-                          isSelected ? 'border-primary scale-110 shadow-sm' : 'border-white/30 hover:scale-105'
+                          isSelected ? 'border-primary scale-110 shadow-sm' : 'border-border/70 hover:scale-105'
                         }`}
                         style={{ backgroundColor: swatch.primaryHex }}
                         aria-label={`Select color ${swatch.name}`}
@@ -1021,10 +1021,10 @@ export const VirtualTryOnModal: React.FC<Props> = ({
           </div>
 
           {/* RIGHT COLUMN: Persona Clothing Catalog + Saved Looks Gallery */}
-          <div className="lg:col-span-5 flex flex-col bg-card/40 p-3 sm:p-4 gap-3 lg:overflow-hidden">
+          <div className="lg:col-span-5 flex flex-col bg-secondary/20 backdrop-blur-md p-3 sm:p-4 gap-3 lg:overflow-hidden">
             {/* Top Tabs: Catalog vs Saved Looks */}
             <div className="flex items-center justify-between gap-2 shrink-0">
-              <div className="inline-flex rounded-xl border border-border bg-card/85 p-1">
+              <div className="liquid-glass-subcard inline-flex rounded-xl border border-border/80 p-1">
                 <button
                   type="button"
                   onClick={() => setRightTab('catalog')}
@@ -1063,7 +1063,7 @@ export const VirtualTryOnModal: React.FC<Props> = ({
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       placeholder="Search Sherwani, Kurta, Sharara, Velvet..."
-                      className="w-full rounded-xl border border-border bg-card/75 pl-9 pr-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:border-primary/60"
+                      className="w-full rounded-xl border border-border/80 bg-secondary/45 backdrop-blur-md pl-9 pr-3 py-2 text-sm text-foreground placeholder:text-muted-foreground outline-none focus:border-primary/60"
                     />
                   </div>
 
@@ -1082,8 +1082,8 @@ export const VirtualTryOnModal: React.FC<Props> = ({
                         onClick={() => setCatalogFilter(f.id as CatalogFilter)}
                         className={`shrink-0 rounded-full border px-3 py-1 text-sm font-semibold transition cursor-pointer ${
                           catalogFilter === f.id
-                            ? 'border-primary bg-primary text-primary-foreground'
-                            : 'border-border bg-card/70 text-muted-foreground hover:text-foreground'
+                            ? 'border-primary bg-gradient-brand text-primary-foreground shadow-sm'
+                            : 'liquid-glass-pill border-border/80 text-muted-foreground hover:text-foreground'
                         }`}
                       >
                         {f.label}
@@ -1122,7 +1122,7 @@ export const VirtualTryOnModal: React.FC<Props> = ({
                                   : item.gender}
                               </span>
                               <span className="text-sm text-muted-foreground">·</span>
-                              <span className="text-sm font-medium text-emerald-500">{item.estimatedBudgetPkr}</span>
+                              <span className="text-sm font-medium text-foreground tabular-nums">{item.estimatedBudgetPkr}</span>
                             </div>
                             <p className="text-sm sm:text-sm font-bold text-foreground leading-snug">{item.title}</p>
                             <p className="text-sm text-muted-foreground line-clamp-1">{item.subtitle}</p>
@@ -1132,17 +1132,17 @@ export const VirtualTryOnModal: React.FC<Props> = ({
                           <div className="flex flex-col items-end gap-2 shrink-0">
                             <div className="flex items-center gap-1">
                               <span
-                                className="h-4 w-4 rounded-full border border-white/30"
+                                className="h-4 w-4 rounded-full border border-border/75"
                                 style={{ backgroundColor: item.primaryHex }}
                                 title="Main shade"
                               />
                               <span
-                                className="h-4 w-4 rounded-full border border-white/30"
+                                className="h-4 w-4 rounded-full border border-border/75"
                                 style={{ backgroundColor: item.secondaryHex }}
                                 title="Secondary shade"
                               />
                               <span
-                                className="h-4 w-4 rounded-full border border-white/30"
+                                className="h-4 w-4 rounded-full border border-border/75"
                                 style={{ backgroundColor: item.trimHex }}
                                 title="Accent trim"
                               />
@@ -1184,7 +1184,7 @@ export const VirtualTryOnModal: React.FC<Props> = ({
                         <p className="text-sm sm:text-sm font-bold text-foreground truncate">{saved.title}</p>
                         <div className="flex items-center gap-2 text-sm text-muted-foreground">
                           <span
-                            className="h-2.5 w-2.5 rounded-full border border-white/30"
+                            className="h-2.5 w-2.5 rounded-full border border-border/75"
                             style={{ backgroundColor: saved.primaryHex }}
                           />
                           <span className="capitalize">{saved.gender}</span>
@@ -1229,7 +1229,7 @@ export const VirtualTryOnModal: React.FC<Props> = ({
                   <p className="font-bold text-foreground truncate">{activeOutfit.title}</p>
                   <p className="text-sm text-muted-foreground truncate">{activeOutfit.accessoriesDesc}</p>
                 </div>
-                <span className="text-sm font-semibold text-emerald-500 shrink-0">
+                <span className="text-sm font-semibold text-foreground tabular-nums shrink-0">
                   {activeOutfit.estimatedBudgetPkr}
                 </span>
               </div>
@@ -1269,7 +1269,7 @@ export const VirtualTryOnModal: React.FC<Props> = ({
         </div>
 
         {/* Bottom Primary Action Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/80 bg-card/85 px-4 py-3 sm:px-6 shrink-0">
+        <div className="atelier-modal-footer flex flex-wrap items-center justify-between gap-2 px-4 py-3 sm:px-6 shrink-0">
           <p className="text-sm text-muted-foreground">
             100% client-side HTML5 Canvas preview · No paid APIs or subscriptions required
           </p>
@@ -1289,7 +1289,7 @@ export const VirtualTryOnModal: React.FC<Props> = ({
               type="button"
               onClick={handleSaveLookClick}
               disabled={!photoDataUrl || isSaving}
-              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-gradient-brand px-5 py-2 text-sm font-semibold text-primary-foreground shadow-sm transition hover:opacity-92 disabled:opacity-45 cursor-pointer"
+              className="atelier-cta-sheen inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-gradient-brand px-5 py-2 text-sm font-semibold text-primary-foreground shadow-sm transition hover:opacity-92 disabled:opacity-45 cursor-pointer"
             >
               {saveSuccessBadge ? <BookmarkCheck size={14} /> : <Bookmark size={14} />}
               <span>{isSaving ? 'Saving...' : saveSuccessBadge ? 'Look Saved' : 'Save Preferred Look'}</span>

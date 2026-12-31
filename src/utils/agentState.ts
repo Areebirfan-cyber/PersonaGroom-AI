@@ -9,6 +9,7 @@ import {
   StyleSelection,
   StylingAdvice,
 } from '../types';
+import type { Studio3DAction } from '../components/studio3d/studioActions';
 
 export interface ParsedAgentRunwayState {
   garment?: string;
@@ -56,8 +57,10 @@ export interface ParsedAgentState {
   season?: Season;
   styleSelection?: StyleSelection;
   topicType?: 'outfit' | 'grooming' | 'clarification';
+  intent?: 'fashion_outfit' | 'grooming_care' | 'product_info' | 'general';
   runway?: ParsedAgentRunwayState | null;
   darzi_slip?: ParsedAgentDarziSlipState | null;
+  studio_actions?: Studio3DAction[];
   hasExplicitSyncLanguage?: boolean;
   hasSyncOptions?: boolean;
 }
@@ -294,6 +297,15 @@ function normalizeRawAgentObject(rawObj: any): ParsedAgentState | null {
       ? (rawTopic as ParsedAgentState['topicType'])
       : undefined;
 
+  const rawIntent = String(rawObj.intent ?? ui.intent ?? '').trim().toLowerCase();
+  const intent: ParsedAgentState['intent'] =
+    rawIntent === 'fashion_outfit' ||
+    rawIntent === 'grooming_care' ||
+    rawIntent === 'product_info' ||
+    rawIntent === 'general'
+      ? (rawIntent as ParsedAgentState['intent'])
+      : undefined;
+
   // Normalize 3D Runway state
   const rawRunway =
     rawObj.runway_3d ?? rawObj.runway ?? rawObj['3d_runway'] ?? rawObj.runway_config ?? rawObj.outfit_3d;
@@ -390,6 +402,12 @@ function normalizeRawAgentObject(rawObj: any): ParsedAgentState | null {
     };
   }
 
+  const rawStudioActions = Array.isArray(rawObj.studio_actions ?? rawObj.studioActions)
+    ? (rawObj.studio_actions ?? rawObj.studioActions).filter(
+        (act: any) => act && typeof act === 'object' && typeof act.type === 'string'
+      )
+    : undefined;
+
   return {
     area,
     gender,
@@ -406,8 +424,12 @@ function normalizeRawAgentObject(rawObj: any): ParsedAgentState | null {
     season,
     styleSelection,
     topicType,
+    intent,
     runway,
     darzi_slip,
+    ...(rawStudioActions && rawStudioActions.length > 0
+      ? { studio_actions: rawStudioActions as Studio3DAction[] }
+      : {}),
   };
 }
 
@@ -465,8 +487,13 @@ function mergeParsedStates(
     season: overlay.season || base.season,
     styleSelection: overlay.styleSelection || base.styleSelection,
     topicType: overlay.topicType || base.topicType,
+    intent: overlay.intent || base.intent,
     runway: overlay.runway ?? base.runway ?? null,
     darzi_slip: overlay.darzi_slip ?? base.darzi_slip ?? null,
+    studio_actions:
+      overlay.studio_actions?.length
+        ? overlay.studio_actions
+        : base.studio_actions,
     hasExplicitSyncLanguage: Boolean(overlay.hasExplicitSyncLanguage || base.hasExplicitSyncLanguage),
     hasSyncOptions: Boolean(overlay.hasSyncOptions || base.hasSyncOptions),
   };

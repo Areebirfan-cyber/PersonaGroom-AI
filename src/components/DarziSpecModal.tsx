@@ -220,24 +220,24 @@ Created via PersonaGroom AI`;
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-in fade-in duration-200">
+    <div className="atelier-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-200">
       <div
-        className={`relative flex max-h-[92vh] w-full max-w-2xl flex-col rounded-2xl border border-border bg-card text-foreground shadow-2xl overflow-hidden ${
+        className={`liquid-glass-card atelier-modal-enter relative flex max-h-[92vh] w-full max-w-2xl flex-col rounded-[26px] border border-border text-foreground shadow-2xl overflow-hidden ${
           isUrdu ? 'font-urdu text-right' : ''
         }`}
         dir={isUrdu ? 'rtl' : 'ltr'}
       >
         {/* Header */}
-        <div className="flex items-center justify-between gap-2 border-b border-border px-5 sm:px-6 py-4 bg-muted/40">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary/15 text-primary shrink-0">
-              <Scissors className="h-5 w-5" />
+        <div className="atelier-modal-header flex items-center justify-between gap-2 px-5 py-3.5">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl border border-primary/30 bg-primary/12 text-primary shrink-0">
+              <Scissors className="h-4 w-4" />
             </div>
             <div className="min-w-0">
-              <h2 className="font-display text-sm sm:text-sm font-bold leading-tight truncate">
+              <h2 className="font-display text-lg sm:text-xl font-bold leading-tight truncate">
                 {labels.modalTitle}
               </h2>
-              <p className="text-sm text-muted-foreground truncate">
+              <p className="text-xs text-muted-foreground truncate">
                 {labels.subtitle}
               </p>
             </div>
@@ -252,7 +252,7 @@ Created via PersonaGroom AI`;
                   setQuickPrompt('');
                   onClearSlip();
                 }}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-2 text-sm font-semibold text-foreground hover:text-destructive hover:border-destructive/40 hover:bg-destructive/5 transition cursor-pointer"
+                className="liquid-glass-pill inline-flex items-center gap-1.5 rounded-xl border border-border px-3 py-2 text-sm font-semibold text-foreground hover:text-destructive hover:border-destructive/40 hover:bg-destructive/5 transition cursor-pointer"
                 title={labels.clearResetBtn}
               >
                 <Trash2 size={15} />
@@ -297,7 +297,7 @@ Created via PersonaGroom AI`;
                     onChange={(e) => setQuickPrompt(e.target.value)}
                     disabled={isAnalyzingPrompt}
                     placeholder={labels.inputPlaceholder}
-                    className="w-full rounded-xl border border-border bg-card px-4 py-3 text-sm text-foreground placeholder:text-muted-foreground/75 focus:border-primary focus:outline-none disabled:opacity-60"
+                    className="w-full rounded-xl border border-border bg-secondary/45 px-4 py-3 text-sm text-foreground placeholder:text-muted-foreground/75 focus:border-primary focus:outline-none disabled:opacity-60"
                   />
                 </label>
 
@@ -315,7 +315,7 @@ Created via PersonaGroom AI`;
                         type="button"
                         disabled={isAnalyzingPrompt}
                         onClick={() => setQuickPrompt(sample)}
-                        className="rounded-lg border border-border bg-card px-3 py-1.5 text-sm font-medium text-foreground hover:border-primary/40 hover:text-primary transition cursor-pointer disabled:opacity-50"
+                        className="liquid-glass-pill rounded-xl border border-border px-3 py-1.5 text-sm font-medium text-foreground hover:border-primary/45 hover:text-primary transition cursor-pointer disabled:opacity-50"
                       >
                         {sample}
                       </button>
@@ -325,7 +325,7 @@ Created via PersonaGroom AI`;
                   <button
                     type="submit"
                     disabled={!quickPrompt.trim() || isAnalyzingPrompt}
-                    className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-[#F9FAFB] shadow-elegant hover:opacity-90 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ml-auto"
+                    className="atelier-cta-sheen inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-brand px-5 py-2.5 text-sm font-semibold text-primary-foreground shadow-elegant hover:opacity-92 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ml-auto"
                   >
                     {isAnalyzingPrompt ? (
                       <>
@@ -367,7 +367,7 @@ Created via PersonaGroom AI`;
                   <span className="rounded-md bg-primary/15 text-primary px-3 py-1 text-sm font-bold">
                     {fitPreference} Fit
                   </span>
-                  <span className="rounded-md border border-border bg-card px-3 py-1 text-sm font-semibold text-foreground">
+                  <span className="liquid-glass-pill rounded-lg border border-border px-3 py-1 text-sm font-semibold text-foreground">
                     {labels.badge}
                   </span>
                 </div>
@@ -386,7 +386,7 @@ Created via PersonaGroom AI`;
 
               {/* 6 Design & Stitching Spec Cards (Color, Embroidery/Work, Collar, Daman, Sleeves, Bottom) */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="bg-card p-3.5 rounded-xl border border-border">
+                <div className="liquid-glass-subcard p-3.5 rounded-xl border border-border">
                   <span className="text-muted-foreground block text-sm font-bold mb-1">
                     {labels.colorLabel}
                   </span>
@@ -398,7 +398,7 @@ Created via PersonaGroom AI`;
                   </span>
                 </div>
 
-                <div className="bg-card p-3.5 rounded-xl border border-border">
+                <div className="liquid-glass-subcard p-3.5 rounded-xl border border-border">
                   <span className="text-muted-foreground block text-sm font-bold mb-1">
                     {labels.embroideryLabel}
                   </span>
@@ -407,7 +407,7 @@ Created via PersonaGroom AI`;
                   </span>
                 </div>
 
-                <div className="bg-card p-3.5 rounded-xl border border-border">
+                <div className="liquid-glass-subcard p-3.5 rounded-xl border border-border">
                   <span className="text-muted-foreground block text-sm font-bold mb-1">
                     {labels.collarNeck}
                   </span>
@@ -416,7 +416,7 @@ Created via PersonaGroom AI`;
                   </span>
                 </div>
 
-                <div className="bg-card p-3.5 rounded-xl border border-border">
+                <div className="liquid-glass-subcard p-3.5 rounded-xl border border-border">
                   <span className="text-muted-foreground block text-sm font-bold mb-1">
                     {labels.damanPatti}
                   </span>
@@ -425,7 +425,7 @@ Created via PersonaGroom AI`;
                   </span>
                 </div>
 
-                <div className="bg-card p-3.5 rounded-xl border border-border">
+                <div className="liquid-glass-subcard p-3.5 rounded-xl border border-border">
                   <span className="text-muted-foreground block text-sm font-bold mb-1">
                     {labels.sleevesCuffs}
                   </span>
@@ -434,7 +434,7 @@ Created via PersonaGroom AI`;
                   </span>
                 </div>
 
-                <div className="bg-card p-3.5 rounded-xl border border-border">
+                <div className="liquid-glass-subcard p-3.5 rounded-xl border border-border">
                   <span className="text-muted-foreground block text-sm font-bold mb-1">
                     {labels.bottomCut}
                   </span>
@@ -445,7 +445,7 @@ Created via PersonaGroom AI`;
               </div>
 
               {/* Tailor Naap (To Be Filled by Darzi) + Fit Preference */}
-              <div className="rounded-xl border border-border bg-card p-4 space-y-3">
+              <div className="liquid-glass-subcard rounded-xl border border-border p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <Ruler size={16} className="text-primary" />
@@ -484,7 +484,7 @@ Created via PersonaGroom AI`;
                           onClick={() => setFitPreference(opt.id)}
                           className={`rounded-lg border px-3 py-1.5 text-sm font-semibold transition cursor-pointer ${
                             active
-                              ? 'border-primary bg-primary text-[#F9FAFB] shadow-xs'
+                              ? 'border-primary bg-gradient-brand text-primary-foreground shadow-xs'
                               : 'border-border bg-secondary/40 text-foreground hover:bg-secondary'
                           }`}
                         >
@@ -521,7 +521,7 @@ Created via PersonaGroom AI`;
 
               {/* Stitching Notes & Cloth Care */}
               <div className="grid grid-cols-1 gap-3">
-                <div className="bg-card p-3.5 rounded-xl border border-border space-y-1">
+                <div className="liquid-glass-subcard p-3.5 rounded-xl border border-border space-y-1">
                   <span className="text-muted-foreground block text-sm font-bold">
                     {labels.stitchingNotes}
                   </span>
@@ -530,7 +530,7 @@ Created via PersonaGroom AI`;
                   </p>
                 </div>
 
-                <div className="bg-card p-3.5 rounded-xl border border-border space-y-1">
+                <div className="liquid-glass-subcard p-3.5 rounded-xl border border-border space-y-1">
                   <span className="text-muted-foreground block text-sm font-bold">
                     {labels.clothCare}
                   </span>
@@ -558,11 +558,11 @@ Created via PersonaGroom AI`;
 
         {/* Footer Actions */}
         {darziSlipData && (
-          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-5 sm:px-6 py-4 bg-muted/40">
+          <div className="atelier-modal-footer flex flex-wrap items-center justify-between gap-2 px-5 py-3">
             <button
               type="button"
               onClick={handlePrint}
-              className="flex items-center gap-2 rounded-lg border border-border bg-card px-4 py-2.5 text-sm font-medium text-foreground hover:bg-secondary transition cursor-pointer"
+              className="liquid-glass-pill flex items-center gap-2 rounded-xl border border-border px-4 py-2.5 text-sm font-medium text-foreground hover:bg-secondary transition cursor-pointer"
             >
               <Printer size={16} />
               <span>{labels.printBtn}</span>
@@ -571,7 +571,7 @@ Created via PersonaGroom AI`;
             <button
               type="button"
               onClick={handleCopy}
-              className="flex items-center gap-2 rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-[#F9FAFB] shadow-elegant hover:opacity-90 transition cursor-pointer"
+              className="atelier-cta-sheen flex items-center gap-2 rounded-xl bg-gradient-brand px-5 py-2.5 text-sm font-semibold text-primary-foreground shadow-elegant hover:opacity-92 transition cursor-pointer"
             >
               {copied ? <Check size={16} /> : <Copy size={16} />}
               <span>{copied ? labels.copiedBtn : labels.copyBtn}</span>

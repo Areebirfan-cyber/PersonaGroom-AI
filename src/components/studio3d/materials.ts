@@ -37,22 +37,44 @@ function makeProceduralTexture(
   return tex;
 }
 
+function hash2(x: number, y: number): number {
+  const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453123;
+  return s - Math.floor(s);
+}
+
+function valueNoise2(x: number, y: number): number {
+  const xi = Math.floor(x);
+  const yi = Math.floor(y);
+  const xf = x - xi;
+  const yf = y - yi;
+  const u = xf * xf * (3 - 2 * xf);
+  const v = yf * yf * (3 - 2 * yf);
+  const a = hash2(xi, yi);
+  const b = hash2(xi + 1, yi);
+  const c = hash2(xi, yi + 1);
+  const d = hash2(xi + 1, yi + 1);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
+}
+
 export function getSkinMicroBumpTexture(): THREE.CanvasTexture {
   return makeProceduralTexture(
     bumpCache,
-    'skin-micro-bump',
-    256,
+    'skin-micro-bump-512',
+    512,
     (ctx, s) => {
       const img = ctx.createImageData(s, s);
       const d = img.data;
       for (let y = 0; y < s; y++) {
         for (let x = 0; x < s; x++) {
           const i = (y * s + x) * 4;
-          const pore =
-            Math.sin(x * 0.9 + Math.cos(y * 0.7)) * 10 +
-            Math.cos(y * 1.1 + Math.sin(x * 0.8)) * 8 +
-            (((x * 37 + y * 53) % 13) - 6);
-          const v = Math.max(0, Math.min(255, Math.round(128 + pore)));
+          // Layered organic dermal micro-grain + subtle follicular pore dimples (zero sine checkerboard)
+          const broad = valueNoise2(x * 0.045, y * 0.045) * 14 - 7;
+          const mid = valueNoise2(x * 0.14 + 13.7, y * 0.14 + 5.1) * 16 - 8;
+          const fine = valueNoise2(x * 0.36 + 29.3, y * 0.36 + 17.9) * 14 - 7;
+          const poreRaw = valueNoise2(x * 0.58 + 7.2, y * 0.58 + 41.5);
+          const porePit = poreRaw > 0.78 ? -((poreRaw - 0.78) / 0.22) * 32 : 0;
+          const microLine = Math.sin((x * 0.28 + y * 0.16) + mid * 0.25) * 4;
+          const v = Math.max(0, Math.min(255, Math.round(134 + broad + mid + fine + porePit + microLine)));
           d[i] = v;
           d[i + 1] = v;
           d[i + 2] = v;
@@ -61,10 +83,70 @@ export function getSkinMicroBumpTexture(): THREE.CanvasTexture {
       }
       ctx.putImageData(img, 0, 0);
     },
-    6,
-    6,
+    5,
+    5,
     false
   );
+}
+
+export function getSkinRoughnessTexture(): THREE.CanvasTexture {
+  return makeProceduralTexture(
+    roughnessCache,
+    'skin-roughness-512',
+    512,
+    (ctx, s) => {
+      const img = ctx.createImageData(s, s);
+      const d = img.data;
+      for (let y = 0; y < s; y++) {
+        for (let x = 0; x < s; x++) {
+          const i = (y * s + x) * 4;
+          // Natural dermal lipid variation between satin ridges and matte pores
+          const broad = valueNoise2(x * 0.03 + 3.4, y * 0.03 + 9.2) * 28;
+          const fine = valueNoise2(x * 0.28 + 19.1, y * 0.28 + 2.7) * 18;
+          const v = Math.max(125, Math.min(220, Math.round(145 + broad + fine)));
+          d[i] = v;
+          d[i + 1] = v;
+          d[i + 2] = v;
+          d[i + 3] = 255;
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+    },
+    4,
+    4,
+    false
+  );
+}
+
+/**
+ * Lightweight, physically-inspired wrap-diffuse Subsurface Scattering (SSS) injection
+ * on MeshPhysicalMaterial. Adds warm oxygenated dermal light bleed across the
+ * light-to-shadow terminator and grazing view edges while keeping full PBR shadows & IBL.
+ */
+function attachSkinSubsurfaceShader(mat: THREE.MeshPhysicalMaterial, baseColor: THREE.Color, strength: number): void {
+  const sssColor = baseColor.clone().lerp(new THREE.Color('#c8442c'), 0.62);
+  mat.customProgramCacheKey = () => `human-skin-sss-v1-${strength.toFixed(2)}`;
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uSssColor = { value: sssColor };
+    shader.uniforms.uSssStrength = { value: strength };
+    shader.fragmentShader =
+      `uniform vec3 uSssColor;\nuniform float uSssStrength;\n` +
+      shader.fragmentShader.replace(
+        '#include <lights_fragment_end>',
+        `#include <lights_fragment_end>
+        {
+          // Subtle warm dermal subsurface wrap scatter across terminator & grazing rim
+          vec3 sssViewDir = normalize(vViewPosition);
+          float sssNdotV = clamp(dot(normal, sssViewDir), 0.0, 1.0);
+          float sssRim = pow(1.0 - sssNdotV, 2.6);
+          float sssLum = dot(reflectedLight.directDiffuse, vec3(0.299, 0.587, 0.114));
+          // Peak scatter right in the soft penumbra/terminator band (not blowing out highlights)
+          float sssBand = smoothstep(0.01, 0.28, sssLum) * (1.0 - smoothstep(0.30, 0.92, sssLum));
+          vec3 sssScatter = uSssColor * diffuseColor.rgb * (sssBand * 0.48 + sssRim * 0.24) * uSssStrength;
+          reflectedLight.directDiffuse += sssScatter;
+        }`
+      );
+  };
 }
 
 export function createHumanSkinMaterial(
@@ -72,19 +154,30 @@ export function createHumanSkinMaterial(
   _gender?: AvatarGender,
   isHead = false
 ): THREE.MeshPhysicalMaterial {
-  const bump = isHead ? null : getSkinMicroBumpTexture();
+  const baseColor = new THREE.Color(skinHex);
+  const bump = getSkinMicroBumpTexture();
+  const roughnessMap = getSkinRoughnessTexture();
+  // Subtle warm subsurface-style scatter tint blended gently with the user's selected skin tone
+  const warmSheen = baseColor.clone().lerp(new THREE.Color('#f09d7e'), 0.45);
 
-  return new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color(skinHex),
-    roughness: isHead ? 0.50 : 0.52,
+  const mat = new THREE.MeshPhysicalMaterial({
+    color: isHead ? new THREE.Color('#ffffff') : baseColor,
+    roughness: isHead ? 0.92 : 0.94, // Multiplied by roughnessMap (145..210/255 => ~0.52..0.78 natural satin-matte)
+    roughnessMap,
     metalness: 0.0,
-    sheen: 0.18,
-    sheenRoughness: 0.74,
-    sheenColor: new THREE.Color('#f4b49a'),
+    specularIntensity: 0.36,
+    specularColor: new THREE.Color('#ffe8d8'),
+    sheen: 0.22,
+    sheenRoughness: 0.78,
+    sheenColor: warmSheen,
     bumpMap: bump,
-    bumpScale: isHead ? 0 : 0.00035,
-    envMapIntensity: 0.58,
+    bumpScale: isHead ? 0.00022 : 0.00032,
+    envMapIntensity: 0.44,
   });
+  mat.userData.skinHex = skinHex;
+
+  attachSkinSubsurfaceShader(mat, baseColor, isHead ? 0.85 : 0.65);
+  return mat;
 }
 
 /**
@@ -468,13 +561,26 @@ export function createFabricMaterial(
   }
 ): THREE.MeshPhysicalMaterial {
   const spec = FABRIC_SPECS[fabric] || FABRIC_SPECS.cotton;
-  const baseColor = new THREE.Color(hexColor);
-  const sheenColor = baseColor.clone().lerp(new THREE.Color('#ffffff'), 0.44);
+  const srgbParsed = new THREE.Color().setStyle(hexColor, THREE.SRGBColorSpace);
+  // Apply 0.88 sRGB brightness balance so studio key light does not wash out dark/rich garments
+  const baseColor = srgbParsed.clone().convertLinearToSRGB();
+  baseColor.r = THREE.MathUtils.clamp(baseColor.r * 0.88, 0, 1);
+  baseColor.g = THREE.MathUtils.clamp(baseColor.g * 0.88, 0, 1);
+  baseColor.b = THREE.MathUtils.clamp(baseColor.b * 0.88, 0, 1);
+  baseColor.convertSRGBToLinear();
+
+  const isGlossyFabric = fabric === 'satin' || fabric === 'leather' || fabric === 'silk';
+  const baseLuma = 0.2126 * baseColor.r + 0.7152 * baseColor.g + 0.0722 * baseColor.b;
+  // Keep sheen subtle and close to the garment's own hue (never mixing 44% white into dark olive/navy/black)
+  const whiteMix = isGlossyFabric ? 0.24 : baseLuma < 0.22 ? 0.06 : 0.12;
+  const sheenColor = baseColor.clone().lerp(new THREE.Color('#ffffff'), whiteMix);
+
   const bumpMap = getFabricBumpTexture(fabric);
   const roughnessMap = getFabricRoughnessTexture(fabric);
 
   let albedoMap: THREE.Texture | null = null;
   if (options?.photoTexture) {
+    options.photoTexture.colorSpace = THREE.SRGBColorSpace;
     albedoMap = options.photoTexture;
   } else if (options?.striped) {
     albedoMap = getStripedShirtTexture(hexColor);
@@ -487,22 +593,23 @@ export function createFabricMaterial(
   return new THREE.MeshPhysicalMaterial({
     color: albedoMap ? new THREE.Color('#ffffff') : baseColor,
     map: albedoMap,
-    roughness: spec.roughness,
-    roughnessMap,
-    metalness: spec.metalness,
-    sheen: spec.sheen,
-    sheenRoughness: spec.sheenRoughness,
+    roughness: isGlossyFabric ? spec.roughness : Math.max(spec.roughness, 0.85),
+    roughnessMap: isGlossyFabric ? roughnessMap : null,
+    metalness: fabric === 'leather' ? spec.metalness : 0.0,
+    specularIntensity: isGlossyFabric ? 0.42 : 0.14,
+    sheen: isGlossyFabric ? spec.sheen * 0.7 : Math.min(spec.sheen, 0.12),
+    sheenRoughness: isGlossyFabric ? spec.sheenRoughness : Math.max(spec.sheenRoughness, 0.88),
     sheenColor,
-    clearcoat: spec.clearcoat,
+    clearcoat: isGlossyFabric ? spec.clearcoat : 0,
     clearcoatRoughness: spec.clearcoat > 0 ? 0.24 : 0.85,
     bumpMap,
     bumpScale: spec.bumpScale,
     envMapIntensity:
       fabric === 'satin' || fabric === 'leather'
-        ? 1.05
-        : fabric === 'silk' || fabric === 'polyester'
-        ? 0.82
-        : 0.6,
+        ? 0.56
+        : fabric === 'silk'
+        ? 0.42
+        : 0.18,
     side: options?.doubleSided ? THREE.DoubleSide : THREE.FrontSide,
     polygonOffset: offsetUnits !== 0,
     polygonOffsetFactor:

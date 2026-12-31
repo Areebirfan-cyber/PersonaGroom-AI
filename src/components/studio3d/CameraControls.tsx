@@ -44,116 +44,122 @@ export const CameraControls: React.FC<CameraControlsProps> = ({
   const [isCollapsed, setIsCollapsed] = useState<boolean>(false);
 
   return (
-    <div className="flex flex-col items-center">
-      {/* Sleek top-center Hide / Unhide arrow toggle */}
+    <div className="flex w-full flex-col items-center">
+      {/* Sleek top-center Hide / Unhide toggle (Desktop) */}
       <button
         type="button"
         onClick={() => setIsCollapsed((c) => !c)}
         aria-label={isCollapsed ? 'Show 3D camera controls' : 'Hide 3D camera controls'}
         title={isCollapsed ? 'Show camera controls' : 'Hide camera controls'}
-        className={`flex items-center justify-center border border-zinc-800 bg-zinc-950/95 transition-all duration-200 cursor-pointer active:scale-95 ${
+        className={`hidden lg:flex items-center justify-center border border-white/[0.09] bg-zinc-900/45 backdrop-blur-2xl transition-all duration-200 cursor-pointer active:scale-95 ${
           isCollapsed
-            ? 'h-8 rounded-full px-4 text-zinc-200 shadow-xl hover:border-purple-500/60 hover:bg-zinc-900 hover:text-white'
-            : 'h-5 rounded-t-xl border-b-0 px-3.5 text-zinc-400 hover:bg-zinc-900 hover:text-white'
+            ? 'h-7 rounded-full px-3.5 text-[#FAF6F0] shadow-xl hover:border-[#DEC07A]/45 hover:bg-zinc-900/65'
+            : 'h-4.5 rounded-t-xl border-b-0 px-3 text-[#A8A39B] hover:bg-white/[0.06] hover:text-[#FAF6F0]'
         }`}
       >
         {isCollapsed ? (
-          <ChevronUp size={16} strokeWidth={2.4} />
+          <ChevronUp size={14} strokeWidth={2.2} />
         ) : (
-          <ChevronDown size={14} strokeWidth={2.4} />
+          <ChevronDown size={13} strokeWidth={2.2} />
         )}
       </button>
 
-      {/* Smoothly collapsible floating toolbar */}
+      {/* Single unified floating frosted-glass pill dock */}
       <div
-        className={`grid transition-all duration-300 ease-out ${
+        className={`grid w-full lg:w-auto justify-items-center transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
           isCollapsed
-            ? 'grid-rows-[0fr] opacity-0 pointer-events-none'
+            ? 'lg:grid-rows-[0fr] lg:opacity-0 lg:pointer-events-none grid-rows-[1fr] opacity-100'
             : 'grid-rows-[1fr] opacity-100'
         }`}
       >
-        <div className="overflow-hidden">
-          <div className="flex max-w-[calc(100vw-16px)] flex-wrap items-center justify-center gap-1.5 rounded-2xl border border-zinc-800 bg-zinc-950/92 px-2.5 py-2 shadow-2xl">
-      {/* Camera View Presets */}
-      <div className="flex items-center gap-1 rounded-xl border border-zinc-800 bg-zinc-900 p-0.5">
-        {PRESETS.map((p) => (
-          <button
-            key={p.id}
-            type="button"
-            onClick={() => onSelectPreset(p.id)}
-            className={`min-h-[38px] rounded-lg px-2.5 sm:px-3 py-1.5 text-sm font-semibold transition cursor-pointer whitespace-nowrap active:scale-95 ${
-              activePreset === p.id
-                ? 'bg-purple-600 text-[#F9FAFB] shadow-sm'
-                : 'text-zinc-200 hover:bg-zinc-800 hover:text-white'
-            }`}
-          >
-            {p.label}
-          </button>
-        ))}
-      </div>
+        <div className="flex w-full lg:w-auto justify-center overflow-hidden">
+          <div className="flex flex-row flex-nowrap items-center justify-start lg:justify-center gap-1 overflow-x-auto lg:overflow-visible max-w-[96%] lg:max-w-[calc(100vw-24px)] rounded-full border border-white/[0.09] bg-zinc-900/45 backdrop-blur-2xl px-1.5 py-1 shadow-[0_20px_50px_-16px_rgba(0,0,0,0.82),inset_0_1px_0_rgba(255,255,255,0.08)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {/* Camera View Presets */}
+            <div className="flex shrink-0 items-center gap-0.5">
+              {PRESETS.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => onSelectPreset(p.id)}
+                  className={`${
+                    p.id === 'side' || p.id === 'three-quarter' ? 'hidden sm:inline-flex' : 'inline-flex'
+                  } items-center justify-center shrink-0 h-[30px] lg:h-[32px] rounded-full px-3 py-1 text-xs font-semibold tracking-wide transition-all duration-200 cursor-pointer whitespace-nowrap active:scale-95 ${
+                    activePreset === p.id
+                      ? 'bg-gradient-to-b from-[#EFE0B4] via-[#DEC07A] to-[#C29945] text-[#0B0C10] shadow-[0_4px_12px_-2px_rgba(222,192,122,0.45),inset_0_1px_0_rgba(255,255,255,0.5)]'
+                      : 'text-[#FAF6F0]/80 hover:bg-white/[0.08] hover:text-[#FAF6F0]'
+                  }`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
 
-      {/* Zoom Controls */}
-      <div className="flex items-center gap-1 rounded-xl border border-zinc-800 bg-zinc-900 p-0.5">
-        <button
-          type="button"
-          onClick={onZoomIn}
-          className="flex h-[38px] items-center justify-center gap-1 rounded-lg px-2.5 text-zinc-200 hover:bg-zinc-800 hover:text-white transition cursor-pointer active:scale-95"
-          title="Zoom In (+)"
-          aria-label="Zoom In"
-        >
-          <ZoomIn size={15} strokeWidth={2.2} />
-          <span className="text-xs font-bold leading-none">+</span>
-        </button>
-        <button
-          type="button"
-          onClick={onZoomOut}
-          className="flex h-[38px] items-center justify-center gap-1 rounded-lg px-2.5 text-zinc-200 hover:bg-zinc-800 hover:text-white transition cursor-pointer active:scale-95"
-          title="Zoom Out (-)"
-          aria-label="Zoom Out"
-        >
-          <ZoomOut size={15} strokeWidth={2.2} />
-          <span className="text-xs font-bold leading-none">-</span>
-        </button>
-      </div>
+            <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-white/[0.10]" />
 
-      {/* Walk Toggle */}
-      <button
-        type="button"
-        onClick={onToggleWalk}
-        className={`flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-sm font-semibold transition cursor-pointer whitespace-nowrap active:scale-95 ${
-          isWalking
-            ? 'border-emerald-400/70 bg-emerald-600 text-[#F9FAFB] shadow-sm'
-            : 'border-zinc-800 bg-zinc-900 text-zinc-200 hover:bg-zinc-800 hover:text-white'
-        }`}
-      >
-        {isWalking ? <Footprints size={15} /> : <User size={15} />}
-        <span>{isWalking ? 'Walking' : 'Walk'}</span>
-      </button>
+            {/* Zoom Controls */}
+            <div className="flex shrink-0 items-center gap-0.5">
+              <button
+                type="button"
+                onClick={onZoomIn}
+                className="flex shrink-0 h-[30px] lg:h-[32px] w-[30px] lg:w-[32px] items-center justify-center rounded-full text-[#FAF6F0]/80 hover:bg-white/[0.08] hover:text-[#FAF6F0] transition-all duration-200 cursor-pointer active:scale-95"
+                title="Zoom In (+)"
+                aria-label="Zoom In"
+              >
+                <ZoomIn size={14} strokeWidth={2} />
+              </button>
+              <button
+                type="button"
+                onClick={onZoomOut}
+                className="flex shrink-0 h-[30px] lg:h-[32px] w-[30px] lg:w-[32px] items-center justify-center rounded-full text-[#FAF6F0]/80 hover:bg-white/[0.08] hover:text-[#FAF6F0] transition-all duration-200 cursor-pointer active:scale-95"
+                title="Zoom Out (-)"
+                aria-label="Zoom Out"
+              >
+                <ZoomOut size={14} strokeWidth={2} />
+              </button>
+            </div>
 
-      {/* Auto-360° Spin */}
-      <button
-        type="button"
-        onClick={onToggleAutoSpin}
-        className={`flex min-h-[38px] items-center gap-1.5 rounded-xl border px-3 py-1.5 text-sm font-semibold transition cursor-pointer whitespace-nowrap active:scale-95 ${
-          isAutoSpin
-            ? 'border-purple-400/70 bg-purple-600 text-[#F9FAFB] shadow-sm'
-            : 'border-zinc-800 bg-zinc-900 text-zinc-200 hover:bg-zinc-800 hover:text-white'
-        }`}
-      >
-        <RefreshCw size={14} className={isAutoSpin ? 'animate-spin' : ''} />
-        <span>360°</span>
-      </button>
+            <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-white/[0.10]" />
 
-      {/* Reset */}
-      <button
-        type="button"
-        onClick={onReset}
-        className="flex min-h-[38px] items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-1.5 text-sm font-semibold text-zinc-200 hover:bg-zinc-800 hover:text-white transition cursor-pointer whitespace-nowrap active:scale-95"
-        title="Reset camera view & static standing pose"
-      >
-        <RotateCcw size={14} />
-        <span>Reset</span>
-      </button>
+            {/* Walk Toggle */}
+            <button
+              type="button"
+              onClick={onToggleWalk}
+              className={`flex shrink-0 h-[30px] lg:h-[32px] items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold tracking-wide transition-all duration-200 cursor-pointer whitespace-nowrap active:scale-95 ${
+                isWalking
+                  ? 'bg-gradient-to-b from-[#EFE0B4] via-[#DEC07A] to-[#C29945] text-[#0B0C10] shadow-[0_4px_12px_-2px_rgba(222,192,122,0.45),inset_0_1px_0_rgba(255,255,255,0.5)]'
+                  : 'text-[#FAF6F0]/82 hover:bg-white/[0.08] hover:text-[#FAF6F0]'
+              }`}
+            >
+              {isWalking ? <Footprints size={14} strokeWidth={2} /> : <User size={14} strokeWidth={2} />}
+              <span>{isWalking ? 'Walking' : 'Walk'}</span>
+            </button>
+
+            {/* Auto-360° Spin */}
+            <button
+              type="button"
+              onClick={onToggleAutoSpin}
+              className={`flex shrink-0 h-[30px] lg:h-[32px] items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold tracking-wide transition-all duration-200 cursor-pointer whitespace-nowrap active:scale-95 ${
+                isAutoSpin
+                  ? 'bg-gradient-to-b from-[#EFE0B4] via-[#DEC07A] to-[#C29945] text-[#0B0C10] shadow-[0_4px_12px_-2px_rgba(222,192,122,0.45),inset_0_1px_0_rgba(255,255,255,0.5)]'
+                  : 'text-[#FAF6F0]/82 hover:bg-white/[0.08] hover:text-[#FAF6F0]'
+              }`}
+            >
+              <RefreshCw size={14} strokeWidth={2} className={isAutoSpin ? 'animate-spin' : ''} />
+              <span>360°</span>
+            </button>
+
+            <span aria-hidden="true" className="mx-1 h-4 w-px shrink-0 bg-white/[0.10]" />
+
+            {/* Reset */}
+            <button
+              type="button"
+              onClick={onReset}
+              className="flex shrink-0 h-[30px] lg:h-[32px] items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold tracking-wide text-[#FAF6F0]/82 hover:bg-white/[0.08] hover:text-[#FAF6F0] transition-all duration-200 cursor-pointer whitespace-nowrap active:scale-95"
+              title="Reset camera view & static standing pose"
+            >
+              <RotateCcw size={14} strokeWidth={2} />
+              <span>Reset</span>
+            </button>
           </div>
         </div>
       </div>

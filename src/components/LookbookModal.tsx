@@ -60,18 +60,20 @@ Estimated Budget: ${look.advice.estimatedBudgetPkr || 'PKR 8,000 – 15,000'}`;
   const t = UI_TRANSLATIONS[language] || UI_TRANSLATIONS.en;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm animate-in fade-in duration-200">
+    <div className="atelier-modal-backdrop fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-200">
       <div
-        className={`relative flex max-h-[90vh] w-full max-w-3xl flex-col rounded-2xl border border-border bg-card text-foreground shadow-2xl overflow-hidden ${
+        className={`liquid-glass-card atelier-modal-enter relative flex max-h-[90vh] w-full max-w-3xl flex-col rounded-[26px] border border-border text-foreground shadow-2xl overflow-hidden ${
           isUrdu ? 'font-urdu text-right' : ''
         }`}
         dir={isUrdu ? 'rtl' : 'ltr'}
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-border px-6 py-4 bg-muted/40">
+        <div className="atelier-modal-header flex items-center justify-between px-5 py-3.5">
           <div className="flex items-center gap-2.5">
-            <Sparkles className="h-5 w-5 text-primary" />
-            <h2 className="font-display text-sm sm:text-sm font-bold">
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl border border-primary/30 bg-primary/12 text-primary shrink-0">
+              <Sparkles className="h-4 w-4" />
+            </span>
+            <h2 className="font-display text-lg sm:text-xl font-bold tracking-tight">
               {language === 'ur'
                 ? 'میری محفوظ شدہ لوکس'
                 : language === 'hi'
@@ -88,10 +90,10 @@ Estimated Budget: ${look.advice.estimatedBudgetPkr || 'PKR 8,000 – 15,000'}`;
           </div>
           <button
             onClick={onClose}
-            className="rounded-lg p-2 text-muted-foreground hover:bg-secondary hover:text-foreground transition"
+            className="liquid-glass-pill rounded-xl border p-1.5 text-muted-foreground hover:text-foreground transition cursor-pointer"
             aria-label="Close"
           >
-            <X size={18} />
+            <X size={16} />
           </button>
         </div>
 
@@ -116,17 +118,19 @@ Estimated Budget: ${look.advice.estimatedBudgetPkr || 'PKR 8,000 – 15,000'}`;
               return (
                 <div
                   key={look.id}
-                  className="rounded-xl border border-border bg-card p-5 shadow-sm hover:border-primary/50 transition flex flex-col gap-3"
+                  className="liquid-glass-subcard atelier-top-glint relative overflow-hidden rounded-[22px] border border-border/80 p-5 hover:border-primary/50 transition-all duration-300 flex flex-col gap-3.5"
                 >
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 pb-3">
-                    <div className="flex items-center gap-2.5">
-                      <span className="w-9 h-9 rounded-xl border border-border bg-secondary/75 flex items-center justify-center text-primary shrink-0">
+                  <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border/55 pb-3.5">
+                    <div className="flex items-center gap-3">
+                      <span className="atelier-icon-well w-9 h-9 rounded-xl flex items-center justify-center text-primary shrink-0">
                         <StudioIcon name={catObj?.iconKey || 'sparkles'} size={17} />
                       </span>
                       <div>
-                        <h3 className="font-semibold text-sm">{look.title}</h3>
-                        <p className="text-sm text-muted-foreground flex items-center gap-1.5">
-                          <Calendar size={14} />
+                        <h3 className="font-display font-bold text-[15.5px] tracking-tight text-foreground leading-snug">
+                          {look.title}
+                        </h3>
+                        <p className="text-xs text-muted-foreground flex items-center gap-1.5 mt-0.5">
+                          <Calendar size={12} />
                           {new Date(look.savedAt).toLocaleDateString(undefined, {
                             month: 'short',
                             day: 'numeric',
@@ -142,20 +146,20 @@ Estimated Budget: ${look.advice.estimatedBudgetPkr || 'PKR 8,000 – 15,000'}`;
                       {onOpenLightbox && (
                         <button
                           onClick={() => onOpenLightbox(look)}
-                          className="flex items-center gap-1.5 rounded-lg border border-border bg-secondary/80 px-3 py-1.5 text-sm font-medium text-foreground hover:bg-secondary transition cursor-pointer"
+                          className="atelier-btn-press liquid-glass-pill flex items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-xs font-semibold text-foreground hover:border-primary/45 hover:text-primary transition cursor-pointer"
                           title="View Outfit Image Full Screen"
                         >
-                          <Maximize2 size={14} className="text-primary" />
+                          <Maximize2 size={13} className="text-primary" />
                           <span>Full View</span>
                         </button>
                       )}
 
                       <button
                         onClick={() => onOpenDarziSlip(look)}
-                        className="flex items-center gap-1.5 rounded-lg border border-border bg-secondary/80 px-3 py-1.5 text-sm font-medium text-foreground hover:bg-secondary transition cursor-pointer"
+                        className="atelier-btn-press liquid-glass-pill flex items-center gap-1.5 rounded-full border border-primary/35 px-3 py-1.5 text-xs font-semibold text-primary hover:bg-primary/15 transition cursor-pointer"
                         title="View Master Darzi Tailor Slip"
                       >
-                        <Scissors size={15} className="text-primary" />
+                        <Scissors size={13} className="text-primary" />
                         <span>
                           {isUrdu ? 'درزی سلائی پرچی' : language === 'hi' ? 'दर्ज़ी पर्ची' : 'Darzi Slip'}
                         </span>
@@ -163,55 +167,63 @@ Estimated Budget: ${look.advice.estimatedBudgetPkr || 'PKR 8,000 – 15,000'}`;
 
                       <button
                         onClick={() => handleShare(look)}
-                        className="flex items-center gap-1.5 rounded-lg border border-border bg-secondary/80 px-3 py-1.5 text-sm font-medium text-foreground hover:bg-secondary transition cursor-pointer"
+                        className="atelier-btn-press liquid-glass-pill flex items-center gap-1.5 rounded-full border border-border px-3 py-1.5 text-xs font-semibold text-foreground hover:border-primary/45 transition cursor-pointer"
                         title="Copy to clipboard"
                       >
-                        {copiedId === look.id ? <Check size={15} className="text-emerald-500" /> : <Share2 size={15} />}
+                        {copiedId === look.id ? <Check size={13} className="text-primary" /> : <Share2 size={13} className="text-primary" />}
                         <span>{copiedId === look.id ? 'Copied' : 'Share'}</span>
                       </button>
 
                       <button
                         onClick={() => onRemoveLook(look.id)}
-                        className="rounded-lg p-2 text-muted-foreground hover:bg-destructive/10 hover:text-destructive transition cursor-pointer"
+                        className="atelier-btn-press rounded-full border border-transparent p-2 text-muted-foreground hover:border-border hover:bg-secondary/80 hover:text-foreground transition cursor-pointer"
                         title="Delete look"
                       >
-                        <Trash2 size={16} />
+                        <Trash2 size={15} />
                       </button>
                     </div>
                   </div>
 
-                  {/* Outfit summary */}
+                  {/* Clean Structured Outfit Summary */}
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-sm">
-                    <div>
-                      <span className="font-semibold text-primary">{t.topWear}:</span>{' '}
-                      <span className="text-foreground">{look.advice.top}</span>
+                    <div className="rounded-xl border border-border/45 bg-secondary/35 p-3 space-y-0.5">
+                      <span className="block text-[10.5px] font-bold uppercase tracking-[0.12em] text-primary">
+                        {t.topWear}
+                      </span>
+                      <span className="text-[13px] text-foreground leading-relaxed">{look.advice.top}</span>
                     </div>
-                    <div>
-                      <span className="font-semibold text-primary">{t.bottomWear}:</span>{' '}
-                      <span className="text-foreground">{look.advice.bottom}</span>
+                    <div className="rounded-xl border border-border/45 bg-secondary/35 p-3 space-y-0.5">
+                      <span className="block text-[10.5px] font-bold uppercase tracking-[0.12em] text-primary">
+                        {t.bottomWear}
+                      </span>
+                      <span className="text-[13px] text-foreground leading-relaxed">{look.advice.bottom}</span>
                     </div>
-                    <div>
-                      <span className="font-semibold text-primary">{t.footwear}:</span>{' '}
-                      <span className="text-foreground">{look.advice.footwear}</span>
+                    <div className="rounded-xl border border-border/45 bg-secondary/35 p-3 space-y-0.5">
+                      <span className="block text-[10.5px] font-bold uppercase tracking-[0.12em] text-primary">
+                        {t.footwear}
+                      </span>
+                      <span className="text-[13px] text-foreground leading-relaxed">{look.advice.footwear}</span>
                     </div>
-                    <div>
-                      <span className="font-semibold text-primary">{t.accessories}:</span>{' '}
-                      <span className="text-foreground">{look.advice.accessories}</span>
+                    <div className="rounded-xl border border-border/45 bg-secondary/35 p-3 space-y-0.5">
+                      <span className="block text-[10.5px] font-bold uppercase tracking-[0.12em] text-primary">
+                        {t.accessories}
+                      </span>
+                      <span className="text-[13px] text-foreground leading-relaxed">{look.advice.accessories}</span>
                     </div>
                   </div>
 
                   {/* Palette swatches & Budget */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-border/40">
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-border/45">
                     {look.advice.colorHexes && look.advice.colorHexes.length > 0 && (
                       <div className="flex items-center gap-2">
-                        <span className="text-sm font-bold text-muted-foreground">
-                          Palette:
+                        <span className="text-[11px] font-bold uppercase tracking-[0.1em] text-muted-foreground">
+                          Palette
                         </span>
                         <div className="flex items-center gap-1.5">
                           {look.advice.colorHexes.map((hex, idx) => (
                             <span
                               key={idx}
-                              className="h-4 w-4 rounded-full border border-black/20 shadow-xs"
+                              className="h-4 w-4 rounded-full border border-border/75 shadow-xs"
                               style={{ backgroundColor: hex }}
                               title={hex}
                             />
@@ -221,7 +233,7 @@ Estimated Budget: ${look.advice.estimatedBudgetPkr || 'PKR 8,000 – 15,000'}`;
                     )}
 
                     {look.advice.estimatedBudgetPkr && (
-                      <span className="text-sm font-medium text-foreground bg-secondary/80 px-3 py-1 rounded-md">
+                      <span className="rounded-full border border-primary/35 bg-primary/10 px-3 py-1 text-xs font-bold text-primary tabular-nums">
                         {look.advice.estimatedBudgetPkr}
                       </span>
                     )}

@@ -162,7 +162,7 @@ export async function executeConsultWithFailover(
   }
 
   const runPromise = (async () => {
-    const timeoutMs = options?.timeoutMs ?? 45000;
+    const timeoutMs = options?.timeoutMs ?? 90000;
     let lastErrorMsg = FRIENDLY_OFFLINE_RETRY_MSG;
     let lastErrorDetail = '';
 
@@ -548,7 +548,7 @@ export async function executeConsultStreamWithFailover(
   options?: StreamFailoverCallOptions
 ): Promise<StylingAdvice> {
   const compressedPayload = await prepareCompressedPayload(payload);
-  const timeoutMs = options?.timeoutMs ?? 45000;
+  const timeoutMs = options?.timeoutMs ?? 90000;
   let accumulatedText = '';
   let streamErrDetail = '';
 

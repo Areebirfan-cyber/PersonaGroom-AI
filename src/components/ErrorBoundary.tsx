@@ -39,13 +39,8 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
       return this.props.children;
     }
 
-    const storedTheme = safeStorageGet('persona_theme') || safeStorageGet('personagroom_theme') || 'dark';
-    const themeClass =
-      storedTheme === 'light'
-        ? 'theme-light'
-        : storedTheme === 'emerald'
-        ? 'theme-emerald'
-        : 'theme-dark';
+    const storedTheme = safeStorageGet('persona_theme') || safeStorageGet('personagroom_theme') || 'light';
+    const themeClass = storedTheme === 'dark' ? 'theme-dark' : 'theme-light';
 
     return (
       <div
@@ -73,7 +68,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
           <button
             type="button"
             onClick={this.handleReload}
-            className="w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-brand px-5 py-3 text-sm font-bold text-primary-foreground shadow-lg transition hover:opacity-95 cursor-pointer"
+            className="atelier-cta-sheen w-full inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-brand px-5 py-3 text-sm font-bold text-primary-foreground shadow-lg transition hover:opacity-95 cursor-pointer"
           >
             <RefreshCw size={16} />
             <span>Reload PersonaGroomAI</span>

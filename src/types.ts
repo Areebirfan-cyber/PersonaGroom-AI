@@ -1,4 +1,4 @@
-export type Theme = 'dark' | 'emerald' | 'light';
+export type Theme = 'dark' | 'light';
 export type Language =
   | 'en'
   | 'roman'
@@ -58,9 +58,10 @@ export type UserIntentType =
   | 'shopping_places'
   | 'photo_audit'
   | 'image_generation'
+  | 'clarification'
   | 'non_fashion';
 
-export type AIProviderId = 'gemini' | 'groq' | 'huggingface' | 'local-fallback';
+export type AIProviderId = 'gemini' | 'cloudflare' | 'groq' | 'huggingface' | 'local-fallback';
 
 export interface UploadedImageAttachment {
   id: string;
@@ -70,10 +71,35 @@ export interface UploadedImageAttachment {
   sizeBytes?: number;
 }
 
+export interface DualAiUsageMetrics {
+  geminiCalls: number;
+  geminiSuccesses: number;
+  geminiFailures: number;
+  cloudflareCalls: number;
+  cloudflareSuccesses: number;
+  cloudflareFailures: number;
+  outfitValidationsRun: number;
+  geminiResolutionsRun: number;
+  cloudflareImagesGenerated: number;
+  geminiImagesGenerated: number;
+  imageValidationsRun: number;
+  visionSecondOpinionsRun: number;
+  skippedDualAiTurns: number;
+}
+
 export interface ProviderHealthSummary {
   gemini: { configured: boolean; primaryModel: string; fallbackModel: string; visionModel: string; cooledDownModels: string[] };
+  cloudflare?: {
+    configured: boolean;
+    textModel: string;
+    fastTextModel: string;
+    visionModel: string;
+    imageModel: string;
+    cooledDownModels: string[];
+  };
   groq: { configured: boolean; primaryModel: string; fastModel: string; visionModel: string; cooledDownModels: string[] };
   huggingface: { configured: boolean; imageModel: string; optional: true };
+  usageTracking?: DualAiUsageMetrics;
 }
 
 export interface ReferenceImageItem {
@@ -134,6 +160,7 @@ export interface UIStateMetadata {
   detectedStyleMood?: StylePreference | null;
   detectedSeason?: Exclude<Season, 'auto'> | null;
   detectedArea?: string | null;
+  intent?: 'fashion_outfit' | 'grooming_care' | 'product_info' | 'general';
 }
 
 export interface StylingAdvice {
@@ -170,9 +197,20 @@ export interface StylingAdvice {
   fallbackImageUrl?: string;
   dynamicPrompt?: string;
   isAiGenerated?: boolean;
+  isProductPreview?: boolean;
+  isRealProductPhoto?: boolean;
+  productSourceUrl?: string;
+  intent?: 'fashion_outfit' | 'grooming_care' | 'product_info' | 'general';
   imageGenerationStatus?: 'generated' | 'token_required' | 'quota_exhausted' | 'failed';
   imageGenerationNote?: string;
   followUpSuggestions?: string[];
+  photoEditComparison?: {
+    beforeUrl: string;
+    afterUrl: string;
+    editNote?: string;
+  };
+  photoEditError?: string;
+  failedEditInstruction?: string;
   isSpecificAdvice?: boolean;
   specificTopic?: string;
   topicLabel?: string;
@@ -184,8 +222,19 @@ export interface StylingAdvice {
   providerUsed?: AIProviderId;
   verifiedBy?: string | null;
   fallbackUsed?: boolean;
-  orchestrationMode?: 'single' | 'cross_verified' | 'fallback' | 'vision' | 'image_gen';
+  orchestrationMode?: 'single' | 'cross_verified' | 'dual_ai' | 'fallback' | 'vision' | 'image_gen';
   complexity?: 'simple' | 'complex';
+  collaborationMeta?: {
+    participatingProviders: AIProviderId[];
+    validationRun: boolean;
+    validationApproved?: boolean;
+    validationIssuesFixed?: string[];
+    alternativeReasoning?: string;
+    visionSecondOpinionRun?: boolean;
+    imageGenProvider?: string;
+    imagesValidatedCount?: number;
+    skippedReason?: string;
+  };
   disclaimer?: string;
   usedWardrobeItemIds?: string[];
   formatMode?: FormatMode;
@@ -394,9 +443,38 @@ export interface CuratedOutfitOption {
   whereToBuy?: string;
   searchQuery?: string;
   mapsQuery?: string;
+  imageUrl?: string;
+  imageValidated?: boolean;
+  imageSource?: string;
 }
 
 export type WardrobeCategory = 'top' | 'bottom' | 'outerwear' | 'footwear' | 'dupatta' | 'accessory';
+
+export interface WardrobeProductMeta {
+  productCategory?: string;
+  garmentArchetype?: string;
+  bottomArchetype?: string;
+  footwearStyle?: string;
+  accessoryType?: string;
+  secondaryColorHex?: string;
+  accentColorHex?: string;
+  strapColorHex?: string;
+  soleColorHex?: string;
+  glassTintHex?: string;
+  patternType?: string;
+  materialFinish?: string;
+  canMapCleanlyTo3D?: boolean;
+  honestPreviewNote?: string;
+  variations?: Array<{
+    id: string;
+    label: string;
+    primaryHex: string;
+    secondaryHex?: string;
+    accentHex?: string;
+    patternType?: string;
+    materialFinish?: string;
+  }>;
+}
 
 export interface WardrobeItem {
   id: string;
@@ -410,6 +488,7 @@ export interface WardrobeItem {
   occasions: string[];
   notes?: string;
   imageDataUrl: string;
+  productMeta?: WardrobeProductMeta;
   createdAt: string;
   updatedAt: string;
 }
@@ -466,6 +545,28 @@ export interface ChatMessage {
   timestamp?: string;
   rating?: AdviceRating;
   isStreaming?: boolean;
+  photoEditComparison?: {
+    beforeUrl: string;
+    afterUrl: string;
+    editNote?: string;
+    feedbackBullets?: string[];
+    faceAnalysis?: {
+      gender?: string;
+      faceShape?: string;
+      existingFacialHair?: string;
+    };
+  };
+  photoEditError?: string;
+  failedEditInstruction?: string;
+  autoEditStatus?: 'loading' | 'done' | 'error';
+  autoEditLoadingText?: string;
+  autoEditPayload?: {
+    mode: 'edit' | 'tryon';
+    personImage: string;
+    outfitImage?: string;
+    editInstruction: string;
+    caption?: string;
+  };
 }
 
 export interface SavedLook {

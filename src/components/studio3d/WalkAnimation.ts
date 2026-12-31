@@ -74,23 +74,33 @@ export function createHumanoidAnimationController(
     makeQuatTrack(
       'LeftArm',
       idleTimes,
-      [[0, 0, 0], [0.015, 0, 0], [0.02, 0, 0], [0.012, 0, 0], [0, 0, 0]],
-      [0, 0, -0.085]
+      [[0, 0, 0], [0.014, 0, 0], [0.019, 0, 0], [0.011, 0, 0], [0, 0, 0]],
+      [0.035, 0, -rig.landmarks.armAngleZ]
     ),
     makeQuatTrack(
       'RightArm',
       idleTimes,
-      [[0, 0, 0], [0.015, 0, 0], [0.02, 0, 0], [0.012, 0, 0], [0, 0, 0]],
-      [0, 0, 0.085]
+      [[0, 0, 0], [0.014, 0, 0], [0.019, 0, 0], [0.011, 0, 0], [0, 0, 0]],
+      [0.035, 0, rig.landmarks.armAngleZ]
     ),
-    makeQuatTrack('LeftForeArm', idleTimes, [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]], [-0.11, 0, 0]),
-    makeQuatTrack('RightForeArm', idleTimes, [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]], [-0.11, 0, 0]),
-    makeQuatTrack('LeftUpLeg', idleTimes, [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]]),
-    makeQuatTrack('RightUpLeg', idleTimes, [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]]),
-    makeQuatTrack('LeftLeg', idleTimes, [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]]),
-    makeQuatTrack('RightLeg', idleTimes, [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]]),
-    makeQuatTrack('LeftFoot', idleTimes, [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]]),
-    makeQuatTrack('RightFoot', idleTimes, [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]]),
+    makeQuatTrack(
+      'LeftForeArm',
+      idleTimes,
+      [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]],
+      [rig.gender === 'male' ? -0.175 : -0.22, 0, rig.gender === 'male' ? 0.04 : 0.065]
+    ),
+    makeQuatTrack(
+      'RightForeArm',
+      idleTimes,
+      [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]],
+      [rig.gender === 'male' ? -0.175 : -0.22, 0, rig.gender === 'male' ? -0.04 : -0.065]
+    ),
+    makeQuatTrack('LeftUpLeg', idleTimes, [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]], [-0.015, 0, rig.gender === 'male' ? -0.018 : -0.008]),
+    makeQuatTrack('RightUpLeg', idleTimes, [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]], [-0.015, 0, rig.gender === 'male' ? 0.018 : 0.008]),
+    makeQuatTrack('LeftLeg', idleTimes, [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]], [0.022, 0, 0]),
+    makeQuatTrack('RightLeg', idleTimes, [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]], [0.022, 0, 0]),
+    makeQuatTrack('LeftFoot', idleTimes, [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]], [0, rig.gender === 'male' ? -0.095 : -0.065, 0]),
+    makeQuatTrack('RightFoot', idleTimes, [[0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0], [0, 0, 0]], [0, rig.gender === 'male' ? 0.095 : 0.065, 0]),
   ];
   const idleClip = new THREE.AnimationClip('Idle', 2.8, idleTracks);
 

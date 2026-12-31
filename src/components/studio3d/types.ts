@@ -116,6 +116,7 @@ export interface GarmentDefinition {
 
 export interface BodyMeasurements {
   heightCm: number;
+  weightKg: number;
   shoulderCm: number;
   chestCm: number;
   waistCm: number;
@@ -127,6 +128,7 @@ export interface BodyMeasurements {
 export const DEFAULT_MEASUREMENTS: Record<AvatarGender, BodyMeasurements> = {
   male: {
     heightCm: 172.72, // 68 in (5'8")
+    weightKg: 72,
     shoulderCm: 44.45, // 17.5 in
     chestCm: 96.52, // 38 in
     waistCm: 81.28, // 32 in
@@ -136,6 +138,7 @@ export const DEFAULT_MEASUREMENTS: Record<AvatarGender, BodyMeasurements> = {
   },
   female: {
     heightCm: 162.56, // 64 in (5'4")
+    weightKg: 58,
     shoulderCm: 36.83, // 14.5 in
     chestCm: 86.36, // 34 in
     waistCm: 71.12, // 28 in
@@ -163,6 +166,14 @@ export const INCH_MEASUREMENT_META: InchMeasurementMeta[] = [
   { key: 'hipCm', label: 'Hip | ہپس', minIn: 30, maxIn: 48, stepIn: 0.5 },
 ];
 
+export const WEIGHT_MEASUREMENT_META = {
+  key: 'weightKg' as const,
+  label: 'Weight | وزن',
+  minKg: 42,
+  maxKg: 120,
+  stepKg: 1,
+};
+
 export function cmToInches(cm: number, stepIn = 0.5): number {
   const raw = cm / 2.54;
   return Number((Math.round(raw / stepIn) * stepIn).toFixed(1));
@@ -181,6 +192,7 @@ export function formatFeetInches(totalInches: number): string {
 
 export interface InchSizePreset {
   heightIn: number;
+  weightKg: number;
   shoulderIn: number;
   waistIn: number;
   hipIn: number;
@@ -191,18 +203,18 @@ export const SIZE_MEASUREMENT_PRESETS_IN: Record<
   Record<Exclude<SizeCode, 'XXL'>, InchSizePreset>
 > = {
   male: {
-    XS: { heightIn: 65, shoulderIn: 16, waistIn: 28, hipIn: 34 },
-    S: { heightIn: 66, shoulderIn: 16.5, waistIn: 30, hipIn: 35.5 },
-    M: { heightIn: 68, shoulderIn: 17.5, waistIn: 32, hipIn: 37 },
-    L: { heightIn: 70, shoulderIn: 18.5, waistIn: 34.5, hipIn: 39.5 },
-    XL: { heightIn: 72, shoulderIn: 19.5, waistIn: 37.5, hipIn: 42 },
+    XS: { heightIn: 65, weightKg: 60, shoulderIn: 16, waistIn: 28, hipIn: 34 },
+    S: { heightIn: 66, weightKg: 66, shoulderIn: 16.5, waistIn: 30, hipIn: 35.5 },
+    M: { heightIn: 68, weightKg: 72, shoulderIn: 17.5, waistIn: 32, hipIn: 37 },
+    L: { heightIn: 70, weightKg: 81, shoulderIn: 18.5, waistIn: 34.5, hipIn: 39.5 },
+    XL: { heightIn: 72, weightKg: 92, shoulderIn: 19.5, waistIn: 37.5, hipIn: 42 },
   },
   female: {
-    XS: { heightIn: 61, shoulderIn: 13.5, waistIn: 25, hipIn: 35 },
-    S: { heightIn: 62, shoulderIn: 14, waistIn: 26.5, hipIn: 36.5 },
-    M: { heightIn: 64, shoulderIn: 14.5, waistIn: 28, hipIn: 38 },
-    L: { heightIn: 66, shoulderIn: 15.5, waistIn: 30.5, hipIn: 40.5 },
-    XL: { heightIn: 68, shoulderIn: 16.5, waistIn: 33.5, hipIn: 43.5 },
+    XS: { heightIn: 61, weightKg: 49, shoulderIn: 13.5, waistIn: 25, hipIn: 35 },
+    S: { heightIn: 62, weightKg: 54, shoulderIn: 14, waistIn: 26.5, hipIn: 36.5 },
+    M: { heightIn: 64, weightKg: 58, shoulderIn: 14.5, waistIn: 28, hipIn: 38 },
+    L: { heightIn: 66, weightKg: 66, shoulderIn: 15.5, waistIn: 30.5, hipIn: 40.5 },
+    XL: { heightIn: 68, weightKg: 76, shoulderIn: 16.5, waistIn: 33.5, hipIn: 43.5 },
   },
 };
 
@@ -211,6 +223,7 @@ export const MEASUREMENT_LIMITS: Record<
   { label: string; unit: string; min: number; max: number; step: number }
 > = {
   heightCm: { label: 'Height', unit: 'cm', min: 147, max: 193, step: 1 },
+  weightKg: { label: 'Weight', unit: 'kg', min: 42, max: 120, step: 1 },
   shoulderCm: { label: 'Shoulder Width', unit: 'cm', min: 33, max: 56, step: 0.5 },
   chestCm: { label: 'Chest', unit: 'cm', min: 76, max: 124, step: 1 },
   waistCm: { label: 'Waist', unit: 'cm', min: 61, max: 117, step: 1 },
@@ -258,12 +271,12 @@ export const FABRIC_SPECS: Record<FabricType, FabricSpec> = {
     weightGsm: 'سردیوں کا گرم کپڑا',
     finish: 'سردیوں کا گرم کپڑا',
     drape: 'Structured cozy fall',
-    roughness: 0.85,
-    metalness: 0.01,
-    sheen: 0.32,
-    sheenRoughness: 0.72,
+    roughness: 0.92,
+    metalness: 0.0,
+    sheen: 0.42,
+    sheenRoughness: 0.78,
     clearcoat: 0,
-    bumpScale: 0.012,
+    bumpScale: 0.014,
   },
   cotton: {
     id: 'cotton',
@@ -272,12 +285,12 @@ export const FABRIC_SPECS: Record<FabricType, FabricSpec> = {
     weightGsm: 'گرمیوں کا نرم کپڑا',
     finish: 'گرمیوں کا نرم کپڑا',
     drape: 'Crisp everyday comfort',
-    roughness: 0.78,
-    metalness: 0.01,
-    sheen: 0.16,
-    sheenRoughness: 0.82,
+    roughness: 0.88,
+    metalness: 0.0,
+    sheen: 0.22,
+    sheenRoughness: 0.84,
     clearcoat: 0,
-    bumpScale: 0.009,
+    bumpScale: 0.010,
   },
   denim: {
     id: 'denim',
@@ -286,12 +299,12 @@ export const FABRIC_SPECS: Record<FabricType, FabricSpec> = {
     weightGsm: 'مضبوط کیژول کپڑا',
     finish: 'مضبوط کیژول کپڑا',
     drape: 'Rugged structured hold',
-    roughness: 0.86,
-    metalness: 0.02,
-    sheen: 0.18,
-    sheenRoughness: 0.8,
+    roughness: 0.91,
+    metalness: 0.0,
+    sheen: 0.20,
+    sheenRoughness: 0.86,
     clearcoat: 0,
-    bumpScale: 0.018,
+    bumpScale: 0.020,
   },
   silk: {
     id: 'silk',
@@ -300,12 +313,12 @@ export const FABRIC_SPECS: Record<FabricType, FabricSpec> = {
     weightGsm: 'شادی بیاہ کا نرم کپڑا',
     finish: 'شادی بیاہ کا نرم کپڑا',
     drape: 'Smooth festive fall',
-    roughness: 0.35,
-    metalness: 0.08,
-    sheen: 0.82,
-    sheenRoughness: 0.28,
-    clearcoat: 0.14,
-    bumpScale: 0.0035,
+    roughness: 0.44,
+    metalness: 0.0,
+    sheen: 0.78,
+    sheenRoughness: 0.32,
+    clearcoat: 0.04,
+    bumpScale: 0.004,
   },
   linen: {
     id: 'linen',
@@ -314,12 +327,12 @@ export const FABRIC_SPECS: Record<FabricType, FabricSpec> = {
     weightGsm: 'ہلکا سردیوں کا کپڑا',
     finish: 'ہلکا سردیوں کا کپڑا',
     drape: 'Clean relaxed hang',
-    roughness: 0.85,
+    roughness: 0.93,
     metalness: 0.0,
-    sheen: 0.14,
-    sheenRoughness: 0.88,
+    sheen: 0.16,
+    sheenRoughness: 0.90,
     clearcoat: 0,
-    bumpScale: 0.015,
+    bumpScale: 0.016,
   },
   polyester: {
     id: 'polyester',
@@ -328,12 +341,12 @@ export const FABRIC_SPECS: Record<FabricType, FabricSpec> = {
     weightGsm: 'روزمرہ آسان کپڑا',
     finish: 'روزمرہ آسان کپڑا',
     drape: 'Neat all-day fall',
-    roughness: 0.46,
-    metalness: 0.04,
-    sheen: 0.42,
-    sheenRoughness: 0.45,
-    clearcoat: 0.06,
-    bumpScale: 0.0045,
+    roughness: 0.68,
+    metalness: 0.0,
+    sheen: 0.34,
+    sheenRoughness: 0.58,
+    clearcoat: 0,
+    bumpScale: 0.0055,
   },
   velvet: {
     id: 'velvet',
@@ -342,12 +355,12 @@ export const FABRIC_SPECS: Record<FabricType, FabricSpec> = {
     weightGsm: 'شادی کا شاہی کپڑا',
     finish: 'شادی کا شاہی کپڑا',
     drape: 'Regal heavyweight fall',
-    roughness: 0.78,
-    metalness: 0.02,
-    sheen: 0.98,
-    sheenRoughness: 0.36,
+    roughness: 0.88,
+    metalness: 0.0,
+    sheen: 1.0,
+    sheenRoughness: 0.38,
     clearcoat: 0,
-    bumpScale: 0.014,
+    bumpScale: 0.015,
   },
   leather: {
     id: 'leather',
@@ -356,12 +369,12 @@ export const FABRIC_SPECS: Record<FabricType, FabricSpec> = {
     weightGsm: 'چمڑے کا جیکٹ کپڑا',
     finish: 'چمڑے کا جیکٹ کپڑا',
     drape: 'Architectural molded edge',
-    roughness: 0.32,
-    metalness: 0.12,
-    sheen: 0.16,
-    sheenRoughness: 0.38,
-    clearcoat: 0.38,
-    bumpScale: 0.012,
+    roughness: 0.42,
+    metalness: 0.02,
+    sheen: 0.12,
+    sheenRoughness: 0.46,
+    clearcoat: 0.22,
+    bumpScale: 0.013,
   },
   satin: {
     id: 'satin',
@@ -370,12 +383,12 @@ export const FABRIC_SPECS: Record<FabricType, FabricSpec> = {
     weightGsm: 'پارٹی ویئر کپڑا',
     finish: 'پارٹی ویئر کپڑا',
     drape: 'Eveningwear luminous flow',
-    roughness: 0.24,
-    metalness: 0.12,
-    sheen: 0.88,
-    sheenRoughness: 0.22,
-    clearcoat: 0.28,
-    bumpScale: 0.0025,
+    roughness: 0.32,
+    metalness: 0.0,
+    sheen: 0.86,
+    sheenRoughness: 0.24,
+    clearcoat: 0.10,
+    bumpScale: 0.003,
   },
   chiffon: {
     id: 'chiffon',
@@ -384,12 +397,12 @@ export const FABRIC_SPECS: Record<FabricType, FabricSpec> = {
     weightGsm: 'ہلکا فینسی کپڑا',
     finish: 'ہلکا فینسی کپڑا',
     drape: 'Airy festive drape',
-    roughness: 0.44,
-    metalness: 0.04,
-    sheen: 0.72,
-    sheenRoughness: 0.34,
-    clearcoat: 0.08,
-    bumpScale: 0.003,
+    roughness: 0.62,
+    metalness: 0.0,
+    sheen: 0.65,
+    sheenRoughness: 0.42,
+    clearcoat: 0,
+    bumpScale: 0.0035,
   },
 };
 
@@ -419,6 +432,33 @@ export const MANNEQUIN_TONE_PRESETS: ColorPreset[] = [
   { name: 'Wheatish Tan', hex: '#c08b66' },
   { name: 'Olive Bronze', hex: '#9c6a47' },
   { name: 'Deep Espresso', hex: '#6b442d' },
+];
+
+export type AvatarExpression = 'neutral' | 'smile' | 'soft-smile' | 'editorial';
+
+export const EXPRESSION_OPTIONS: { id: AvatarExpression; label: string }[] = [
+  { id: 'neutral', label: 'Natural' },
+  { id: 'soft-smile', label: 'Soft Smile' },
+  { id: 'smile', label: 'Smile' },
+  { id: 'editorial', label: 'Editorial' },
+];
+
+export const HAIR_COLOR_PRESETS: ColorPreset[] = [
+  { name: 'Original', hex: '#ffffff' },
+  { name: 'Jet Black', hex: '#2a2a30' },
+  { name: 'Dark Espresso', hex: '#4f362a' },
+  { name: 'Chestnut Brown', hex: '#85583c' },
+  { name: 'Auburn', hex: '#994731' },
+  { name: 'Honey Blonde', hex: '#d7b781' },
+  { name: 'Silver Grey', hex: '#b4bac4' },
+];
+
+export const SKIN_TONE_TINT_PRESETS: ColorPreset[] = [
+  { name: 'Original', hex: '#ffffff' },
+  { name: 'Fair', hex: '#fff4ea' },
+  { name: 'Warm Wheat', hex: '#f2d6ba' },
+  { name: 'Olive Tan', hex: '#d9b48f' },
+  { name: 'Deep Bronze', hex: '#b3835d' },
 ];
 
 export const MALE_GARMENTS: GarmentDefinition[] = [

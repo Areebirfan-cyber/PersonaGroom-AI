@@ -206,10 +206,17 @@ function buildDefaultProfile(
             (safeStorageGet('persona_lang') as Language) ||
             'en',
           theme:
-            cloudPrefs?.theme ||
-            existing.theme ||
-            (safeStorageGet('persona_theme') as Theme) ||
-            'light',
+            (cloudPrefs?.theme === 'dark'
+              ? 'dark'
+              : cloudPrefs?.theme === 'light'
+              ? 'light'
+              : existing.theme === 'dark'
+              ? 'dark'
+              : existing.theme === 'light'
+              ? 'light'
+              : safeStorageGet('persona_theme') === 'dark'
+              ? 'dark'
+              : 'light') as Theme,
           updatedAt: new Date().toISOString(),
         };
       }
@@ -230,7 +237,14 @@ function buildDefaultProfile(
       (safeStorageGet('persona_style_preference') as StylePreference) ||
       'traditional',
     language: cloudPrefs?.language || (safeStorageGet('persona_lang') as Language) || 'en',
-    theme: cloudPrefs?.theme || (safeStorageGet('persona_theme') as Theme) || 'light',
+    theme:
+      (cloudPrefs?.theme === 'dark'
+        ? 'dark'
+        : cloudPrefs?.theme === 'light'
+        ? 'light'
+        : safeStorageGet('persona_theme') === 'dark'
+        ? 'dark'
+        : 'light') as Theme,
     updatedAt: new Date().toISOString(),
   };
 }

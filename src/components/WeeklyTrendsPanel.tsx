@@ -304,7 +304,7 @@ export const WeeklyTrendsPanel: React.FC<WeeklyTrendsPanelProps> = ({
   return (
     <section
       aria-label="Weekly Fashion Trends"
-      className="rounded-2xl border border-primary/25 bg-card/85 backdrop-blur-xl p-3.5 space-y-3 shadow-sm"
+      className="liquid-glass-card rounded-2xl border border-border p-3.5 space-y-3"
     >
       {/* Panel Header */}
       <div className="flex items-center justify-between gap-2">
@@ -351,7 +351,7 @@ export const WeeklyTrendsPanel: React.FC<WeeklyTrendsPanelProps> = ({
               .map((c, idx) => (
                 <span
                   key={`${c.name}-${idx}`}
-                  className="h-4 w-4 rounded-full border border-white/25 shadow-xs"
+                  className="h-4 w-4 rounded-full border border-border/75 shadow-xs"
                   style={{ backgroundColor: c.hex }}
                   title={c.name}
                 />
@@ -380,7 +380,7 @@ export const WeeklyTrendsPanel: React.FC<WeeklyTrendsPanelProps> = ({
           <div
             role="tablist"
             aria-label="Trend Color Category"
-            className="grid grid-cols-2 gap-1.5 rounded-xl bg-secondary/70 border border-border/70 p-1 text-sm"
+            className="grid grid-cols-2 gap-1.5 rounded-xl bg-secondary/55 border border-border p-1 text-sm"
           >
             <button
               type="button"
@@ -389,7 +389,7 @@ export const WeeklyTrendsPanel: React.FC<WeeklyTrendsPanelProps> = ({
               onClick={() => setActiveTab('wedding')}
               className={`rounded-lg py-1.5 font-semibold transition cursor-pointer ${
                 activeTab === 'wedding'
-                  ? 'bg-primary text-[#F9FAFB] shadow-xs'
+                  ? 'bg-primary text-primary-foreground shadow-xs'
                   : 'text-foreground hover:bg-secondary'
               }`}
             >
@@ -402,7 +402,7 @@ export const WeeklyTrendsPanel: React.FC<WeeklyTrendsPanelProps> = ({
               onClick={() => setActiveTab('seasonal')}
               className={`rounded-lg py-1.5 font-semibold transition cursor-pointer ${
                 activeTab === 'seasonal'
-                  ? 'bg-primary text-[#F9FAFB] shadow-xs'
+                  ? 'bg-primary text-primary-foreground shadow-xs'
                   : 'text-foreground hover:bg-secondary'
               }`}
             >
@@ -423,10 +423,10 @@ export const WeeklyTrendsPanel: React.FC<WeeklyTrendsPanelProps> = ({
                       trend: item,
                     })
                   }
-                  className="group w-full flex items-start gap-2.5 rounded-xl border border-border/80 bg-background/55 p-2.5 text-left hover:border-primary/50 hover:bg-secondary/60 transition cursor-pointer"
+                  className="liquid-glass-subcard group w-full flex items-start gap-2.5 rounded-xl border border-border p-2.5 text-left hover:border-primary/50 hover:bg-secondary/60 transition cursor-pointer"
                 >
                   <span
-                    className="mt-0.5 h-8 w-8 rounded-lg border border-white/25 shadow-sm shrink-0"
+                    className="mt-0.5 h-8 w-8 rounded-lg border border-border/75 shadow-sm shrink-0"
                     style={{ backgroundColor: item.hex }}
                     aria-hidden="true"
                   />

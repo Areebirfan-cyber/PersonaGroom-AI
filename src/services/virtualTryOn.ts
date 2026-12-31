@@ -228,13 +228,14 @@ class ClientValidationError extends Error {
 
 async function performTryOnRequest(
   payload: VirtualTryOnRequest,
-  timeoutMs = 36000
+  timeoutMs = 180000,
+  onProgress?: (status: string) => void
 ): Promise<VirtualTryOnResult> {
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    const resp = await fetch('/api/agent/virtual-try-on', {
+    const resp = await fetch('/api/virtual-tryon', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -244,13 +245,55 @@ async function performTryOnRequest(
         fit: payload.fit || 'Classic Regular',
         language: payload.language || 'en',
         gender: payload.gender || 'auto',
+        stream: Boolean(onProgress),
       }),
       signal: controller.signal,
     });
 
-    const data = await resp.json().catch(() => ({}));
+    const contentType = (resp.headers.get('content-type') || '').toLowerCase();
+    let data: any = {};
+    let httpStatus = resp.status;
 
-    if (resp.status === 400) {
+    if (contentType.includes('application/x-ndjson') && resp.body) {
+      const reader = resp.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() || '';
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line) continue;
+          try {
+            const evt = JSON.parse(line);
+            if (evt?.type === 'progress' && typeof evt.status === 'string') {
+              onProgress?.(evt.status);
+            } else if (evt?.type === 'result') {
+              data = evt;
+              if (typeof evt.status === 'number') httpStatus = evt.status;
+            }
+          } catch {
+            // ignore malformed chunk
+          }
+        }
+      }
+      if (buffer.trim()) {
+        try {
+          const evt = JSON.parse(buffer.trim());
+          if (evt?.type === 'result') {
+            data = evt;
+            if (typeof evt.status === 'number') httpStatus = evt.status;
+          }
+        } catch {}
+      }
+    } else {
+      data = await resp.json().catch(() => ({}));
+    }
+
+    if (httpStatus === 400) {
       throw new ClientValidationError(
         typeof data?.error === 'string' && data.error.trim()
           ? data.error
@@ -258,12 +301,13 @@ async function performTryOnRequest(
       );
     }
 
-    if (resp.status === 429 || resp.status === 503 || resp.status === 504 || resp.status === 408) {
-      throw new RetryableTryOnError(data?.error || BUSY_TRYON_MESSAGE);
-    }
-
-    if (!resp.ok) {
-      throw new RetryableTryOnError(data?.error || BUSY_TRYON_MESSAGE);
+    if (data?.success === false || (!resp.ok && !data?.imageUrl)) {
+      const errMsg = String(data?.error || (data?.trace ? `EDIT_FAILED — ${data.trace}` : BUSY_TRYON_MESSAGE));
+      if (/^EDIT_FAILED/i.test(errMsg)) {
+        console.error('[EditDebug]', data?.trace || errMsg);
+        throw new ClientValidationError(errMsg);
+      }
+      throw new RetryableTryOnError(errMsg);
     }
 
     if (data?.mode === 'styling_preview' && data?.stylingPreview) {
@@ -296,17 +340,18 @@ async function performTryOnRequest(
 }
 
 export async function generateVirtualTryOn(
-  payload: VirtualTryOnRequest
+  payload: VirtualTryOnRequest,
+  options?: { onProgress?: (status: string) => void }
 ): Promise<VirtualTryOnResult> {
   try {
-    return await performTryOnRequest(payload, 36000);
+    return await performTryOnRequest(payload, 180000, options?.onProgress);
   } catch (err: any) {
     if (err instanceof ClientValidationError) {
       throw err;
     }
     await new Promise((resolve) => window.setTimeout(resolve, 900));
     try {
-      return await performTryOnRequest(payload, 36000);
+      return await performTryOnRequest(payload, 180000, options?.onProgress);
     } catch (retryErr: any) {
       if (retryErr instanceof ClientValidationError) {
         throw retryErr;
